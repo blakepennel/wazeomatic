@@ -75,6 +75,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="read the Waze (or mock Waze) screen of an adb device, read only, and do not send a "
                          "hazard Waze already shows nearby; optional device serial")
     ap.add_argument("--waze-interval", type=float, default=2.0, help="seconds between screen reads")
+    ap.add_argument("--waze-skip-m", type=float, default=1200.0,
+                    help="a Waze alert shown at most this far ahead counts as already reported")
+    ap.add_argument("--waze-skip-s", type=float, default=120.0,
+                    help="a Waze alert on screen at most this long ago counts as already reported")
     # output
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--record", help="write annotated video here")
@@ -99,6 +103,7 @@ def main(argv=None) -> int:
                        min_confidence_by_label=parse_class_thresholds(args.report_class_conf),
                        track_iou=args.track_iou, track_grow=args.track_grow,
                        cooldown_s=args.cooldown, global_cooldown_s=args.global_cooldown, hood_frac=args.hood_frac,
+                       waze_skip_m=args.waze_skip_m, waze_skip_s=args.waze_skip_s,
                        class_to_hazard=class_to_hazard)
     if getattr(args, "camera_geometry", None):
         cfg.road_top = float(args.camera_geometry.split(",")[2]) - 0.15     # debris must lie below the horizon
@@ -108,7 +113,8 @@ def main(argv=None) -> int:
 
         waze = WazeAlerts()
         reader = AdbWazeReader(waze, serial=args.waze_reader or None, adb=args.adb, interval_s=args.waze_interval,
-                               on_new=lambda a: print("[waze] " + json.dumps(a.to_dict()), file=sys.stderr)).start()
+                               on_new=lambda a: print("[waze] " + json.dumps(a.to_dict()), file=sys.stderr),
+                               on_unknown=lambda t: print("[waze unknown] " + json.dumps(t), file=sys.stderr)).start()
     manager = ReportManager(cfg, source=args.event_source, waze=waze)
     vehicle_clf, weather_clf, scene = build_second_stage(args)
     for name, part in (("vehicle classifier", vehicle_clf), ("weather classifier", weather_clf)):

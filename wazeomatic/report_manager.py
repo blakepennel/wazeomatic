@@ -73,6 +73,10 @@ class ReportConfig:
                                      # minute in total (docs/pipeline-to-macro.md), so anything sent
                                      # sooner would be dropped there unseen; holding it back here
                                      # keeps the loss visible (ReportManager.held_back)
+    # a hazard is not sent while Waze shows the same report at most waze_skip_m ahead, on screen within the
+    # last waze_skip_s seconds (needs a WazeAlerts; ReportConfig.wazeSkipM / wazeSkipS on the phone)
+    waze_skip_m: float = 1200.0
+    waze_skip_s: float = 120.0
     class_to_hazard: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CLASS_TO_HAZARD))
     vehicle_labels: tuple[str, ...] = ("car", "truck", "bus")
     # red-and-white chevrons on the back of a works van look like a barricade; a box of these labels that lies
@@ -161,6 +165,11 @@ class ReportManager:
         self.held_back = 0
         self._held: set[str] = set()
 
+    @property
+    def held_back_by_reason(self) -> dict[str, int]:
+        """Everything that qualified and was not sent, by reason: the global cooldown, or Waze already had it."""
+        return {"cooldown": self.held_back, "waze": self.already_reported}
+
     # ------------------------------------------------------------------ public
     def update(self, detections: Iterable[Detection], frame_index: Optional[int] = None,
                lat: float | None = None, lon: float | None = None) -> list[HazardEvent]:
@@ -208,7 +217,8 @@ class ReportManager:
                 continue
             if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
                 continue
-            cover = self.waze.covering(hazard) if self.waze is not None else None
+            cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
+                     if self.waze is not None else None)
             if cover is not None:
                 # Waze already shows it: count the agreement, mute the type for a cooldown, send nothing.
                 # The global cooldown is left alone because no report goes out.

@@ -118,6 +118,8 @@ class WazeScreen:
     alerts: list[WazeAlert] = field(default_factory=list)
     report_sheet_open: bool = False
     texts: list[str] = field(default_factory=list)
+    # cards that read like an alert ("... ahead", "Reported ...") but name no type we know: logged, never used
+    unknown: list[str] = field(default_factory=list)
 
 
 def group_cards(nodes: list[tuple[str, tuple[int, int, int, int]]], gap_px: int = 40,
@@ -141,8 +143,19 @@ def group_cards(nodes: list[tuple[str, tuple[int, int, int, int]]], gap_px: int 
 def parse_cards(cards: Iterable[list[str]], now: Optional[float] = None) -> list[WazeAlert]:
     """Turn groups of texts into alerts. A group is an alert when it names a report type and carries alert
     context (a distance, 'reported', 'ahead', 'Still there?'), so tiles of the report sheet are not alerts."""
+    return parse_cards_and_unknown(cards, now)[0]
+
+
+# alert context without the bare distance: what makes an unclassified card worth logging
+_WORDED_CONTEXT = re.compile(r"reported|ahead|still there|\bago\b|\bthanks\b|not there|on your route", re.I)
+
+
+def parse_cards_and_unknown(cards: Iterable[list[str]],
+                            now: Optional[float] = None) -> tuple[list[WazeAlert], list[str]]:
+    """``parse_cards`` plus the joined texts of the cards that read like an alert of a type we do not know."""
     now = time.time() if now is None else now
     out: list[WazeAlert] = []
+    unknown: list[str] = []
     for card in cards:
         joined = " · ".join(t.strip() for t in card if t and t.strip())
         if not joined or not ALERT_CONTEXT.search(joined):
@@ -155,9 +168,11 @@ def parse_cards(cards: Iterable[list[str]], now: Optional[float] = None) -> list
         key = key or classify_text(joined)
         kind = "still_there" if STILL_THERE.search(joined) else "alert"
         if key is None and kind == "alert" and not re.search(r"reported", joined, re.I):
+            if _WORDED_CONTEXT.search(joined):   # "Speed camera ahead": worth a log line, not an alert
+                unknown.append(joined)
             continue                         # a distance alone (the speedometer, a turn instruction)
         out.append(WazeAlert(hazard_type=key, text=joined, distance_m=parse_distance(joined), kind=kind, ts=now))
-    return out
+    return out, unknown
 
 
 _BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
@@ -185,8 +200,10 @@ def parse_uiautomator_xml(xml: str, now: Optional[float] = None) -> WazeScreen:
     texts = [t for t, _ in nodes]
     sheet = any(REPORT_SHEET.search(t) for t in texts)
     # while our own report sheet is open its tiles are not alerts; nothing else is read from that screen
-    alerts = [] if sheet else parse_cards(group_cards(nodes), now)
-    return WazeScreen(package=package, alerts=alerts, report_sheet_open=sheet, texts=texts)
+    if sheet:
+        return WazeScreen(package=package, report_sheet_open=True, texts=texts)
+    alerts, unknown = parse_cards_and_unknown(group_cards(nodes), now)
+    return WazeScreen(package=package, alerts=alerts, texts=texts, unknown=unknown)
 
 
 def _same_report(alert_key: str, event_key: str) -> bool:
@@ -204,12 +221,16 @@ def _same_report(alert_key: str, event_key: str) -> bool:
 
 
 class WazeAlerts:
-    """What Waze has shown recently, with expiry. Thread safe; the reader thread writes, the pipeline reads."""
+    """What Waze has shown recently, with expiry. Thread safe; the reader thread writes, the pipeline reads.
 
-    def __init__(self, ttl_s: float = 120.0, max_distance_m: float = 1200.0,
-                 clock: Callable[[], float] = time.time):
+    ``ttl_s`` is how long an alert is remembered at all; ``covering`` and ``ahead`` look at a shorter window
+    (``max_age_s``, or the age the caller passes from ReportConfig.waze_skip_s)."""
+
+    def __init__(self, ttl_s: float = 600.0, max_distance_m: float = 1200.0,
+                 clock: Callable[[], float] = time.time, max_age_s: float = 120.0):
         self.ttl_s = ttl_s
         self.max_distance_m = max_distance_m
+        self.max_age_s = max_age_s
         self.clock = clock
         self._alerts: list[WazeAlert] = []
         self._lock = threading.Lock()
@@ -237,24 +258,32 @@ class WazeAlerts:
     def _expire(self, now: float) -> None:
         self._alerts = [a for a in self._alerts if now - a.ts <= self.ttl_s]
 
-    def covering(self, hazard_type: str) -> Optional[WazeAlert]:
-        """The alert that already reports ``hazard_type`` nearby, if any."""
+    def covering(self, hazard_type: str, max_distance_m: Optional[float] = None,
+                 max_age_s: Optional[float] = None) -> Optional[WazeAlert]:
+        """The alert that already reports ``hazard_type`` nearby, if any (most recently seen first): the same
+        report, last on screen at most ``max_age_s`` ago and shown at most ``max_distance_m`` ahead. An alert
+        without a distance ("Still there?") is at the car and always near enough."""
+        max_d = self.max_distance_m if max_distance_m is None else max_distance_m
+        max_age = self.max_age_s if max_age_s is None else max_age_s
         now = self.clock()
         with self._lock:
             self._expire(now)
             for a in sorted(self._alerts, key=lambda x: -x.ts):
+                if now - a.ts > max_age:
+                    break
                 if a.hazard_type is None or not _same_report(a.hazard_type, hazard_type):
                     continue
-                if a.distance_m is not None and a.distance_m > self.max_distance_m:
+                if a.distance_m is not None and a.distance_m > max_d:
                     continue
                 return a
         return None
 
     def ahead(self) -> list[WazeAlert]:
+        """Alerts on screen in the last ``max_age_s`` seconds, nearest first; alerts without a distance last."""
         now = self.clock()
         with self._lock:
             self._expire(now)
-            return sorted(self._alerts, key=lambda a: (a.distance_m is None, a.distance_m or 0.0))
+            return sorted((a for a in self._alerts if now - a.ts <= self.max_age_s), key=lambda a: (a.distance_m is None, a.distance_m or 0.0))
 
     def summary(self, limit: int = 3) -> str:
         items = self.ahead()[:limit]
@@ -273,8 +302,11 @@ class AdbWazeReader:
     and ``dumpsys window`` observe, nothing is injected. Runs in a daemon thread."""
 
     def __init__(self, alerts: WazeAlerts, serial: Optional[str] = None, adb: str = "adb",
-                 interval_s: float = 2.0, on_new: Optional[Callable[[WazeAlert], None]] = None):
+                 interval_s: float = 2.0, on_new: Optional[Callable[[WazeAlert], None]] = None,
+                 on_unknown: Optional[Callable[[str], None]] = None):
         self.alerts = alerts
+        self.on_unknown = on_unknown
+        self.unknown_seen: set[str] = set()
         self.adb = [adb] + (["-s", serial] if serial else [])
         self.interval_s = interval_s
         self.on_new = on_new
@@ -302,6 +334,11 @@ class AdbWazeReader:
         for a in self.alerts.update(screen):
             if self.on_new:
                 self.on_new(a)
+        for u in screen.unknown:             # once per wording, so a drive's log lists the patterns to add
+            if u not in self.unknown_seen:
+                self.unknown_seen.add(u)
+                if self.on_unknown:
+                    self.on_unknown(u)
         return screen
 
     def _loop(self) -> None:

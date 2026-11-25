@@ -177,4 +177,41 @@ class WazeTextTest {
         assertEquals(321.9, o.getDouble("distance_m"), 1e-9)
         assertTrue(JSONObject(w.ahead()[2].toJson()).isNull("hazard_type"))
     }
+
+    @Test
+    fun unknownAlertWordingIsListedNotUsed() {
+        val (alerts, unknown) = WazeText.parseCardsAndUnknown(
+            listOf(listOf("Speed camera ahead", "0.2 mi"), listOf("0.5 mi", "Turn right"), listOf("Police", "0.4 mi")), 0.0
+        )
+        assertEquals(listOf("POLICE"), alerts.map { it.hazardType })
+        assertEquals(listOf("Speed camera ahead · 0.2 mi"), unknown)
+    }
+
+    @Test
+    fun unknownCardsReachTheScreenButNotWithTheSheetOpen() {
+        val nodes = listOf(
+            TextNode("Police", 100, 300, 600, 360), TextNode("0.3 mi", 100, 370, 300, 410),
+            TextNode("Speed camera ahead", 100, 2600, 900, 2700),
+        )
+        val screen = WazeText.parseNodes("com.waze", nodes, 0.0)
+        assertEquals(listOf("Speed camera ahead"), screen.unknown)
+        val sheet = WazeText.parseNodes("com.waze", nodes + TextNode("What do you see?", 0, 1200, 900, 1260), 0.0)
+        assertTrue(sheet.reportSheetOpen)
+        assertTrue(sheet.unknown.isEmpty())
+    }
+
+    @Test
+    fun coveringTakesTheCallersDistanceAndAge() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", listOf(WazeAlert("POLICE", "Police · 0.5 mi", 805.0))))
+        assertNotNull(w.covering("POLICE"))
+        assertNull(w.covering("POLICE", maxDistance = 500.0))
+        now = 200.0
+        assertNull(w.covering("POLICE"))                       // default window is two minutes
+        assertTrue(w.ahead().isEmpty())
+        assertNotNull(w.covering("POLICE", maxAge = 300.0))    // still remembered (ttl 600 s)
+        now = 700.0
+        assertNull(w.covering("POLICE", maxAge = 1000.0))
+    }
 }

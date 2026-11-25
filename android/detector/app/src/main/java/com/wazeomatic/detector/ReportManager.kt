@@ -32,6 +32,10 @@ data class ReportConfig(
     /** Between any two events. The macro files at most one report a minute in total, so a sooner
      *  event would be dropped there unseen; holding it back here keeps the loss visible ([ReportManager.heldBack]). */
     val globalCooldownS: Double = 60.0,
+    /** A hazard is not sent while Waze shows the same report at most [wazeSkipM] ahead, on screen within the
+     *  last [wazeSkipS] seconds (needs the Waze reader). Same defaults as waze_skip_m / waze_skip_s. */
+    val wazeSkipM: Double = 1200.0,
+    val wazeSkipS: Double = 120.0,
     val classToHazard: Map<String, String> = Schema.DEFAULT_CLASS_TO_HAZARD,
     val vehicleLabels: Set<String> = setOf("car", "truck", "bus"),
     // red-and-white chevrons on the back of a works van look like a barricade; a box of these labels that lies
@@ -124,6 +128,9 @@ class ReportManager(
     private val confirmationList = ArrayList<Confirmation>()
     val confirmations: List<Confirmation> get() = confirmationList
 
+    /** Everything that qualified and was not sent, by reason: the global cooldown, or Waze already had it. */
+    val heldBackByReason: Map<String, Int> get() = mapOf("cooldown" to heldBack, "waze" to alreadyReported)
+
     /** Active hood zone: the configured minimum or a larger value learnt by [HoodEstimator]. */
     val hoodFrac: Float get() = maxOf(cfg.hoodFrac, hoodFracDynamic)
 
@@ -173,7 +180,7 @@ class ReportManager(
         for ((hazard, tr) in tracks.entries.sortedBy { it.value.lastEmittedTs }) {
             val hits = qualifyingHits(tr, cfg.minHitsByHazard[hazard] ?: cfg.minHits) ?: continue
             if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) continue
-            val cover = waze?.covering(hazard)
+            val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
             if (cover != null) {
                 // Waze already shows it: count the agreement, mute the type for a cooldown, send nothing.
                 // The global cooldown is left alone because no report goes out.

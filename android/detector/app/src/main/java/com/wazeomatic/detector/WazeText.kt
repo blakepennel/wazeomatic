@@ -49,6 +49,8 @@ data class WazeScreen(
     val alerts: List<WazeAlert> = emptyList(),
     val reportSheetOpen: Boolean = false,
     val texts: List<String> = emptyList(),
+    /** Cards that read like an alert ("... ahead", "Reported ...") but name no type we know: logged, never used. */
+    val unknown: List<String> = emptyList(),
 )
 
 object WazeText {
@@ -93,6 +95,10 @@ object WazeText {
         RegexOption.IGNORE_CASE,
     )
     private val REPORTED = Regex("reported", RegexOption.IGNORE_CASE)
+    /** Alert context without the bare distance: what makes an unclassified card worth logging. */
+    private val WORDED_CONTEXT = Regex(
+        "reported|ahead|still there|\\bago\\b|\\bthanks\\b|not there|on your route", RegexOption.IGNORE_CASE,
+    )
 
     private val DIST = Regex("(\\d+(?:[.,]\\d+)?)\\s?(mi|miles?|ft|feet|yd|km|m|meters?|metres?)\\b", RegexOption.IGNORE_CASE)
     private val TO_M = mapOf(
@@ -135,8 +141,13 @@ object WazeText {
      * Turn groups of texts into alerts. A group is an alert when it names a report type and carries alert
      * context (a distance, "reported", "ahead", "Still there?"), so tiles of the report sheet are not alerts.
      */
-    fun parseCards(cards: Iterable<List<String>>, now: Double = nowSeconds()): List<WazeAlert> {
+    fun parseCards(cards: Iterable<List<String>>, now: Double = nowSeconds()): List<WazeAlert> =
+        parseCardsAndUnknown(cards, now).first
+
+    /** [parseCards] plus the joined texts of the cards that read like an alert of a type we do not know. */
+    fun parseCardsAndUnknown(cards: Iterable<List<String>>, now: Double = nowSeconds()): Pair<List<WazeAlert>, List<String>> {
         val out = ArrayList<WazeAlert>()
+        val unknown = ArrayList<String>()
         for (card in cards) {
             val joined = card.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
             if (joined.isEmpty() || !ALERT_CONTEXT.containsMatchIn(joined)) continue
@@ -144,10 +155,13 @@ object WazeText {
             val key = card.firstNotNullOfOrNull { classifyText(it) } ?: classifyText(joined)
             val kind = if (STILL_THERE.containsMatchIn(joined)) "still_there" else "alert"
             // a distance alone is the speedometer or a turn instruction
-            if (key == null && kind == "alert" && !REPORTED.containsMatchIn(joined)) continue
+            if (key == null && kind == "alert" && !REPORTED.containsMatchIn(joined)) {
+                if (WORDED_CONTEXT.containsMatchIn(joined)) unknown.add(joined)
+                continue
+            }
             out.add(WazeAlert(key, joined, parseDistance(joined), kind, now))
         }
-        return out
+        return out to unknown
     }
 
     /**
@@ -157,8 +171,9 @@ object WazeText {
     fun parseNodes(packageName: String, nodes: List<TextNode>, now: Double = nowSeconds()): WazeScreen {
         val texts = nodes.map { it.text }
         val sheet = texts.any { isReportSheet(it) }
-        val alerts = if (sheet) emptyList() else parseCards(groupCards(nodes), now)
-        return WazeScreen(packageName, alerts, sheet, texts)
+        if (sheet) return WazeScreen(packageName, emptyList(), true, texts)
+        val (alerts, unknown) = parseCardsAndUnknown(groupCards(nodes), now)
+        return WazeScreen(packageName, alerts, false, texts, unknown)
     }
 
     /**
@@ -194,10 +209,15 @@ object WazeText {
 /**
  * What Waze has shown recently, with expiry. Thread safe: the accessibility service writes, the
  * pipeline thread reads. Same rules as WazeAlerts in waze_reader.py.
+ *
+ * [ttlS] is how long an alert is remembered at all. [covering] and [ahead] look at a shorter window
+ * ([maxAgeS], or the age the caller passes from ReportConfig.wazeSkipS), so the skip window is a setting
+ * that does not need a new shared instance.
  */
 class WazeAlerts(
-    val ttlS: Double = 120.0,
+    val ttlS: Double = 600.0,
     val maxDistanceM: Double = 1200.0,
+    val maxAgeS: Double = 120.0,
     private val clock: () -> Double = ::nowSeconds,
 ) {
     private val lock = Any()
@@ -237,28 +257,33 @@ class WazeAlerts(
         alerts.removeAll { now - it.ts > ttlS }
     }
 
-    /** The alert that already reports [hazardType] nearby, if any (most recently seen first). */
-    fun covering(hazardType: String): WazeAlert? {
+    /**
+     * The alert that already reports [hazardType] nearby, if any (most recently seen first): the same report
+     * ([WazeText.sameReport]), last on screen at most [maxAge] seconds ago and shown at most [maxDistance]
+     * metres ahead. An alert without a distance ("Still there?") is at the car and always near enough.
+     */
+    fun covering(hazardType: String, maxDistance: Double = maxDistanceM, maxAge: Double = maxAgeS): WazeAlert? {
         val now = clock()
         synchronized(lock) {
             expire(now)
             for (a in alerts.sortedByDescending { it.ts }) {
+                if (now - a.ts > maxAge) break
                 val key = a.hazardType ?: continue
                 if (!WazeText.sameReport(key, hazardType)) continue
                 val d = a.distanceM
-                if (d != null && d > maxDistanceM) continue
+                if (d != null && d > maxDistance) continue
                 return a
             }
         }
         return null
     }
 
-    /** Recent alerts, nearest first; alerts without a distance last. */
+    /** Alerts on screen in the last [maxAgeS] seconds, nearest first; alerts without a distance last. */
     fun ahead(): List<WazeAlert> {
         val now = clock()
         synchronized(lock) {
             expire(now)
-            return alerts.sortedWith(compareBy<WazeAlert>({ it.distanceM == null }, { it.distanceM ?: 0.0 }))
+            return alerts.filter { now - it.ts <= maxAgeS }.sortedWith(compareBy<WazeAlert>({ it.distanceM == null }, { it.distanceM ?: 0.0 }))
         }
     }
 
