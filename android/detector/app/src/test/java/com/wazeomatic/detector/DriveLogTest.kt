@@ -245,6 +245,24 @@ class DriveLogTest {
     }
 
     @Test
+    fun aLateEventAfterCloseIsNeitherWrittenNorCounted() {
+        // a TCP line of a run that has stopped: the summary and the tally still agree. Twin of
+        // test_a_late_event_after_close_is_neither_written_nor_counted
+        val f = Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "tcp", dryRun = true)
+        log.event(HazardEvent("POLICE", 0.9, source = "pi"), DriveTally.BROADCAST, via = "tcp")
+        val summary = log.summary("stopped", 0)
+        log.close()
+        log.event(HazardEvent("CRASH", 0.9, source = "pi"), DriveTally.HELD_BACK, "cooldown", via = "tcp")
+        log.summary("stopped", 0)
+        log.close()
+        assertEquals(listOf("start", "event", "summary"), f.readLines().map { JSONObject(it).getString("record") })
+        assertEquals(1, log.tally.qualified); assertEquals(0, log.tally.heldBack)
+        assertEquals(summary, f.readLines().last())
+        f.delete()
+    }
+
+    @Test
     fun aPositionIsNeverWritten() {
         // whatever the event holds (a sender over TCP may fill lat / lon): twin of test_a_position_is_never_written
         val f = Files.createTempFile("drive", ".jsonl").toFile()

@@ -230,6 +230,23 @@ def test_a_tcp_event_line_says_via_tcp(tmp_path):
                                    "held_back_by_reason": {"cooldown": 1, "waze": 0, "send_error": 0}}
 
 
+def test_a_late_event_after_close_is_neither_written_nor_counted(tmp_path):
+    # a TCP line of a run that has stopped: the summary and the tally still agree, and nothing raises. Twin of
+    # aLateEventAfterCloseIsNeitherWrittenNorCounted
+    log = DriveLog(tmp_path / "d.jsonl", source="tcp", dry_run=True)
+    log.event(HazardEvent("POLICE", 0.9, source="pi"), "broadcast", via="tcp")
+    summary = log.summary("stopped", 0)
+    log.close()
+    assert log.closed
+    log.event(HazardEvent("CRASH", 0.9, source="pi"), "held_back", "cooldown", via="tcp")
+    log.summary("stopped", 0)
+    log.close()
+    recs = read_log(log.path)
+    assert [r["record"] for r in recs] == ["start", "event", "summary"]
+    assert (log.tally.qualified, log.tally.held_back) == (1, 0)
+    assert recs[-1] == summary
+
+
 def test_a_position_is_never_written(tmp_path):
     # whatever the event holds (a sender over TCP may fill lat / lon): twin of aPositionIsNeverWritten
     log = DriveLog(tmp_path / "d.jsonl", source="tcp", dry_run=None)

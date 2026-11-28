@@ -50,7 +50,7 @@ class TcpEventServer(
 ) {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var stopped = false
-    private val clients = HashSet<Socket>()          // guarded by itself
+    private val clients = HashMap<Socket, Thread>()  // guarded by itself; each connection's thread
     private var thread: Thread? = null
     private val listening = CountDownLatch(1)
 
@@ -120,15 +120,16 @@ class TcpEventServer(
             refuse(s, "error not local")
             return
         }
+        val t = Thread({ handle(s) }, "tcp-client").apply { isDaemon = true }
         val full = synchronized(clients) {
-            if (clients.size >= maxClients) true else { clients.add(s); false }
+            if (clients.size >= maxClients) true else { clients[s] = t; false }
         }
         if (full) {
             Log.w(TAG, "tcp: refused ${s.remoteSocketAddress}, already $maxClients connections")
             refuse(s, "error busy")
             return
         }
-        Thread({ handle(s) }, "tcp-client").apply { isDaemon = true; start() }
+        t.start()
     }
 
     private fun refuse(s: Socket, reply: String) {
@@ -217,13 +218,31 @@ class TcpEventServer(
         }
     }
 
-    /** Safe to call more than once and before the port is open. */
-    fun stop() {
+    /**
+     * Closes the port and every connection, then waits up to [joinMs] for the connection threads, so a line that
+     * was being handled is done (its outcome recorded) before the caller closes the run behind [onEvent]. A line
+     * still in [onEvent] after that is logged and left to finish. Safe to call more than once and before the port
+     * is open.
+     */
+    fun stop(joinMs: Long = STOP_JOIN_MS) {
         stopped = true
         try { server?.close() } catch (_: Exception) {}
-        val open = synchronized(clients) { clients.toList().also { clients.clear() } }
-        open.forEach { try { it.close() } catch (_: Exception) {} }
-        try { thread?.join(500) } catch (_: InterruptedException) {}
+        val open = synchronized(clients) { HashMap(clients).also { clients.clear() } }
+        open.keys.forEach { try { it.close() } catch (_: Exception) {} }
+        val deadline = System.nanoTime() + joinMs * 1_000_000
+        try {
+            thread?.join(500)
+            for (t in open.values) {
+                if (t === Thread.currentThread()) continue
+                val left = (deadline - System.nanoTime()) / 1_000_000
+                if (left <= 0) break
+                t.join(left)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        val busy = open.values.count { it.isAlive && it !== Thread.currentThread() }
+        if (busy > 0) Log.w(TAG, "tcp: $busy connection(s) still handling a line ${joinMs} ms after stop")
     }
 
     /** One line of at most [max] bytes without its line break; a last line without one counts; null at the end. */
@@ -255,6 +274,8 @@ class TcpEventServer(
         /** The Pi and a laptop, with room for a reconnect while a dead connection is still counted. */
         const val MAX_CLIENTS = 4
         const val IDLE_TIMEOUT_MS = 300_000
+        /** How long [stop] waits for the connection threads (a line is admitted and broadcast in milliseconds). */
+        const val STOP_JOIN_MS = 1000L
         /** The drive log's "via" for an event that came through this listener. */
         const val VIA = "tcp"
 

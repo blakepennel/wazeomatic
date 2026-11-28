@@ -33,6 +33,7 @@ TOKEN_FIELD = "token"          # the JSON field that carries the shared token (T
 MAX_LINE_BYTES = 4096          # an event line is about 300 bytes
 MAX_CLIENTS = 4                # the Pi and a laptop, with room for a reconnect while a dead connection still counts
 IDLE_TIMEOUT_S = 300.0         # a connection with no line for this long is closed (clears half-open sockets)
+STOP_JOIN_S = 1.0              # how long stop() waits for the connection threads (a line takes milliseconds)
 VIA = "tcp"                    # the drive log's "via" for an event that came through the listener
 
 # Java's InetAddress isLoopbackAddress / isSiteLocalAddress / isLinkLocalAddress, plus IPv6 unique-local
@@ -182,7 +183,7 @@ class TcpEventListener:
         self.local_port = -1
         self._server: Optional[socket.socket] = None
         self._stopped = False
-        self._clients: set[socket.socket] = set()
+        self._clients: dict[socket.socket, threading.Thread] = {}     # each connection's thread
         self._lock = threading.Lock()
         self._listening = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -248,15 +249,16 @@ class TcpEventListener:
             _log(f"refused {peer[0]}, not a local network address")
             self._refuse(conn, "error not local")
             return
+        t = threading.Thread(target=self._handle, args=(conn, peer), name="tcp-client", daemon=True)
         with self._lock:
             full = len(self._clients) >= self.max_clients
             if not full:
-                self._clients.add(conn)
+                self._clients[conn] = t
         if full:
             _log(f"refused {peer[0]}, already {self.max_clients} connections")
             self._refuse(conn, "error busy")
             return
-        threading.Thread(target=self._handle, args=(conn, peer), name="tcp-client", daemon=True).start()
+        t.start()
 
     def _refuse(self, conn: socket.socket, reply: str) -> None:
         self._count(False)
@@ -300,7 +302,7 @@ class TcpEventListener:
             pass        # the peer went away or stop() closed the socket
         finally:
             with self._lock:
-                self._clients.discard(conn)
+                self._clients.pop(conn, None)
             conn.close()
 
     def answer(self, line: str) -> tuple[str, bool]:
@@ -335,11 +337,14 @@ class TcpEventListener:
         except OSError:
             pass
 
-    def stop(self) -> None:
-        """Safe to call more than once and before the port is open."""
+    def stop(self, join_s: float = STOP_JOIN_S) -> None:
+        """Closes the port and every connection, then waits up to ``join_s`` for the connection threads, so a
+        line that was being handled is done (its outcome recorded) before the caller writes the summary. A line
+        still in ``on_event`` after that is logged and left to finish. Safe to call more than once and before the
+        port is open. Twin of TcpEventServer.stop."""
         self._stopped = True
         with self._lock:
-            open_ = list(self._clients)
+            open_ = dict(self._clients)
             self._clients.clear()
         for c in open_:
             try:
@@ -347,8 +352,19 @@ class TcpEventListener:
             except OSError:
                 pass
             c.close()
+        deadline = time.monotonic() + join_s
         if self._thread is not None:
             self._thread.join(2.0)
+        me = threading.current_thread()
+        for t in open_.values():
+            left = deadline - time.monotonic()
+            if t is me or left <= 0:
+                continue
+            if t.ident is not None:
+                t.join(left)
+        busy = sum(1 for t in open_.values() if t is not me and t.is_alive())
+        if busy:
+            _log(f"{busy} connection(s) still handling a line {join_s:g} s after stop")
 
 
 def event_handler(rm, log: DriveLog | DriveTally, out=None, lock: Optional[threading.Lock] = None

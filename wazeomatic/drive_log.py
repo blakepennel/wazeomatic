@@ -86,7 +86,8 @@ def drive_log_name(ts: float) -> str:
 
 
 class DriveLog:
-    """Appends the drive log of one run to ``path`` (a directory: a new file named by the start time in it)."""
+    """Appends the drive log of one run to ``path`` (a directory: a new file named by the start time in it);
+    lines after ``close`` are dropped."""
 
     def __init__(self, path: str | Path, source: str = "", dry_run: Optional[bool] = True, gps_speed: bool = False,
                  waze_reader: bool = False, target_package: Optional[str] = None, clock=time.time):
@@ -107,7 +108,11 @@ class DriveLog:
     def event(self, ev: HazardEvent, outcome: str, reason: Optional[str] = None, t: Optional[float] = None,
               waze: Optional[dict] = None, via: Optional[str] = None) -> None:
         """One qualified hazard: ``broadcast``, or ``held_back`` with its reason. ``t``: the frame time.
-        ``via``: "tcp" for an event that came over TCP (written only when given)."""
+        ``via``: "tcp" for an event that came over TCP (written only when given). After ``close`` (a late TCP line
+        of a run that has stopped) the event is neither written nor counted, so the tally keeps matching the
+        summary, as DriveLog.kt."""
+        if self.closed:
+            return
         self.tally.add(outcome, reason)
         rec = {"record": "event", "t": round(t, 3) if t is not None else None, "outcome": outcome,
                "reason": reason if outcome != BROADCAST else None}
@@ -127,11 +132,18 @@ class DriveLog:
         self._write(rec)
         return rec
 
+    @property
+    def closed(self) -> bool:
+        return self._f.closed
+
     def close(self) -> None:
+        """Lines after this are dropped (DriveLog.kt)."""
         if not self._f.closed:
             self._f.close()
 
     def _write(self, rec: dict) -> None:
+        if self._f.closed:
+            return
         self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
         self._f.flush()
 

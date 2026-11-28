@@ -215,6 +215,35 @@ class TcpEventServerTest {
     }
 
     @Test
+    fun stopWaitsForALineBeingHandled() {
+        // DetectorService writes the drive log's summary right after stop(): a line in the handler must be done by
+        // then. Twin of test_stop_waits_for_a_line_being_handled
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val s = server(onEvent = { entered.countDown(); Thread.sleep(300); done.set(true); Admit.SENT })
+        val c = Client(s.localPort)
+        c.send(event())
+        assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        s.stop()
+        assertTrue("stop returned while the line was still being handled", done.get())
+    }
+
+    @Test
+    fun stopGivesUpOnAStuckHandlerAfterItsTimeout() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val s = server(onEvent = { entered.countDown(); release.await(); Admit.SENT })
+        val c = Client(s.localPort)
+        c.send(event())
+        assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        val t0 = System.nanoTime()
+        s.stop(joinMs = 200)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        release.countDown()
+        assertTrue("stop took $ms ms", ms < 1500)
+    }
+
+    @Test
     fun stopBeforeStartIsSafe() {
         TcpEventServer(0) { Admit.SENT }.stop()
     }

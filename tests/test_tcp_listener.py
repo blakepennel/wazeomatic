@@ -214,6 +214,44 @@ def test_stop_closes_open_connections_and_the_port(harness):
     s.stop()                                    # twice is fine
 
 
+def test_stop_waits_for_a_line_being_handled(harness):
+    # main writes the drive log's summary right after stop(): a line in the handler must be done by then. Twin of
+    # stopWaitsForALineBeingHandled
+    server, client, _ = harness
+    entered, done = threading.Event(), threading.Event()
+
+    def slow(ev):
+        entered.set()
+        time.sleep(0.3)
+        done.set()
+        return ADMIT_SENT
+    s = server(on_event=slow)
+    c = client(s.local_port)
+    c.send(event())
+    assert entered.wait(3)
+    s.stop()
+    assert done.is_set(), "stop returned while the line was still being handled"
+
+
+def test_stop_gives_up_on_a_stuck_handler_after_its_timeout(harness):
+    server, client, _ = harness
+    entered, release = threading.Event(), threading.Event()
+
+    def stuck(ev):
+        entered.set()
+        release.wait(5)
+        return ADMIT_SENT
+    s = server(on_event=stuck)
+    c = client(s.local_port)
+    c.send(event())
+    assert entered.wait(3)
+    t0 = time.monotonic()
+    s.stop(join_s=0.2)
+    took = time.monotonic() - t0
+    release.set()
+    assert took < 1.5, took
+
+
 def test_stop_before_start_is_safe():
     TcpEventListener(0, lambda ev: ADMIT_SENT).stop()
 

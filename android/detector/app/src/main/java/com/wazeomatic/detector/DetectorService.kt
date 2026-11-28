@@ -39,9 +39,20 @@ class DetectorService : LifecycleService() {
     private var camera: CameraSource? = null
     private var video: VideoSource? = null
     private var tcp: TcpEventServer? = null
-    /** The ReportManager made before the pipeline exists: TCP events use it while the models load and with the tcp
-     *  source; the pipeline starts with the same one, so the phone and the Pi share one report a minute. */
-    @Volatile private var reports: ReportManager? = null
+
+    /**
+     * What one run's TCP events go through, bound when the run starts. [rm] is made before the pipeline exists:
+     * TCP events use it while the models load and with the tcp source; the pipeline starts with the same one, so
+     * the phone and the Pi share one report a minute (and once the pipeline is in, its replacement after
+     * inject(reset = true)). [rep] is the run's Reporter, with the run's drive log. A line still in flight while
+     * the run stops reaches only this run's, never the next run's; one after [ended] gets "error detector not running".
+     */
+    private class TcpRun(val rm: ReportManager, val rep: Reporter) {
+        @Volatile var pipeline: Pipeline? = null
+        @Volatile var ended = false
+        val reports: ReportManager get() = pipeline?.reports ?: rm
+    }
+    @Volatile private var tcpRun: TcpRun? = null
     private var reporter: Reporter? = null
     /** This run's drive log (DriveLog.kt): every qualified hazard, broadcast or held back; its tally feeds the status line. */
     @Volatile private var driveLog: DriveLog? = null
@@ -316,7 +327,8 @@ class DetectorService : LifecycleService() {
         val rep = Reporter(this, s.dryRun, s.targetPackage, log)
         reporter = rep
         val rm = Pipeline.newReportManager(s)
-        reports = rm
+        val run = TcpRun(rm, rep)
+        tcpRun = run
         // the tcp source listens whatever the tcp switch says (the switch adds the listener to camera and video)
         val listen = s.tcpEnabled || s.source == "tcp"
         val tcpNote = if (s.tcpToken.isEmpty()) "tcp:${s.tcpPort} no token" else "tcp:${s.tcpPort} token"
@@ -324,7 +336,7 @@ class DetectorService : LifecycleService() {
             tcp = TcpEventServer(s.tcpPort, token = s.tcpToken, onError = { msg ->
                 synchronized(statusLock) { tcpError = "tcp: $msg" }
                 publishStatus()
-            }) { ev -> forward(ev, rep) }.also { it.start() }
+            }) { ev -> forward(ev, run) }.also { it.start() }
         }
         if (s.source == "tcp") {
             setStatus("tcp only, listening on ${s.tcpPort}" + if (s.tcpToken.isEmpty()) ", no token" else ", token required")
@@ -342,7 +354,9 @@ class DetectorService : LifecycleService() {
                 if (gen == generation) setStatus("init failed: ${e.message}")
                 return@post
             }
-            val installed = synchronized(runLock) { (gen == generation).also { if (it) pipeline = p } }
+            val installed = synchronized(runLock) {
+                (gen == generation).also { if (it) { pipeline = p; run.pipeline = p } }
+            }
             if (!installed) {
                 // stopped (or restarted) while the models loaded: this run is over, do not let its pipeline in
                 Log.w(TAG, "pipeline init finished after its run was stopped: closed")
@@ -399,14 +413,16 @@ class DetectorService : LifecycleService() {
     }
 
     /**
-     * One event from the TCP listener through the phone's ReportManager (the pipeline's once it runs, which
-     * starts as [reports]): the same cooldowns, Waze check and held-back count as the phone's own events, so
-     * the Pi cannot add reports on top of the phone's one a minute, and the same drive log and status-line counts
-     * (lines with "via":"tcp"). The light guard does not apply: the Pi's camera has its own light. Returns the
-     * outcome for the sender's reply.
+     * One event from the TCP listener through its run's ReportManager ([TcpRun.reports]: the pipeline's once it
+     * runs, which starts as the run's own): the same cooldowns, Waze check and held-back count as the phone's own
+     * events, so the Pi cannot add reports on top of the phone's one a minute, and the same drive log and
+     * status-line counts (lines with "via":"tcp"). The light guard does not apply: the Pi's camera has its own
+     * light. Returns the outcome for the sender's reply.
      */
-    private fun forward(ev: HazardEvent, rep: Reporter): String {
-        val rm = pipeline?.reports ?: reports ?: throw IllegalStateException("detector not running")
+    private fun forward(ev: HazardEvent, run: TcpRun): String {
+        check(!run.ended) { "detector not running" }
+        val rm = run.reports
+        val rep = run.rep
         val via = TcpEventServer.VIA
         val outcome = TcpEventServer.admitEvent(rm, ev, { rep.heldBack(it, via = via) }) { rep.report(it, via = via) }
         Log.i(TAG, "tcp event ${ev.hazardType} from ${ev.source}: $outcome")
@@ -431,6 +447,9 @@ class DetectorService : LifecycleService() {
             (video to pipeline).also { video = null; pipeline = null }
         }
         v?.stop()
+        // a TCP line from here on is refused; one being handled finishes first (stop waits for it), so it is in
+        // the summary below
+        tcpRun?.ended = true
         tcp?.stop(); tcp = null
         p?.close()
         driveLog?.let { log ->
@@ -439,7 +458,7 @@ class DetectorService : LifecycleService() {
             Log.i(TAG, "drive log closed ($ended): ${log.tally.statusText(log.dryRun == true) ?: "nothing qualified"}")
         }
         driveLog = null
-        reports = null
+        tcpRun = null
         reporter = null
         synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null; lightNote = null; tcpError = null }
         releaseWakeLock()

@@ -101,11 +101,13 @@ class DriveLog(
 
     /**
      * One qualified hazard: [DriveTally.BROADCAST], or [DriveTally.HELD_BACK] with its reason. [t]: the frame time.
-     * [via]: "tcp" for an event that came over TCP (written only when given).
+     * [via]: "tcp" for an event that came over TCP (written only when given). After [close] (a late TCP line of a
+     * run that has stopped) the event is neither written nor counted, so the tally keeps matching the summary.
      */
     @Synchronized
     fun event(ev: HazardEvent, outcome: String, reason: String? = null, t: Double? = null, waze: WazeAlert? = null,
               via: String? = null) {
+        if (closed) return
         tally.add(outcome, reason)
         val r = if (outcome == DriveTally.BROADCAST) null else reason
         write("{\"record\":\"event\",\"t\":${t?.let { num(it, 3) } ?: "null"},\"outcome\":${WazeText.quote(outcome)}," +
