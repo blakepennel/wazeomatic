@@ -304,6 +304,9 @@ foreach ($f in (adb shell ls $dir)) {
 `adb pull $dir $out` takes the whole folder instead, clips included. Pull before any reinstall: uninstalling the
 app deletes the folder.
 
+With the Waze reader on, a line held back for `waze` keeps the text of the Waze alert card, which can name a
+street or a place: read a drive log before sharing it outside the team.
+
 ### The report
 
 Pass the drive's own files (the name written down at the start, and any restarts after it), not the rehearsal's:

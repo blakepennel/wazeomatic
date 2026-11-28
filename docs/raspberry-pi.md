@@ -319,7 +319,10 @@ here plainly.
   once; switch it on again if the Pi feeds the Camera or Video source.
 - **Local peers only.** The app serves only loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7),
   link-local and site-local addresses. On mobile data the phone can have a public address, IPv6 especially,
-  and anything outside those ranges gets `error not local`.
+  and anything outside those ranges gets `error not local`. The port is open on every interface, though, the
+  mobile one included, and the check goes by the sender's address alone: many carriers give phones a private
+  address (often in 10/8), so another device on the carrier's private network can pass it. Set a token whenever
+  the listener is on and the phone is on mobile data.
 - **Token.** Without one, any device that can reach the port from such an address can make the phone
   broadcast hazard events. On the hotspot, that means anyone with the hotspot password; on a shared Wi-Fi,
   anyone on it.
