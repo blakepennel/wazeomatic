@@ -343,7 +343,8 @@ turn the listener off when the Pi is not in use.
 the app does, and puts each event through a Report Manager's `admit` like the app's. It prints what the phone
 would have reported and sends nothing anywhere. With `--drive-log <file or folder>` it also writes the drive
 log the phone would (source `tcp`, every line `"via":"tcp"`), for `tools/drive_report.py`; when stopped it
-writes the summary and prints the counts.
+writes the summary and prints the counts. `--token` takes what the app's TCP token setting takes (empty, or at
+least 8 characters without spaces) and refuses to start with anything else.
 
 ```
 python -m wazeomatic.tcp_listener --port 8765 --token <token> --jsonl runs/pi/listener.jsonl

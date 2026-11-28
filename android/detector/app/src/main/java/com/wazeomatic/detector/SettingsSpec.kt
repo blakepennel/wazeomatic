@@ -83,13 +83,8 @@ object SettingsSpec {
         return if (p in 1024..65535) null else "Between 1024 and 65535"
     }
 
-    /** Empty (no token) or at least 8 characters without spaces; the Pi sends the same string. */
-    private fun token(s: String): String? {
-        val t = s.trim()
-        if (t.isEmpty()) return null
-        if (t.any { it.isWhitespace() }) return "No spaces"
-        return if (t.length >= 8) null else "At least 8 characters"
-    }
+    /** The launch-extras path refuses the same tokens (Settings.acceptedToken). */
+    private fun token(s: String): String? = Settings.tokenError(s)
 
     private fun pairs(s: String): String? {
         if (s.isBlank()) return null

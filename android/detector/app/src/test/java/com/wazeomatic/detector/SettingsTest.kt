@@ -28,6 +28,22 @@ class SettingsTest {
     }
 
     @Test
+    fun aTokenExtraTheSettingsScreenWouldRefuseKeepsTheOldToken() {
+        // --es tcp_token goes through the same rule as the screen; twin of test_token_rule_matches_the_app
+        val old = "pi-hotspot-2026"
+        assertEquals(old, Settings.acceptedToken("short", old))
+        assertEquals(old, Settings.acceptedToken("has a space", old))
+        assertEquals(old, Settings.acceptedToken("tab\tinside1", old))
+        assertEquals("new-token-1", Settings.acceptedToken("  new-token-1 ", old))
+        assertEquals("an empty extra turns the token off", "", Settings.acceptedToken("", old))
+        assertEquals("", Settings.acceptedToken("   ", old))
+        val ui = SettingsSpec.ALL.first { it.key == "tcp_token" } as SettingSpec.Text
+        for (s in listOf("", "short", "has a space", "12345678", "pi-hotspot-2026")) {
+            assertEquals(s, ui.validate(s), Settings.tokenError(s))
+        }
+    }
+
+    @Test
     fun theVersionKeyIsNotALaunchKey() {
         assertTrue(Settings.SETTINGS_VERSION >= 1)
         assertFalse(Settings.VERSION_KEY in Settings.KNOWN_KEYS)

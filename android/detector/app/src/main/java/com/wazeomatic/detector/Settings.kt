@@ -196,7 +196,7 @@ data class Settings(
             targetPackage = str("target_package") ?: targetPackage,
             tcpEnabled = z("tcp", tcpEnabled),
             tcpPort = i("tcp_port", tcpPort),
-            tcpToken = str("tcp_token")?.trim() ?: tcpToken,
+            tcpToken = str("tcp_token")?.let { acceptedToken(it, tcpToken) } ?: tcpToken,
             classMap = str("class_map") ?: classMap,
             zoomCrop = str("zoom_crop") ?: zoomCrop,
             ensemble = z("ensemble", ensemble),
@@ -255,6 +255,26 @@ data class Settings(
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
         )
 
+        private const val TAG = "Wazeomatic"
+
+        /**
+         * Why [s] cannot be the TCP token, or null when it can: empty (no token) or, once trimmed, at least 8
+         * characters without spaces; the Pi sends the same string. Twin of token_error in wazeomatic/tcp_listener.py.
+         */
+        fun tokenError(s: String): String? {
+            val t = s.trim()
+            if (t.isEmpty()) return null
+            if (t.any { it.isWhitespace() }) return "No spaces"
+            return if (t.length >= 8) null else "At least 8 characters"
+        }
+
+        /** A tcp_token extra, trimmed ("" turns the token off); one [tokenError] refuses is logged and [current] kept. */
+        fun acceptedToken(raw: String, current: String): String {
+            val err = tokenError(raw) ?: return raw.trim()
+            Log.w(TAG, "tcp_token ignored (${err.lowercase()}), the token stays as it was")
+            return current
+        }
+
         /** "70,1.3,0.5" -> [hfov, height, horizon], or null unless all three are numbers in a sane range. */
         fun parseGeometry(s: String): DoubleArray? {
             val v = s.split(',').map { it.trim().toDoubleOrNull() ?: return null }
@@ -300,7 +320,7 @@ data class Settings(
                 val e = p.edit()
                 drop.forEach { e.remove(it) }
                 e.putInt(VERSION_KEY, SETTINGS_VERSION).apply()
-                if (drop.isNotEmpty()) Log.i("Settings", "settings v$v to v$SETTINGS_VERSION: $drop back to the default")
+                if (drop.isNotEmpty()) Log.i(TAG, "settings v$v to v$SETTINGS_VERSION: $drop back to the default")
             }
             return p
         }

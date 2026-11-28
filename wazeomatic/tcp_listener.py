@@ -374,15 +374,33 @@ def _stop_on_signal(signum, frame):
     raise KeyboardInterrupt
 
 
-def main(argv: Optional[list[str]] = None) -> int:
-    from .report_manager import ReportConfig, ReportManager
+def token_error(s: str) -> Optional[str]:
+    """Why ``s`` cannot be the token, or None when it can: empty (no token) or, once trimmed, at least 8
+    characters without spaces, the rule of the app's tcp_token setting. Twin of Settings.tokenError."""
+    t = s.strip()
+    if not t:
+        return None
+    if any(c.isspace() for c in t):
+        return "No spaces"
+    return None if len(t) >= 8 else "At least 8 characters"
 
+
+def _token_arg(s: str) -> str:
+    err = token_error(s)
+    if err is not None:
+        raise argparse.ArgumentTypeError(f"the token is refused: {err.lower()} (empty = no token)")
+    return s.strip()
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="The app's TCP listener on this machine: answers like the phone, "
                                              "prints what it would report, sends nothing.")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default all IPv4 interfaces)")
-    ap.add_argument("--token", default=os.environ.get("WAZEOMATIC_TCP_TOKEN", ""),
-                    help="lines must carry this token (default $WAZEOMATIC_TCP_TOKEN, empty = none)")
+    # argparse runs a string default through the type as well, so a bad $WAZEOMATIC_TCP_TOKEN stops here too
+    ap.add_argument("--token", type=_token_arg, default=os.environ.get("WAZEOMATIC_TCP_TOKEN", ""),
+                    help="lines must carry this token (default $WAZEOMATIC_TCP_TOKEN, empty = none); like the app, "
+                         "at least 8 characters without spaces")
     ap.add_argument("--any-peer", action="store_true",
                     help="also serve addresses outside the local network (the app never does)")
     ap.add_argument("--jsonl", type=Path, help="also append every event and its outcome here")
@@ -390,8 +408,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="keep the phone's drive log of the events here (drive_log.py, tools/drive_report.py): every "
                          "qualified one, broadcast or held back with the reason; a directory gets a new "
                          "drive_<start time>.jsonl")
-    args = ap.parse_args(argv)
+    return ap
 
+
+def main(argv: Optional[list[str]] = None) -> int:
+    from .report_manager import ReportConfig, ReportManager
+
+    args = build_parser().parse_args(argv)
     rm = ReportManager(ReportConfig(), source="phone")
     lock = threading.Lock()
     out = args.jsonl.open("a", encoding="utf-8") if args.jsonl else None

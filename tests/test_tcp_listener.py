@@ -11,8 +11,8 @@ from wazeomatic.drive_log import DriveLog, DriveTally, read_log
 from wazeomatic.report_manager import ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SENT, ReportConfig, ReportManager
 from wazeomatic.schema import HazardEvent
 from wazeomatic.tcp_listener import (IDLE_TIMEOUT_S, MAX_CLIENTS, MAX_LINE_BYTES, TOKEN_FIELD, TcpEventListener,
-                                     _LineReader, LineTooLong, admit_event, event_from_json, event_handler,
-                                     is_local_peer)
+                                     _LineReader, LineTooLong, admit_event, build_parser, event_from_json,
+                                     event_handler, is_local_peer, token_error)
 
 
 @pytest.fixture
@@ -348,6 +348,26 @@ def test_a_senders_position_is_dropped_before_the_event_goes_on(tmp_path):
     assert [line["outcome"] for line in lines] == ["sent", "held_back"]
     assert all(line["event"]["lat"] is None and line["event"]["lon"] is None for line in lines)
     assert "0.1234" not in log.path.read_text(encoding="utf-8") + out.getvalue()
+
+
+def test_token_rule_matches_the_app(monkeypatch, capsys):
+    # --token takes what the app's tcp_token setting takes; twin of
+    # aTokenExtraTheSettingsScreenWouldRefuseKeepsTheOldToken
+    monkeypatch.delenv("WAZEOMATIC_TCP_TOKEN", raising=False)
+    for ok in ("", "   ", "12345678", "pi-hotspot-2026"):
+        assert token_error(ok) is None
+    assert token_error("short") == "At least 8 characters" and token_error("has a space") == "No spaces"
+    assert build_parser().parse_args([]).token == ""
+    assert build_parser().parse_args(["--token", "  pi-secret-1 "]).token == "pi-secret-1"
+    for bad in ("short", "has a space", "tab\tinside1"):
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["--token", bad])
+    assert "the token is refused" in capsys.readouterr().err
+    monkeypatch.setenv("WAZEOMATIC_TCP_TOKEN", "short")          # the environment default is checked the same way
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([])
+    monkeypatch.setenv("WAZEOMATIC_TCP_TOKEN", "pi-secret-1")
+    assert build_parser().parse_args([]).token == "pi-secret-1"
 
 
 def test_admit_event_counts_a_send_that_raises_and_can_only_count():
