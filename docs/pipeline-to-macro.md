@@ -143,7 +143,18 @@ https://trigger.macrodroid.com/<device-id>/<identifier>?hazard_type=HAZARD_ON_RO
 
 ## Fallback 2: Pi to phone over TCP
 
-For the Pi variant the phone app runs a TCP server on port **8765**. The Pi connects as a client and writes one event per line (newline-delimited JSON, the format above, `source` = `pi`). The phone app parses each line, rejects an unknown `hazard_type` (the `schema` field is read but not checked), and sends the same broadcast with its own `dry_run` setting, so the macro is unchanged. Both devices must be on the same network (phone hotspot works). Desktop equivalent: `python -m wazeomatic.run_video <clip> --sink tcp:<phone-ip>:8765 --event-source pi`.
+For the Pi variant the phone app runs a TCP server on port **8765**: the TCP listener setting with the Camera or Video source (off by default), or always with the TCP events only source. The Pi connects as a client and writes one event per line (newline-delimited JSON, the format above, `source` = `pi`). The setup is in [raspberry-pi.md](raspberry-pi.md).
+
+The phone app:
+
+- parses each line and rejects an unknown `hazard_type` (the `schema` field is read but not checked);
+- puts the event through its own Report Manager (`admit`: the per-type cooldown, the Waze reader's "already shown", the global cooldown), on the phone's clock and with the same budget as its own camera, so Pi and phone together send at most one event a minute;
+- broadcasts only what that admits, with the phone's own `dry_run` setting (no field in the line can change it), so the macro is unchanged;
+- answers every line with one line: `ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed` (an older app answers a bare `ok`), or `error <reason>`.
+
+An optional shared token (the app's `tcp_token` setting) is carried as a `"token"` field in each line, which `TcpSink` adds (`--tcp-token`, or `$WAZEOMATIC_TCP_TOKEN`). With a token set, a missing or wrong one gets `error token` and the connection is closed. With none set, the field is ignored and any sender on the local network is accepted. The app also serves only local peers (loopback, private, link-local addresses; else `error not local`), caps a line at 4096 bytes (`error line too long`), serves at most 4 connections (`error busy`), and closes one idle for 5 minutes. The token is sent in clear text and nothing is encrypted, so it keeps out other devices on the network, not someone reading its traffic ([raspberry-pi.md](raspberry-pi.md#security)).
+
+Both devices must be on the same network. The phone's hotspot is the intended one, and `--sink tcp:gateway` finds the phone there. Desktop equivalent: `python -m wazeomatic.run_video <clip> --sink tcp:<phone-ip>:8765 --event-source pi --tcp-token <token>`. `python -m wazeomatic.tcp_listener` stands in for the app on a desktop, with the same checks and answers, and broadcasts nothing.
 
 ## Cooldown responsibilities
 
@@ -170,4 +181,4 @@ Both sides guard independently, so a fault on one side cannot cause a burst of r
 | Trigger fires but no taps | MacroDroid accessibility service was turned off (Android disables it after some updates). Re-enable in Settings > Accessibility. |
 | Taps land on the wrong item | Waze menu changed or a different screen size. Compare with the mock app and update tap targets by label. |
 | `hazard_type` variable empty | Extra saved to a different variable name, or sent as a non-string. Send with `--es`. |
-| Pi events not arriving | Phone IP changed, port 8765 blocked, or the app's TCP server not started. Test with `run_video --sink tcp` from a laptop. |
+| Pi events not arriving | The Pi's log says why: `connect ... failed` (wrong address, the TCP listener off, or the detector not started) or `answered: error ...` (token, not local, busy). Test with `run_video --sink tcp` from a laptop. More in [raspberry-pi.md](raspberry-pi.md#troubleshooting). |

@@ -24,7 +24,7 @@ The models are not committed; build or export them first ([models/README.md](../
 | Option | Meaning |
 |--------|---------|
 | `--sink stdout` | Print each event as JSON (default); `--sink jsonl:<path>` appends to a file; `--sink http://<url>` POSTs the JSON to a URL |
-| `--sink tcp:<host>:8765` | Send NDJSON to the phone app's TCP server, same path as the Pi (`--event-source pi`) |
+| `--sink tcp:<host>:8765`, `--tcp-token <token>` | Send NDJSON to the phone app's TCP listener, the Pi's path (`--event-source pi`). Host `gateway` is this machine's default gateway (the phone, on its hotspot). The token is the app's `tcp_token` (default `$WAZEOMATIC_TCP_TOKEN`). Each event waits for the app's answer, and the stats get a `tcp` line (answered ok, refused, not delivered). `python -m wazeomatic.tcp_listener --token <token>` stands in for the app: same checks and answers, broadcasts nothing ([raspberry-pi.md](raspberry-pi.md)) |
 | `--sink adb[:<serial>]` | Fire `am broadcast` on the connected device or emulator for each event. The broadcast carries `dry_run=true` by default; `--adb-live` sends `dry_run=false` (the macro may then file a real report if its own `DRY_RUN` is off too). `--adb-dry-run` is still accepted and changes nothing. `--adb-package` targets one app |
 | `--step 3` | Infer on every 3rd frame (30 fps clip -> 10 inferences/s, the phone's budget) |
 | `--conf`, `--report-conf`, `--min-hits`, `--window`, `--cooldown`, `--global-cooldown` | Detector and Report Manager thresholds. Defaults: detector 0.35, report floor 0.40, 3 hits in 10 frames (2 for Police: `DEFAULT_MIN_HITS_BY_HAZARD`), 60 s per hazard type, 60 s between any two events (the macro files at most one report a minute). The phone app ships the same values |
@@ -40,7 +40,9 @@ The models are not committed; build or export them first ([models/README.md](../
 | `--track-iou 0.3 [--track-grow 1.5]` | Spatial tracking in the Report Manager: the hits behind a report must come from boxes that overlap (or sit within 1.5 box sizes) frame to frame, so three unrelated flickers in three corners no longer add up to a report |
 | `--hood-frac 0.10`, `--no-auto-hood` | Minimum hood / dashboard zone, and the switch for learning a larger one from the video: the dashboard keeps sharp edges in a running average of the frames while the road blurs away (`wazeomatic/hood.py`); on both test clips this finds a 22 % dashboard, and the fixed 10 % zone let an air vent at 82 % of the height through as a pothole once the zoom pass added hits. Police, ambulance and fire boxes are dropped only when they lie wholly inside the zone: a police car close beside us reaches the bottom of the frame |
 | `--prefetch 2`, `--no-parallel` | Frame decoding (and CameraSim) on a background thread, two frames ahead; hazard and COCO models run side by side unless `--no-parallel` |
-| `0 --camera` | Live webcam / capture device instead of a file (`--max-frames` ends the run); see "Live camera without a webcam" |
+| `0 --camera` | Live webcam / capture device instead of a file (`--max-frames` ends the run); see "Live camera without a webcam". On Linux a device path such as `/dev/video0` opens through V4L2 |
+| `--picamera` | The Raspberry Pi camera module through picamera2, instead of a SOURCE ([raspberry-pi.md](raspberry-pi.md)) |
+| `--camera-res 1280x720`, `--camera-fps 0`, `--camera-fourcc MJPG` | Capture size, frame rate (0 = the camera's default) and, for OpenCV cameras, pixel format asked of a live camera. Most USB cameras need `MJPG` for 720p at 30 fps |
 | `--show`, `--record <mp4>`, `--stats-json <file>` | Live window, annotated video, latency/FPS summary |
 | `--rect` | With a model exported with `--dynamic` (`models/hazard_yolo11n_dyn.onnx`, `models/coco_yolo11n_dyn.onnx`): feed each image at its own aspect (640x384 for a 16:9 frame, 640x288 for the zoom crop) instead of the padded square, as the phone app does. A square export ignores it |
 | `--no-coco`, `--no-hazard`, `--threads 4` | Pick models; ORT thread count (4 approximates a phone's big cores). Without `--no-hazard` a missing hazard model file is a fatal error |
@@ -54,6 +56,8 @@ The stats (the `[stats]` line and `--stats-json`) also say how the run ended:
 | `ended` | `completed`, `interrupted` (Ctrl+C, or `q` in the `--show` window) or `error` |
 | `error` | What stopped the run when `ended` is `error`, otherwise empty |
 | `held_back` | Hazards that qualified while another report's cooldown was running and were therefore not sent |
+| `stale_frames_dropped` | Live cameras only: frames that arrived while the models were busy. A camera hands the pipeline its newest frame, not a queued one |
+| `tcp` | With a `tcp` sink: events the app answered `ok`, refused (`error ...`) and could not be delivered to, with each outcome |
 
 When the frame source or a model fails mid-run the process exits with code 1, so a dead camera or a decoder error is not mistaken for the end of the clip. A camera source tolerates dropped frames and gives up once more than 50 reads in a row have failed.
 

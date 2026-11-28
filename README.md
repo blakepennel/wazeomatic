@@ -173,12 +173,13 @@ the models exist; the second file is needed for the export. Useful flags:
 | Flag | Meaning |
 | --- | --- |
 | `--sink adb` | Fire the broadcast on a connected phone or emulator. It carries `dry_run=true` unless `--adb-live` is given |
-| `--sink tcp:<ip>:8765` | Feed events to the phone app over the network (the Raspberry Pi path) |
+| `--sink tcp:<ip>:8765` | Feed events to the phone app over the network (the Raspberry Pi path); host `gateway` is the phone on its own hotspot, `--tcp-token` the app's TCP token |
 | `--camera-sim` | Degrade frames to phone-camera quality before inference |
 | `--hazard-model models/hazard_yolo11s_v3.onnx` | Run the bigger model |
 | `--ensemble-model <onnx>` | Fuse another hazard model (Weighted Boxes Fusion, parallel threads) |
 | `--no-zoom`, `--no-auto-hood`, `--track-iou 0.3` | Turn the zoom pass or learnt hood zone off, turn spatial tracking on |
-| `0 --camera` | Read a webcam (`tools/camera/start_obs_camera.ps1` turns a clip into one) |
+| `0 --camera` | Read a webcam (`tools/camera/start_obs_camera.ps1` turns a clip into one); `/dev/video0 --camera` a USB camera on Linux |
+| `--picamera` | Read the Raspberry Pi camera module ([raspberry-pi.md](docs/raspberry-pi.md)) |
 
 All of them, and the event harness, are described in [docs/simulation.md](docs/simulation.md).
 
@@ -291,6 +292,7 @@ on a developer machine. Everything a model decision rests on is a run folder und
 | [model-research.md](docs/model-research.md) | Models, datasets and licences, class schema, every measured result |
 | [pipeline-to-macro.md](docs/pipeline-to-macro.md) | Event JSON, Intent contract, MacroDroid setup, fallbacks |
 | [simulation.md](docs/simulation.md) | Desktop simulator flags, emulator suite, dry-run testing |
+| [raspberry-pi.md](docs/raspberry-pi.md) | The Pi camera path: hardware, install, models, hotspot, token, systemd service |
 | [sprint1.md](docs/sprint1.md) | Sprint 1 goals and what was delivered |
 | [sprint2.md](docs/sprint2.md) | Sprint 2 goal, backlog with acceptance criteria, risks |
 | [responsible-use.md](docs/responsible-use.md) | Dry-run rules, the Waze terms, what a wrong report costs, known limits |

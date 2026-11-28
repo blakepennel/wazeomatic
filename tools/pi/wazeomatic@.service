@@ -1,0 +1,38 @@
+# Wazeomatic on a Raspberry Pi: camera -> detection pipeline -> events over TCP to the phone app.
+# Setup and the reasons behind each line: docs/raspberry-pi.md.
+#
+# The instance name is the user that owns the checkout in /home/<user>/wazeomatic:
+#   sudo cp tools/pi/wazeomatic@.service /etc/systemd/system/
+#   sudo install -m 600 tools/pi/wazeomatic.env.example /etc/wazeomatic.env    # then edit it
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now wazeomatic@pi.service
+#   journalctl -u wazeomatic@pi -f
+
+[Unit]
+Description=Wazeomatic hazard detector (%i)
+# no wait for network-online: the TCP sink retries the connection every few seconds by itself
+After=network.target
+
+[Service]
+Type=simple
+User=%i
+SupplementaryGroups=video
+WorkingDirectory=/home/%i/wazeomatic
+# defaults; /etc/wazeomatic.env overrides them and holds the token (WAZEOMATIC_TCP_TOKEN, read by run_video),
+# which therefore never shows on the command line
+Environment=SOURCE_ARGS=--picamera PHONE_HOST=gateway PHONE_PORT=8765 ORT_THREADS=2 EXTRA_ARGS=
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/wazeomatic.env
+# $SOURCE_ARGS and $EXTRA_ARGS are split into words (empty: none); ${...} stays one word
+ExecStart=/home/%i/wazeomatic/.venv/bin/python -m wazeomatic.run_video $SOURCE_ARGS \
+    --hazard-model models/hazard_yolo11n_dyn.qdq.onnx \
+    --coco-model models/coco_yolo11n_dyn.qat.qdq.onnx --rect \
+    --threads ${ORT_THREADS} --step 1 --event-source pi \
+    --sink tcp:${PHONE_HOST}:${PHONE_PORT} $EXTRA_ARGS
+# SIGTERM ends the run like Ctrl+C (exit 0) and releases the camera; a dead camera exits 1 and is restarted
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

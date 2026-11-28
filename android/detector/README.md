@@ -56,8 +56,8 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --es source camera
 adb push clip.mp4 /sdcard/Android/data/com.wazeomatic.detector/files/test.mp4
 adb shell am start -n com.wazeomatic.detector/.MainActivity --es source video --es video test.mp4 --ez dry_run true
 
-# tcp only (events from the Pi / desktop simulator)
-adb shell am start -n com.wazeomatic.detector/.MainActivity --es source tcp
+# tcp only (events from the Pi / desktop simulator); the token is optional, docs/raspberry-pi.md
+adb shell am start -n com.wazeomatic.detector/.MainActivity --es source tcp --es tcp_token <token>
 adb forward tcp:8765 tcp:8765    # emulator / USB: then send JSON lines to localhost:8765
 
 # stop
@@ -134,7 +134,8 @@ into the settings; `--ez reset_settings true` restores defaults first.
 | `track_iou` | 0 | > 0 turns on spatial tracking: the hits behind a report must come from boxes that overlap frame to frame (grown by `track_grow`, default 1.5) or sit within 1.5 box sizes; three unrelated flickers no longer add up to a report |
 | `dry_run` | true | passed to the macro |
 | `target_package` | "" | empty = implicit broadcast, e.g. `com.arlosoft.macrodroid` |
-| `tcp` / `tcp_port` | true / 8765 | JSON-lines listener, also runs next to camera/video |
+| `tcp` / `tcp_port` | false / 8765 | JSON-lines listener next to the camera or video source (the `tcp` source always listens). Every event goes through the app's Report Manager, so it shares the one-report-a-minute budget, and every line gets an answer (`ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed` or `error <reason>`). Serves local addresses only, at most 4 connections, lines up to 4096 bytes ([docs/raspberry-pi.md](../../docs/raspberry-pi.md)) |
+| `tcp_token` | "" | shared token the events must carry in a `token` field (no spaces, at least 8 characters); a missing or wrong one gets `error token`. Empty accepts any sender on the local network. Sent in clear text: it keeps other devices out, not someone reading the traffic |
 | `waze_reader` | true | before an event is sent, ask the Waze reader whether Waze already shows that report nearby; if so it is counted as a confirmation and not sent (same rule as `waze=` in `wazeomatic/report_manager.py`). Needs the accessibility service below |
 | `vehicle_classifier` / `vehicle_crops` | true / 4 | second stage on the COCO car / truck / bus boxes (needs `vehicle_cls.onnx` and the COCO model): police, ambulance, fire engine (`--no-vehicle` / `--vehicle-crops` on the desktop) |
 | `weather` | true | weather (whole frame) and road-surface (patch of road ahead) classifiers, twice a second (`--no-weather`) |
