@@ -21,7 +21,8 @@ import java.util.Locale
 //    "event":{..},"waze":{..}}
 //   {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,"held_back_by_reason":{..},
 //    "travelled_m":..,"speed_known_s":..,"frame_time_s":..}
-// tools/drive_report.py turns them into a table. No positions are written: the event's lat / lon stay empty.
+// tools/drive_report.py turns them into a table. No positions are written: an event's lat / lon are written empty
+// whatever it holds (and the TCP listener drops a sender's before the event gets here).
 
 /** Counts of qualified hazards by outcome. A reason not in [REASONS] (a new hold point) is added as it comes. */
 class DriveTally {
@@ -109,7 +110,7 @@ class DriveLog(
         val r = if (outcome == DriveTally.BROADCAST) null else reason
         write("{\"record\":\"event\",\"t\":${t?.let { num(it, 3) } ?: "null"},\"outcome\":${WazeText.quote(outcome)}," +
             "\"reason\":${r?.let { WazeText.quote(it) } ?: "null"}," +
-            (if (via.isNullOrEmpty()) "" else "\"via\":${WazeText.quote(via)},") + "\"event\":${ev.toJson()}" +
+            (if (via.isNullOrEmpty()) "" else "\"via\":${WazeText.quote(via)},") + "\"event\":${ev.withoutPosition().toJson()}" +
             (waze?.let { ",\"waze\":" + it.toJson() } ?: "") + "}")
     }
 

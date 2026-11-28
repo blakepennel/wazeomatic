@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 from typing import Optional
 
 SCHEMA_VERSION = 1
@@ -144,6 +144,10 @@ class HazardEvent:
     @property
     def waze(self) -> HazardType:
         return HAZARD_TYPES[self.hazard_type]
+
+    def without_position(self) -> "HazardEvent":
+        """This event with lat / lon empty: what a sender over TCP put there is not kept. Twin of withoutPosition."""
+        return self if self.lat is None and self.lon is None else replace(self, lat=None, lon=None)
 
     @classmethod
     def from_dict(cls, d: dict, default_source: str = "pi") -> "HazardEvent":

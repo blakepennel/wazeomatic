@@ -230,6 +230,21 @@ def test_a_tcp_event_line_says_via_tcp(tmp_path):
                                    "held_back_by_reason": {"cooldown": 1, "waze": 0, "send_error": 0}}
 
 
+def test_a_position_is_never_written(tmp_path):
+    # whatever the event holds (a sender over TCP may fill lat / lon): twin of aPositionIsNeverWritten
+    log = DriveLog(tmp_path / "d.jsonl", source="tcp", dry_run=None)
+    ev = HazardEvent("POLICE", 0.9, source="pi", ts=5.0, lat=0.1234, lon=-0.5678)
+    log.event(ev, "broadcast", via="tcp")
+    log.event(ev, "held_back", "cooldown", via="tcp")
+    log.close()
+    events = [r["event"] for r in read_log(log.path)[1:]]
+    assert len(events) == 2
+    assert all(e["lat"] is None and e["lon"] is None and e["hazard_type"] == "POLICE" for e in events)
+    text = log.path.read_text(encoding="utf-8")
+    assert "0.1234" not in text and "0.5678" not in text
+    assert ev.lat == 0.1234                       # the caller's event is left as it was
+
+
 class _Script:
     """A detector that returns the next list of the script on each call."""
     last_ms = 0.0

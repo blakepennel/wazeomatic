@@ -305,6 +305,35 @@ class TcpEventServerTest {
     }
 
     @Test
+    fun aSendersPositionIsDroppedBeforeTheEventGoesOn() {
+        // a line with lat / lon: the handler (DetectorService.forward: Reporter, events.jsonl, drive log) never sees
+        // them. Twin of test_a_senders_position_is_dropped_before_the_event_goes_on
+        val rm = ReportManager(ReportConfig(), "phone") { 1000.0 }
+        val f = java.nio.file.Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "tcp", dryRun = true)
+        val via = TcpEventServer.VIA
+        val s = server(onEvent = { ev ->
+            got.add(ev)
+            TcpEventServer.admitEvent(rm, ev, { log.event(it.event, DriveTally.HELD_BACK, it.reason, waze = it.waze, via = via) }) {
+                log.event(it, DriveTally.BROADCAST, via = via)
+                true
+            }
+        })
+        val c = Client(s.localPort)
+        fun withPosition(hazard: String) = JSONObject(event(hazard)).put("lat", 0.1234).put("lon", -0.5678).toString()
+        assertEquals("ok sent", c.ask(withPosition("HAZARD_ON_ROAD_CONSTRUCTION")))
+        assertEquals("ok held_back", c.ask(withPosition("POLICE")))
+        log.close()
+        assertEquals(2, got.size)
+        assertTrue(got.all { it.lat == null && it.lon == null })
+        val events = f.readLines().drop(1).map { JSONObject(it).getJSONObject("event") }
+        assertEquals(listOf("HAZARD_ON_ROAD_CONSTRUCTION", "POLICE"), events.map { it.getString("hazard_type") })
+        assertTrue(events.all { it.isNull("lat") && it.isNull("lon") })
+        assertFalse(f.readText().contains("0.1234"))
+        f.delete()
+    }
+
+    @Test
     fun theReportOffsetOfAPiEventReachesThePhone() {
         val s = server()
         val c = Client(s.localPort)

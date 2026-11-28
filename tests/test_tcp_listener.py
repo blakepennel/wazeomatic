@@ -1,4 +1,5 @@
 """The desktop listener on an ephemeral loopback port; twin of TcpEventServerTest.kt."""
+import io
 import json
 import socket
 import threading
@@ -10,7 +11,8 @@ from wazeomatic.drive_log import DriveLog, DriveTally, read_log
 from wazeomatic.report_manager import ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SENT, ReportConfig, ReportManager
 from wazeomatic.schema import HazardEvent
 from wazeomatic.tcp_listener import (IDLE_TIMEOUT_S, MAX_CLIENTS, MAX_LINE_BYTES, TOKEN_FIELD, TcpEventListener,
-                                     _LineReader, LineTooLong, admit_event, event_from_json, is_local_peer)
+                                     _LineReader, LineTooLong, admit_event, event_from_json, event_handler,
+                                     is_local_peer)
 
 
 @pytest.fixture
@@ -309,6 +311,43 @@ def test_tcp_events_go_into_the_drive_log_like_the_phones_own(tmp_path):
     assert (t.qualified, t.broadcast, t.held_back_by_reason) == (3, 1, {"cooldown": 1, "waze": 0, "send_error": 1})
     assert t.held_back_by_reason["cooldown"] == rm.held_back
     assert t.status_text(dry_run=True) == "qualified 3 = broadcast 1 (dry run) + held back 2 (cooldown 1, send error 1)"
+
+
+def test_a_senders_position_is_dropped_before_the_event_goes_on(tmp_path):
+    # a line with lat / lon: neither the handler, the --jsonl file nor the drive log sees them. Twin of
+    # aSendersPositionIsDroppedBeforeTheEventGoesOn
+    rm = ReportManager(ReportConfig(), source="phone", clock=lambda: 1000.0)
+    log = DriveLog(tmp_path / "phone.jsonl", source="tcp", dry_run=None)
+    out = io.StringIO()
+    handler = event_handler(rm, log, out)
+    got = []
+
+    def on_event(ev):
+        got.append(ev)
+        return handler(ev)
+
+    def with_position(hazard):
+        d = json.loads(event(hazard))
+        d["lat"], d["lon"] = 0.1234, -0.5678
+        return json.dumps(d)
+    s = TcpEventListener(0, on_event, host="127.0.0.1")
+    s.start()
+    try:
+        c = Client(s.wait_listening())
+        assert c.ask(with_position("HAZARD_ON_ROAD_CONSTRUCTION")) == "ok sent"
+        assert c.ask(with_position("POLICE")) == "ok held_back"
+        c.close()
+    finally:
+        s.stop()
+    log.close()
+    assert len(got) == 2 and all(ev.lat is None and ev.lon is None for ev in got)
+    recs = [r for r in read_log(log.path) if r["record"] == "event"]
+    assert [r["event"]["hazard_type"] for r in recs] == ["HAZARD_ON_ROAD_CONSTRUCTION", "POLICE"]
+    assert all(r["event"]["lat"] is None and r["event"]["lon"] is None for r in recs)
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [line["outcome"] for line in lines] == ["sent", "held_back"]
+    assert all(line["event"]["lat"] is None and line["event"]["lon"] is None for line in lines)
+    assert "0.1234" not in log.path.read_text(encoding="utf-8") + out.getvalue()
 
 
 def test_admit_event_counts_a_send_that_raises_and_can_only_count():

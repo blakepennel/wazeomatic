@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Accepts newline-delimited HazardEvent JSON (schema.py shape) from the Raspberry Pi or the desktop simulator.
- * Each valid line goes to [onEvent], which decides what happens to it and returns the outcome word
+ * Each valid line goes to [onEvent] without the lat / lon a sender may have put in it ([HazardEvent.withoutPosition]),
+ * which decides what happens to it and returns the outcome word
  * (DetectorService passes it through the phone's ReportManager.admit, so the Pi and the phone share one
  * report a minute); the sender gets one reply line per line: "ok <outcome>" or "error <reason>".
  *
@@ -192,7 +193,8 @@ class TcpEventServer(
         }
         if (token.isNotEmpty() && !tokenMatches(o.optString(TOKEN_FIELD, ""))) return Answer("error token", close = true)
         val ev = try {
-            HazardEvent.fromJson(line)
+            // positions a sender included are dropped here: none reach events.jsonl or the drive log
+            HazardEvent.fromJson(line).withoutPosition()
         } catch (e: Exception) {
             return Answer("error ${oneLine(e.message)}")
         }

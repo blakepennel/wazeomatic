@@ -319,7 +319,8 @@ class TcpEventListener:
             if not hmac.compare_digest(given.encode("utf-8"), self.token.encode("utf-8")):
                 return "error token", True
         try:
-            ev = event_from_json(line)
+            # positions a sender included are dropped here: none reach --jsonl or the drive log
+            ev = event_from_json(line).without_position()
         except ValueError as e:
             return f"error {_one_line(e)}", False
         try:
@@ -348,6 +349,23 @@ class TcpEventListener:
             c.close()
         if self._thread is not None:
             self._thread.join(2.0)
+
+
+def event_handler(rm, log: DriveLog | DriveTally, out=None, lock: Optional[threading.Lock] = None
+                  ) -> Callable[[HazardEvent], str]:
+    """main's ``on_event``: each event through ``admit_event`` into ``log``, printed, and with ``out`` (the
+    ``--jsonl`` file) one line of its outcome and event."""
+    lock = lock or threading.Lock()
+
+    def on_event(ev: HazardEvent) -> str:
+        with lock:
+            outcome = admit_event(rm, ev, log)
+            print(f"{outcome:<9} {ev.hazard_type} from {ev.source} conf {ev.confidence:.2f}", flush=True)
+            if out is not None:
+                out.write(json.dumps({"outcome": outcome, "event": ev.to_dict()}) + "\n")
+                out.flush()
+        return outcome
+    return on_event
 
 
 def _stop_on_signal(signum, frame):
@@ -383,15 +401,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if log is not None:
         print(f"drive log: {log.path}", file=sys.stderr)
 
-    def on_event(ev: HazardEvent) -> str:
-        with lock:
-            outcome = admit_event(rm, ev, log if log is not None else tally)
-            print(f"{outcome:<9} {ev.hazard_type} from {ev.source} conf {ev.confidence:.2f}", flush=True)
-            if out is not None:
-                out.write(json.dumps({"outcome": outcome, "event": ev.to_dict()}) + "\n")
-                out.flush()
-        return outcome
-
+    on_event = event_handler(rm, log if log is not None else tally, out, lock)
     srv = TcpEventListener(args.port, on_event, token=args.token, local_only=not args.any_peer, host=args.host)
     srv.start()
     if srv.wait_listening() < 0:

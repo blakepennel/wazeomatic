@@ -2,6 +2,7 @@ package com.wazeomatic.detector
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -240,6 +241,23 @@ class DriveLogTest {
         assertEquals("tcp", JSONObject(lines[2]).getString("via"))
         assertEquals(2, log.tally.qualified); assertEquals(1, log.tally.broadcast)
         assertEquals(mapOf("cooldown" to 1, "waze" to 0, "send_error" to 0), log.tally.heldBackByReason)
+        f.delete()
+    }
+
+    @Test
+    fun aPositionIsNeverWritten() {
+        // whatever the event holds (a sender over TCP may fill lat / lon): twin of test_a_position_is_never_written
+        val f = Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "tcp", dryRun = null)
+        val ev = HazardEvent("POLICE", 0.9, source = "pi", ts = 5.0, lat = 0.1234, lon = -0.5678)
+        log.event(ev, DriveTally.BROADCAST, via = "tcp")
+        log.event(ev, DriveTally.HELD_BACK, "cooldown", via = "tcp")
+        log.close()
+        val events = f.readLines().drop(1).map { JSONObject(it).getJSONObject("event") }
+        assertEquals(2, events.size)
+        assertTrue(events.all { it.isNull("lat") && it.isNull("lon") && it.getString("hazard_type") == "POLICE" })
+        assertFalse(f.readText().contains("0.1234") || f.readText().contains("0.5678"))
+        assertEquals(0.1234, ev.lat!!, 0.0)        // the caller's event is left as it was
         f.delete()
     }
 

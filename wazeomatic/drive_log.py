@@ -21,7 +21,8 @@ Lines (``record``):
   summary  {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,
             "held_back_by_reason":{..},"travelled_m":..,"speed_known_s":..,"frame_time_s":..}
 
-No positions are written: the event's lat / lon stay empty.
+No positions are written: an event's lat / lon are written empty whatever it holds (and the TCP listener drops a
+sender's before the event gets here).
 """
 from __future__ import annotations
 
@@ -112,7 +113,7 @@ class DriveLog:
                "reason": reason if outcome != BROADCAST else None}
         if via:
             rec["via"] = via
-        rec["event"] = ev.to_dict()
+        rec["event"] = ev.without_position().to_dict()
         if waze is not None:
             rec["waze"] = waze
         self._write(rec)

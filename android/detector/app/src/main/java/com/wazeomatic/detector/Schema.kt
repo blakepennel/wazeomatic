@@ -117,6 +117,9 @@ data class HazardEvent(
 ) {
     val waze: HazardType get() = Schema.HAZARD_TYPES.getValue(hazardType)
 
+    /** This event with lat / lon empty: what a sender over TCP put there is not kept. Twin of without_position. */
+    fun withoutPosition(): HazardEvent = if (lat == null && lon == null) this else copy(lat = null, lon = null)
+
     /** Same keys and order as HazardEvent.to_json() in schema.py. */
     fun toJson(): String {
         val sb = StringBuilder("{")
