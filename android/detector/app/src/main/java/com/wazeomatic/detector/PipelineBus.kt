@@ -33,6 +33,14 @@ object PipelineBus {
     @Volatile var running: Boolean = false
     /** SystemClock.elapsedRealtime() of the last processed frame, 0 before the first one. */
     @Volatile var lastFrameAtMs: Long = 0L
+    /**
+     * The settings the running detector read when it started (DetectorService), null while it is stopped or
+     * stopping. The screens compare them with the saved ones and restart it when they differ
+     * ([ScreenRules.shouldRestart]), so it never keeps running settings the screens no longer show.
+     */
+    @Volatile var runSettings: Settings? = null
+    /** What the last DetectorService.start read, until the service picks it up: the same restart is not asked twice. */
+    @Volatile var requestedSettings: Settings? = null
 
     val recentEvents = ArrayDeque<Pair<HazardEvent, Boolean>>()
 

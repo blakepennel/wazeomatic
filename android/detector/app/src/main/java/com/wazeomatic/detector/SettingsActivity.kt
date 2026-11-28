@@ -1,8 +1,8 @@
 package com.wazeomatic.detector
 
-import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,16 +28,23 @@ import com.google.android.material.textfield.TextInputLayout
 
 /**
  * Grouped settings (source, reporting, detection, scene, advanced) built from [SettingsSpec]. Every change is
- * written straight away through [Settings.withExtras], the path the launch extras take; the main screen restarts a
- * running detector when it gets the result back.
+ * written straight away through [Settings.withExtras], the path the launch extras take. A running detector is
+ * restarted with the saved settings when the screen is left: by the main screen on its way back, or from [onStop]
+ * when Settings goes to the background some other way (Home, another app).
+ *
+ * The rows keep no view state of their own. They all inflate the same view ids, so the framework would restore the
+ * last row's switch, slider or text into every row after a rotation; the switches would then write that value into
+ * every toggle. The values always come from the saved settings instead, and only a user's change is written.
  */
 class SettingsActivity : AppCompatActivity() {
     private lateinit var container: LinearLayout
-    private var changed = false
     /** key -> refresh the row's enabled state (rows whose dependsOn names that key). */
     private val dependents = HashMap<String, MutableList<View>>()
+    /** True while the screen sets its own widgets (building the rows, the framework's restore): nothing is written. */
+    private var quiet = false
 
     private val clipPicker = ClipPicker(this) { name ->
+        currentFocus?.clearFocus()          // commits a text field still being edited before the rows are rebuilt
         write("video", name)
         rebuild()
     }
@@ -46,34 +53,57 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_settings)
-        changed = savedInstanceState?.getBoolean(STATE_CHANGED) ?: false
         container = findViewById(R.id.settingsContainer)
+        // no saved view state below here: every row would get the state of the last row with the same view ids
+        container.isSaveFromParentEnabled = false
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.settingsRoot)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.setPadding(b.left, b.top, b.right, b.bottom)
             WindowInsetsCompat.CONSUMED
         }
         val bar = findViewById<MaterialToolbar>(R.id.settingsToolbar)
-        bar.setNavigationOnClickListener { finishWithResult() }
+        bar.setNavigationOnClickListener { close() }
         bar.menu.add("Reset").setIcon(R.drawable.ic_restore).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
         bar.menu.getItem(0).iconTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.md_on_surface))
         bar.setOnMenuItemClickListener { confirmReset(); true }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = finishWithResult()
+            override fun handleOnBackPressed() = close()
         })
         // make sure every key is saved, so each row can read its current value by key
         Settings.load(this).save(this)
         rebuild()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_CHANGED, changed)
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        // the rows save nothing (see onCreate); should anything still be restored into them, it is not written,
+        // and the rows are built again from the saved settings
+        quiet = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            quiet = false
+        }
+        rebuild()
     }
 
-    private fun finishWithResult() {
+    override fun onStop() {
         currentFocus?.clearFocus()          // commits a text field still being edited
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_CHANGED, changed))
+        super.onStop()
+        // left for the background (Home, the notification, another app) rather than back to the main screen, which
+        // restarts the detector itself, with the permission prompts the new settings may need: the running
+        // detector must not keep the old settings (dry run among them) until the main screen is opened again
+        if (!isChangingConfigurations && !isFinishing) {
+            try {
+                if (DetectorService.restartIfStale(this)) Log.i(TAG, "settings changed: detector restarted")
+            } catch (e: Exception) {
+                // Android may refuse a foreground start from the background; the main screen restarts it on resume
+                Log.w(TAG, "could not restart the detector with the new settings: ${e.message}")
+            }
+        }
+    }
+
+    private fun close() {
+        currentFocus?.clearFocus()          // commits a text field still being edited
         finish()
     }
 
@@ -85,7 +115,6 @@ class SettingsActivity : AppCompatActivity() {
             .setPositiveButton("Reset") { _, _ ->
                 Settings.reset(this)
                 Settings().save(this)
-                changed = true
                 rebuild()
             }
             .show()
@@ -99,17 +128,33 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun bool(key: String) = value(key).let { it.equals("true", true) || it == "1" }
 
-    /** Writes through the launch-extras path, so ranges and parsing are exactly what `am start --es` gets. */
+    /**
+     * Writes through the launch-extras path, so ranges and parsing are exactly what `am start --es` gets. Nothing is
+     * saved while the screen sets its own widgets, or when the settings would come out the same (the stored value
+     * again, written another way such as "60" for 60.0, or one the launch-extras path ignores).
+     */
     private fun write(key: String, v: String) {
-        if (value(key) == v) return
-        Settings.load(this).withExtras(Bundle().apply { putString(key, v) }).save(this)
-        changed = true
+        if (quiet) return
+        val now = Settings.load(this)
+        val next = now.withExtras(Bundle().apply { putString(key, v) })
+        if (next == now) return
+        next.save(this)
         dependents[key]?.forEach { setEnabledDeep(it, bool(key)) }
     }
 
     // ---- building the rows ----
 
     private fun rebuild() {
+        // removing a focused text field fires its focus listener, and building sets every widget: no writes
+        quiet = true
+        try {
+            buildRows()
+        } finally {
+            quiet = false
+        }
+    }
+
+    private fun buildRows() {
         container.removeAllViews()
         dependents.clear()
         val inf = LayoutInflater.from(this)
@@ -177,13 +222,17 @@ class SettingsActivity : AppCompatActivity() {
         sw.isChecked = bool(spec.key)
         sw.contentDescription = spec.title
         sw.setOnCheckedChangeListener { b, on ->
-            if (spec.key == "dry_run" && !on && !liveConfirmed) {
-                // going live files real Waze reports: ask first
-                b.isChecked = true
-                confirmLive { sw.isChecked = false; write(spec.key, "false") }
-                return@setOnCheckedChangeListener
+            if (quiet) return@setOnCheckedChangeListener
+            when (ScreenRules.toggleStep(spec.key, on, bool(spec.key))) {
+                ScreenRules.ToggleStep.NONE -> {}
+                ScreenRules.ToggleStep.WRITE -> write(spec.key, on.toString())
+                ScreenRules.ToggleStep.ASK_LIVE -> {
+                    // going live files real Waze reports: the switch stays on until the user says so
+                    b.isChecked = true
+                    // saved first, so the switch turning off reads as no change rather than asking again
+                    confirmLive { write(spec.key, "false"); sw.isChecked = false }
+                }
             }
-            write(spec.key, on.toString())
         }
         row.setOnClickListener { sw.toggle() }
         return row
@@ -198,12 +247,10 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("Send real reports to Waze?")
             .setMessage("With dry run off, the macro submits every report in Waze for real, where other drivers see it.")
             .setNegativeButton("Keep dry run", null)
-            .setPositiveButton("Go live") { _, _ -> confirmingLive = false; liveConfirmed = true; onYes(); liveConfirmed = false }
+            .setPositiveButton("Go live") { _, _ -> confirmingLive = false; onYes() }
             .setOnDismissListener { confirmingLive = false }
             .show()
     }
-
-    private var liveConfirmed = false
 
     private fun rangeRow(inf: LayoutInflater, parent: ViewGroup, spec: SettingSpec.Range): View {
         val row = inf.inflate(R.layout.item_setting_slider, parent, false)
@@ -279,6 +326,7 @@ class SettingsActivity : AppCompatActivity() {
                 text = label
                 isChecked = v in picked
                 setOnCheckedChangeListener { _, on ->
+                    if (quiet) return@setOnCheckedChangeListener
                     if (on) picked.add(v) else picked.remove(v)
                     write(spec.key, spec.encode(picked))
                 }
@@ -338,7 +386,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val EXTRA_CHANGED = "settings_changed"
-        private const val STATE_CHANGED = "changed"
+        private const val TAG = "Wazeomatic"
     }
 }
