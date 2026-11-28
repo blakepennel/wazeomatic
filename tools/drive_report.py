@@ -118,6 +118,9 @@ def rows(run: Run) -> list[dict]:
 
 def totals(run: Run) -> dict:
     by_reason = {r: 0 for r in REASONS}
+    # a reason the run declared (the light guard's "dark") shows with 0 when it held nothing, as the run's own
+    # status line and stats have it
+    by_reason.update({k: 0 for k in (run.summary or {}).get("held_back_by_reason") or {} if k not in by_reason})
     broadcast = 0
     for rec in run.events:
         if rec.get("outcome") == BROADCAST:

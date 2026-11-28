@@ -318,3 +318,20 @@ def test_drive_report_reconciles_and_marks_late_reports(tmp_path, capsys):
     lines = p.read_text(encoding="utf-8").splitlines()
     p.write_text("\n".join(lines[:2] + lines[3:]) + "\n", encoding="utf-8")
     assert dr.totals(dr.load_runs([p])[0])["summary"].startswith("DISAGREES") and dr.main([str(p)]) == 1
+
+
+def test_drive_report_lists_a_reason_the_run_declared(tmp_path, capsys):
+    # with the light guard on, "dark" is in the summary with 0 when nothing was dark: the report keeps it, so a
+    # guarded run that held nothing reads differently from one without the guard
+    p = tmp_path / "drive.jsonl"
+    log = DriveLog(p, source="camera", dry_run=True)
+    log.tally.declare("dark")
+    log.event(HazardEvent("POLICE", 0.9, ts=5.0), "broadcast", t=5.0)
+    log.summary("stopped", 10)
+    log.close()
+    t = dr.totals(dr.load_runs([p])[0])
+    assert t["held_back_by_reason"] == {"cooldown": 0, "waze": 0, "send_error": 0, "dark": 0}
+    assert (t["reconciles"], t["summary"]) == (True, "agrees")
+    assert dr.main([str(p)]) == 0
+    assert "qualified 1 = broadcast 1 + held back 0 (cooldown 0, on Waze 0, send error 0, dark 0)" in \
+        capsys.readouterr().out
