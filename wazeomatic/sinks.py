@@ -262,6 +262,11 @@ class HttpSink:
     """POST the event JSON, or GET a MacroDroid webhook URL with the extras as query params."""
 
     def __init__(self, url: str, method: str = "POST", timeout: float = 5.0):
+        # "http:host/path" parses as a path without a host and would fail on every event, so refuse it here
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(f"http sink wants a full URL with a host, such as http://192.168.1.20:8080/hook "
+                             f"(got {url!r})")
         self.url, self.method, self.timeout = url, method.upper(), timeout
 
     def send(self, ev: HazardEvent) -> bool:
@@ -284,7 +289,7 @@ class HttpSink:
 
 
 def build_sinks(specs: list[str], **kw) -> list:
-    """Parse CLI sink specs: stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http:<url>
+    """Parse CLI sink specs: stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http://<url> | https://<url>
 
     tcp host: a name, an IPv4 address, ``[an IPv6 address]`` or ``gateway`` (see TcpSink); ``tcp_token=`` is
     the token every TCP line carries."""

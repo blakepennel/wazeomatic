@@ -31,6 +31,7 @@ data class Settings(
     val zoomCrop: String = "true",          // "" = off, "true" = default crop, "x1,y1,x2,y2" = second pass on that region
     val ensemble: Boolean = true,           // also run hazard2.onnx (if bundled) and fuse the two hazard models
     val fusion: String = "wbf",             // wbf | nms
+    val fusionIou: Float = 0.55f,           // hazard-model boxes overlapping this much are fused (wbf and nms), like --fusion-iou
     val ensembleWeights: String = "",       // "2,1" = weight per hazard model (default equal)
     val classConf: String = "",             // per-label floors after fusion, "pothole=0.5,cone=0.4"
     val reportClassConf: String = "pothole=0.55,police_vehicle=0.85,worker=0.6,debris=0.5", // ReportManager hit floors (same default as Python)
@@ -130,6 +131,7 @@ data class Settings(
             .putString("zoom_crop", zoomCrop)
             .putBoolean("ensemble", ensemble)
             .putString("fusion", fusion)
+            .putFloat("fusion_iou", fusionIou)
             .putString("ensemble_weights", ensembleWeights)
             .putString("class_conf", classConf)
             .putString("report_class_conf", reportClassConf)
@@ -196,6 +198,7 @@ data class Settings(
             zoomCrop = str("zoom_crop") ?: zoomCrop,
             ensemble = z("ensemble", ensemble),
             fusion = str("fusion")?.lowercase() ?: fusion,
+            fusionIou = f("fusion_iou", fusionIou),
             ensembleWeights = str("ensemble_weights") ?: ensembleWeights,
             classConf = str("class_conf") ?: classConf,
             reportClassConf = str("report_class_conf") ?: reportClassConf,
@@ -243,7 +246,7 @@ data class Settings(
         val KNOWN_KEYS = setOf(
             "source", "video", "frame_step", "realtime", "loop", "max_fps", "conf", "det_conf", "iou", "cooldown",
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
-            "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "ensemble_weights",
+            "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "fusion_iou", "ensemble_weights",
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
             "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
@@ -295,6 +298,7 @@ data class Settings(
                 zoomCrop = p.getString("zoom_crop", d.zoomCrop) ?: d.zoomCrop,
                 ensemble = p.getBoolean("ensemble", d.ensemble),
                 fusion = p.getString("fusion", d.fusion) ?: d.fusion,
+                fusionIou = p.getFloat("fusion_iou", d.fusionIou),
                 ensembleWeights = p.getString("ensemble_weights", d.ensembleWeights) ?: d.ensembleWeights,
                 classConf = p.getString("class_conf", d.classConf) ?: d.classConf,
                 reportClassConf = p.getString("report_class_conf", d.reportClassConf) ?: d.reportClassConf,

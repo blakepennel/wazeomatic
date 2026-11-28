@@ -163,6 +163,8 @@ object SettingsSpec {
             SettingSpec.Toggle("ensemble", "Fuse two hazard models", "Also runs hazard2.onnx when the build bundles it."),
             SettingSpec.Choice("fusion", "Fusion method", "How the two models' boxes are combined.",
                 listOf("wbf" to "Weighted box fusion", "nms" to "Non-max suppression"), dependsOn = "ensemble"),
+            SettingSpec.Range("fusion_iou", "Fusion overlap", "The two models' boxes overlapping more than this (IoU) are combined into one.",
+                0.1f, 0.9f, 0.05f, decimals = 2, dependsOn = "ensemble"),
             SettingSpec.Text("ensemble_weights", "Model weights", "Weight per hazard model. Empty = equal.", hint = "2,1",
                 validate = ::weights, dependsOn = "ensemble"),
             SettingSpec.Text("class_conf", "Per-class box floors", "label=score pairs: boxes of that label below the score are dropped.",

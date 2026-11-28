@@ -45,7 +45,7 @@ class SettingsSpecTest {
             "frame_step" to d.frameStep.toFloat(), "max_fps" to d.maxFps, "conf" to d.confThreshold, "min_hits" to d.minHits.toFloat(),
             "window" to d.window.toFloat(), "cooldown" to d.cooldownS, "global_cooldown" to d.globalCooldownS,
             "waze_skip_m" to d.wazeSkipM, "waze_skip_s" to d.wazeSkipS, "det_conf" to d.detConf,
-            "iou" to d.iou, "vehicle_crops" to d.vehicleCrops.toFloat(), "hood_frac" to d.hoodFrac, "track_iou" to d.trackIou,
+            "iou" to d.iou, "fusion_iou" to d.fusionIou, "vehicle_crops" to d.vehicleCrops.toFloat(), "hood_frac" to d.hoodFrac, "track_iou" to d.trackIou,
             "track_grow" to d.trackGrow, "ort_threads" to d.ortThreads.toFloat(), "zoom_every" to d.zoomEvery.toFloat(),
             "max_det" to d.maxDet.toFloat(), "max_per_class" to d.maxPerClass.toFloat(),
         )
@@ -57,6 +57,17 @@ class SettingsSpecTest {
             assertTrue("${r.key} default $v outside ${r.from}..${r.to}", v in r.from..r.to)
             assertEquals("${r.key} default $v is off the step grid", v, r.snap(v), 1e-4f)
         }
+    }
+
+    @Test
+    fun fusionOverlapIsTheDesktopsAndApartFromTheBoxMerge() {
+        // build.py --fusion-iou 0.55 fuses the hazard models with both methods; --iou 0.5 is the per-model NMS
+        val d = Settings()
+        assertEquals(0.55f, d.fusionIou, 1e-6f)
+        assertEquals(0.5f, d.iou, 1e-6f)
+        val fusion = specs.first { it.key == "fusion_iou" } as SettingSpec.Range
+        assertEquals("ensemble", fusion.dependsOn)
+        assertEquals("0.55", fusion.encode(d.fusionIou))
     }
 
     @Test

@@ -44,3 +44,80 @@ def test_estimator_waits_for_min_frames_and_ignores_standstill():
     for fr in _frames(60, dash_frac=0.25, still=True):
         frac = est3.update(fr)
     assert frac == 0.10
+
+
+def synth(w, h):
+    """A fixed frame from integers only; HoodEstimatorTest.synth builds the same pixels (RGB there)."""
+    y, x = np.mgrid[0:h, 0:w].astype(np.int64)
+    r = (x * 7 + y * 3 + ((x * 31 + y * 17) * (x + 7 * y)) % 61) % 256
+    g = (x * x // 9 + y * 5 + ((x * 13 + y * 29) * (3 * x + y)) % 53) % 256
+    b = (255 - (x + 2 * y) % 256 + (x * x + y * y) % 47) % 256
+    return np.dstack([b, g, r]).astype(np.uint8)
+
+
+def _variation(m):
+    return float(np.abs(np.diff(m, axis=1)).sum() + np.abs(np.diff(m, axis=0)).sum())
+
+
+# the same numbers are in HoodEstimatorTest.reductionMatchesHoodPy, which pins the phone's reduction to these
+REDUCE_SAMPLES = [0, 159, 7280, 14240, 14399, 1234, 7777, 1603, 9750, 5313]
+REDUCE_GOLDEN = {
+    (1280, 720): (1835881.5312, 503317.2344, [56.54688, 118.40625, 143.23438, 97.14062, 129.20312, 133.67188,
+                                              124.20312, 126.18750, 175.64062, 141.60938]),
+    (640, 480): (1836066.9375, 500679.9844, [44.21875, 141.06250, 149.15625, 127.98438, 109.90625, 106.34375,
+                                             147.39062, 67.90625, 95.01562, 110.70312]),
+}
+
+
+def test_reduction_matches_the_phone_golden_numbers():
+    for (w, h), (total, variation, values) in REDUCE_GOLDEN.items():
+        g = HoodEstimator()._reduce(synth(w, h)).astype(np.float64)
+        assert g.shape == (90, 160)
+        assert abs(g.sum() - total) < 1.0
+        assert abs(_variation(g) - variation) < 1.0
+        assert np.allclose(g.ravel()[REDUCE_SAMPLES], values, atol=1e-3)
+
+
+def _hash32(a):
+    return (a.astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
+
+
+def drive_frame(i, w=640, h=360):
+    """Scrolling road, a smooth dashboard over the bottom quarter and +-24 sensor noise, from integer hashes only:
+    HoodEstimatorTest.driveFrame builds the same pixels."""
+    y, x = np.mgrid[0:h, 0:w].astype(np.int64)
+    off = (i * 7) % (h * 2)
+    tex = (_hash32((x // 4) * 7919 + ((y + off) // 4) * 104729) >> np.uint64(24)).astype(np.int64)
+    dash = 60 + (_hash32((x // 4) * 31 + (y // 4) * 1009 + 5) >> np.uint64(24)).astype(np.int64) % 12
+    noise = (_hash32(x * 73 + y * 151 + i * 997 + 1) >> np.uint64(16)).astype(np.int64) % 49 - 24
+    g = np.clip(np.where(y >= 270, dash, tex) + noise, 0, 255).astype(np.uint8)
+    return np.dstack([g, g, g])
+
+
+# hood.py's band ratios on the drive, also in HoodEstimatorTest.noisyDashboardGrowsTheZoneAsOnTheDesktop
+DRIVE_RATIOS = [0.0783, 0.0769, 0.0793, 0.0771, 0.0788, 0.0778, 0.0778, 0.0789, 0.0775, 0.0787, 0.0779, 0.0779,
+                0.0791, 0.3556, 0.8168, 0.8089, 0.8076, 0.8109]
+
+
+def test_noisy_dashboard_grows_the_zone():
+    est = HoodEstimator()
+    for i in range(60):
+        frac = est.update(drive_frame(i))
+    assert abs(frac - 4 / 18) < 1e-6
+    assert np.allclose(est.ratios(), DRIVE_RATIOS, atol=1e-3)
+
+
+def test_a_bilinear_shrink_keeps_the_noise_and_the_minimum_zone():
+    # why the reduction must be an area average on both sides: sampled bilinearly (the phone's old bitmap
+    # shrink, approximated here by INTER_LINEAR) the same frames keep their noise and the zone never grows
+    import cv2
+
+    class Bilinear(HoodEstimator):
+        def _reduce(self, frame_bgr):
+            g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            return cv2.resize(g, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+
+    est = Bilinear()
+    for i in range(60):
+        frac = est.update(drive_frame(i))
+    assert frac == 0.10

@@ -114,7 +114,7 @@ extras again (no second `dry_run false` or autostart).
 | `frame_step` / `loop` | 5 / true | video: infer every Nth frame, restart at end |
 | `realtime` | false | video: play at the clip's own speed and skip frames the way the camera does (only the newest frame, only when the pipeline is free, at most `max_fps`), so a slow phone never falls behind; `frame_step` is not used. Off by default so test runs see the same frames every time |
 | `max_fps` | 6 | camera: inference rate cap (extra frames are dropped) |
-| `conf` | 0.40 | report min confidence (detector box threshold is min(0.35, conf), the desktop default) |
+| `conf` | 0.40 | report min confidence (detector box threshold is min(`det_conf`, conf), `det_conf` 0.35 by default; the desktop resolves `--conf` and `--report-conf` the same way) |
 | `cooldown` / `global_cooldown` | 60 / 60 | seconds per hazard type / between any two events; the second matches the macro, which files at most one report a minute, so a held-back hazard is counted here (`heldBack`) instead of vanishing there |
 | `min_hits` / `window` | 3 / 10 | persistence rule; Police needs 2 hits whatever `min_hits` says (`DEFAULT_MIN_HITS_BY_HAZARD` in `ReportManager.kt`) |
 | `shoulder_cars` | false | Hazard > Car on shoulder: a car, truck or bus standing beside the road on our side while we drive above 50 km/h (`ShoulderCars.kt`) |
@@ -131,6 +131,7 @@ extras again (no second `dry_run false` or autostart).
 | `orientation` | auto | camera: how the phone is mounted. `auto` follows the accelerometer (independent of the system auto-rotate setting), `landscape` (top edge to the left), `landscape_reverse` (top edge to the right) and `portrait` pin it |
 | `ensemble` | true | also run `hazard2.onnx` when the build bundled one (`syncModels` copies `-PhazardModel2`; the default is none since the v3 model, `-PhazardModel2=hazard_yolo11s_v3.onnx` adds the v3 small) and fuse it with `hazard.onnx`; no second asset = single model |
 | `fusion` | wbf | `wbf` = weighted boxes fusion (boxes averaged, confidence = weighted mean over all members, so a box one member missed is scored down), `nms` = keep the best box |
+| `fusion_iou` | 0.55 | boxes of the hazard models overlapping at least this much (IoU) are fused into one, with either method (`--fusion-iou` on the desktop); `iou` (0.5) stays the overlap inside one model's own pass |
 | `ensemble_weights` | "" | per-member weights, e.g. `3,1` (default equal) |
 | `class_conf` | "" | per-label confidence floors after fusion, e.g. `cone=0.5,delineator=0.5` |
 | `report_class_conf` | pothole=0.55,police_vehicle=0.85,worker=0.6,debris=0.5 | per-label hit floors inside the Report Manager; the higher of the floor and `conf` applies, so a floor can raise the bar for a label but never lower it (same as `_min_conf` in `wazeomatic/report_manager.py`); both floors are the shipped default on the phone and the desktop pipeline. At the police floor the vehicle classifier calls two dashcam civilian vehicles in 5,784 police in a single frame (see `docs/waze-coverage.md`) |
