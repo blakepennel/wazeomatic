@@ -10,6 +10,8 @@ runs/
 drive_*.jsonl
 events.jsonl
 scratch/
+# the app's whole files folder pulled into the repo root (clips, models, logs)
+/files/
 
 # Large artifacts (kept out of git; see docs/model-research.md for how to rebuild)
 models/*.onnx

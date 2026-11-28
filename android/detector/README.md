@@ -203,11 +203,19 @@ app's own external files dir). It has one line per hazard that qualified, broadc
 `speed_source`, `travelled_m`), and a summary line when the run stops. The status line shows the same counts while
 the run goes, for example `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)`. Format and
 what the counts cannot see (a broadcast that nobody receives, the macro's own constraints):
-[pipeline-to-macro.md](../../docs/pipeline-to-macro.md#loss-accounting). After a drive:
+[pipeline-to-macro.md](../../docs/pipeline-to-macro.md#loss-accounting). After a drive, from the repo root, pull
+the logs by name into the git-ignored `runs/` folder (the app's folder also holds the clips and any pushed models),
+as [dry-run-drive.md](../../docs/dry-run-drive.md#pull-the-drive-logs) does:
 
 ```powershell
-adb pull /sdcard/Android/data/com.wazeomatic.detector/files/ .
-python tools/drive_report.py files
+$dir = "/sdcard/Android/data/com.wazeomatic.detector/files"
+$out = "runs\drive\2026-12-05"     # the drive's date
+New-Item -ItemType Directory -Force $out | Out-Null
+foreach ($f in (adb shell ls $dir)) {
+    $f = $f.Trim()
+    if ($f -like "drive_*.jsonl" -or $f -eq "events.jsonl") { adb pull "$dir/$f" $out }
+}
+python tools/drive_report.py $out
 ```
 
 The speed comes from GPS with the `use_gps_speed` setting on (location permission), else from the camera's road
