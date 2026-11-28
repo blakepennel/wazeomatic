@@ -12,8 +12,8 @@ cd android\mockwaze
 # -> app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Needs `JAVA_HOME` (JDK 17+) and the SDK at `F:\dev\android-sdk` (`local.properties`, not committed;
-create it with `sdk.dir=F\:/dev/android-sdk` or set `ANDROID_HOME`).
+Needs `JAVA_HOME` (JDK 17+) and the Android SDK: set `ANDROID_HOME`, or write `local.properties` (not committed)
+with `sdk.dir=<path to the SDK>` (on Windows the drive colon is escaped: `sdk.dir=D\:/android-sdk`).
 
 ## What it looks like
 

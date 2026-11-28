@@ -1,6 +1,6 @@
 """Convert Lost and Found (road obstacles) into YOLO labels for a ``debris`` class.
 
-    python tools/laf_to_yolo.py --out C:/dev/datasets/laf_yolo --class-id 6
+    python tools/laf_to_yolo.py --out <datasets>/laf_yolo --class-id 6
 
 Lost and Found (Pinggera et al., IROS 2016; Hugging Face mirror kumuji/lost_and_found) has 2,100 frames of
 small objects lying on the road - boxes, tyres, bins, crates, styrofoam, balls - with polygon labels in the

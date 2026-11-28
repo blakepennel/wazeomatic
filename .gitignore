@@ -4,7 +4,12 @@ __pycache__/
 *.pyc
 *.egg-info/
 .pytest_cache/
+
+# Run output: eval, emulator and drive runs, logs pulled from the phone, scratch space
 runs/
+drive_*.jsonl
+events.jsonl
+scratch/
 
 # Large artifacts (kept out of git; see docs/model-research.md for how to rebuild)
 models/*.onnx

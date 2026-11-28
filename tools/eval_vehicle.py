@@ -1,10 +1,10 @@
 """Evaluate the vehicle classifier: on held-out crops, and as reports on whole clips.
 
     python tools/eval_vehicle.py crops --model models/vehicle_cls.onnx
-    python tools/eval_vehicle.py clips --model models/vehicle_cls.onnx --clips F:/dev/datasets/commons_videos
+    python tools/eval_vehicle.py clips --model models/vehicle_cls.onnx --clips <datasets>/commons_videos
     python tools/eval_vehicle.py clips --clips assets/videos --expect none          # false reports on clean drives
-    python tools/eval_vehicle.py clips --hazard --clips F:/dev/datasets/argoverse2/clips   # every event type
-    python tools/eval_vehicle.py clips --clips F:/dev/datasets/argoverse2/clips --clip-half 1 --step 1 \
+    python tools/eval_vehicle.py clips --hazard --clips <datasets>/argoverse2/clips   # every event type
+    python tools/eval_vehicle.py clips --clips <datasets>/argoverse2/clips --clip-half 1 --step 1 \
         --police-truth configs/police_truth_argoverse.txt
 
 **crops** - precision / recall per class on ``<datasets>/vehicle_crops/val``, and for police the score
