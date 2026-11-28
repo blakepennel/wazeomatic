@@ -438,8 +438,9 @@ class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
 
     private fun crash(t: Double, dets: List<Detection>, lights: List<Detection>, ego: String,
                       aspect: Double = 16.0 / 9.0): List<Detection> {
-        // the vehicle classifier scores every class on a box; a box is one responder, of its best class
-        val best = HashMap<BBox, Detection>()
+        // the vehicle classifier scores every class on a box; a box is one responder, of its best class. In the order
+        // the boxes came, as scene.py's dict: the rules below compare the first and the last third of the window.
+        val best = LinkedHashMap<BBox, Detection>()
         for (d in dets) {
             if (d.label !in SceneLabels.EMERGENCY) continue
             val prev = best[d.bbox]

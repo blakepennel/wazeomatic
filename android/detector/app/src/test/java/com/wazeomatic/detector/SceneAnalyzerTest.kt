@@ -315,6 +315,25 @@ class SceneAnalyzerTest {
     }
 
     @Test
+    fun crashKeepsTheOrderOfTheRespondersInAFrame() {
+        // test_crash_keeps_the_order_of_the_responders_in_a_frame: the rule compares the first and the last third
+        // of what it saw, so the order of two responders inside each frame changes the answer
+        class AllLit : EmergencyLights() {
+            override fun update(t: Double, img: RgbImage, dets: List<Detection>): List<Detection> =
+                dets.map { Detection("emergency_lights", 0.8f, it.bbox, "lights") }
+        }
+        val big = Detection("ambulance", 0.9f, BBox(0.3f, 0.6f, 0.25f, 0.25f), "vehicle")
+        val small = Detection("police_vehicle", 0.9f, BBox(0.7f, 0.6f, 0.05f, 0.05f), "vehicle")
+        fun run(order: List<Detection>): List<Boolean> {
+            val sa = SceneAnalyzer(SceneConfig(enabled = setOf("crash"))).apply { lights = AllLit() }
+            return (0 until 24).map { i -> sa.update(i * 0.5, texture(i * 12), order).any { it.label == "scene_crash" } }
+        }
+        // while we drive, the small box first and the big one last reads as approaching on some frames
+        assertTrue(run(listOf(small, big)).any { it })
+        assertFalse(run(listOf(big, small)).any { it })
+    }
+
+    @Test
     fun crashNeedsLightsOnTheRespondersAndEndsWithThem() {
         val amb = Detection("ambulance", 0.9f, BBox(0.6f, 0.5f, 0.12f, 0.12f), "vehicle")
         val pol = Detection("police_vehicle", 0.9f, BBox(0.75f, 0.5f, 0.1f, 0.1f), "vehicle")

@@ -232,6 +232,26 @@ def test_crash_not_for_responders_passing_a_waiting_car():
     assert run(parked)
 
 
+def test_crash_keeps_the_order_of_the_responders_in_a_frame():
+    # the rule compares the first and the last third of what it saw, so the order of two responders inside each
+    # frame changes the answer; SceneAnalyzerTest.crashKeepsTheOrderOfTheRespondersInAFrame is the phone's twin
+    big = Detection("ambulance", 0.9, (0.3, 0.6, 0.25, 0.25), model="vehicle")
+    small = Detection("police_vehicle", 0.9, (0.7, 0.6, 0.05, 0.05), model="vehicle")
+
+    def run(order):
+        sa = SceneAnalyzer(SceneConfig(enabled=("crash",)))
+        sa.lights.update = lambda t, img, dets: [Detection("emergency_lights", 0.8, d.bbox, model="lights")
+                                                 for d in dets]
+        fired = [any(d.label == "scene_crash" for d in sa.update(i * 0.5, texture(i * 12), order))
+                 for i in range(24)]
+        return fired, [e[1] for e in sa._emergency]
+    # while we drive, the small box first and the big one last reads as approaching on some frames
+    fired, labels = run([small, big])
+    assert any(fired) and labels[:2] == ["police_vehicle", "ambulance"]
+    fired, labels = run([big, small])
+    assert not any(fired) and labels[:2] == ["ambulance", "police_vehicle"]
+
+
 def test_crash_needs_lights_on_the_responders_and_ends_with_them():
     amb = Detection("ambulance", 0.9, (0.6, 0.5, 0.12, 0.12), model="vehicle")
     pol = Detection("police_vehicle", 0.9, (0.75, 0.5, 0.1, 0.1), model="vehicle")
