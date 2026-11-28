@@ -290,9 +290,9 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 
 ```powershell
 pip install -r requirements.txt -c constraints.txt
-python -m pytest -q tests                                          # 268 tests
+python -m pytest -q tests                                          # 279 tests
 python -m unittest discover -s tools/emulator -p "test_*.py"       # 49 tests of the suite's own logic
-cd android/detector; .\gradlew.bat testDebugUnitTest               # 232 tests, the Kotlin twins of the Python ones
+cd android/detector; .\gradlew.bat testDebugUnitTest               # 242 tests, the Kotlin twins of the Python ones
 ```
 
 The same three run in CI on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)), on Linux and
