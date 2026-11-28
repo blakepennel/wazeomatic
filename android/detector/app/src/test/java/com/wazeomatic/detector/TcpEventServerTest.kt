@@ -263,6 +263,48 @@ class TcpEventServerTest {
     }
 
     @Test
+    fun tcpEventsGoIntoTheDriveLogLikeThePhonesOwn() {
+        // what DetectorService.forward does with the Reporter: held back by reason, sent as broadcast or send_error,
+        // a per-type cooldown refusal not counted; qualified = broadcast + held back. Twin of
+        // test_tcp_events_go_into_the_drive_log_like_the_phones_own
+        var now = 1000.0
+        val rm = ReportManager(ReportConfig(), "phone") { now }
+        val f = java.nio.file.Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "tcp", dryRun = true)
+        val broadcastOk = java.util.concurrent.atomic.AtomicBoolean(true)
+        val via = TcpEventServer.VIA
+        val s = server(onEvent = { ev ->
+            TcpEventServer.admitEvent(rm, ev, { log.event(it.event, DriveTally.HELD_BACK, it.reason, waze = it.waze, via = via) }) {
+                val ok = broadcastOk.get()
+                log.event(it, if (ok) DriveTally.BROADCAST else DriveTally.HELD_BACK, if (ok) null else "send_error", via = via)
+                ok
+            }
+        })
+        val c = Client(s.localPort)
+        assertEquals("ok sent", c.ask(event()))
+        assertEquals("ok cooldown", c.ask(event()))
+        assertEquals("ok held_back", c.ask(event(hazard = "POLICE")))
+        assertEquals("ok held_back", c.ask(event(hazard = "POLICE")))
+        now += 61
+        broadcastOk.set(false)
+        assertEquals("ok send_error", c.ask(event(hazard = "POLICE")))
+        log.close()
+        val recs = f.readLines().drop(1).map { JSONObject(it) }
+        assertEquals(listOf("broadcast null HAZARD_ON_ROAD_CONSTRUCTION", "held_back cooldown POLICE", "held_back send_error POLICE"),
+            recs.map { r ->
+                val reason = if (r.isNull("reason")) "null" else r.getString("reason")
+                "${r.getString("outcome")} $reason ${r.getJSONObject("event").getString("hazard_type")}"
+            })
+        assertTrue(recs.all { it.getString("via") == "tcp" && it.isNull("t") && it.getJSONObject("event").getString("source") == "pi" })
+        val t = log.tally
+        assertEquals(3, t.qualified); assertEquals(1, t.broadcast)
+        assertEquals(mapOf("cooldown" to 1, "waze" to 0, "send_error" to 1), t.heldBackByReason)
+        assertEquals(rm.heldBack, t.heldBackByReason["cooldown"])
+        assertEquals("qualified 3 = broadcast 1 (dry run) + held back 2 (cooldown 1, send error 1)", t.statusText(dryRun = true))
+        f.delete()
+    }
+
+    @Test
     fun localPeers() {
         fun local(a: String) = TcpEventServer.isLocalPeer(InetAddress.getByName(a))
         for (a in listOf("127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.43.1", "169.254.7.7",

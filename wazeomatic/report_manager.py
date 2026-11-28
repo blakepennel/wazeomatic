@@ -46,6 +46,8 @@ ADMIT_SENT = "sent"              # send it: it took this minute's report
 ADMIT_COOLDOWN = "cooldown"      # the same hazard type was reported (or confirmed) within its cooldown
 ADMIT_HELD_BACK = "held_back"    # another report holds the global cooldown; counted in held_back
 ADMIT_CONFIRMED = "confirmed"    # Waze already shows it nearby; counted in already_reported
+# not an admit() outcome: the phone admitted it (sent) and its broadcast failed (tcp_listener.admit_event)
+ADMIT_SEND_ERROR = "send_error"
 
 
 def _scene_cooldowns() -> dict[str, float]:
@@ -192,7 +194,8 @@ class ReportManager:
         # per hazard type per cooldown window: reports the driver would have expected and did not get
         self.held_back = 0
         self._held: set[str] = set()
-        # what the last update() held back, one record per count above (the drive log writes them out)
+        # what the last update() or admit() held back, one record per count above (the drive log writes them
+        # out); read it under the same lock as the call
         self.last_held_back: list[HeldBack] = []
 
     @property
@@ -321,8 +324,16 @@ class ReportManager:
         counted in ``held_back`` once per type per window like one of our own. Returns ``ADMIT_SENT`` when the
         caller should send ``ev``; then the event holds the type's and the global cooldown, so the phone's own
         detections and the Pi's share one report a minute. A held-back event is not kept for later: the sender
-        has already spent its own cooldown on it. Twin of ``ReportManager.admit`` in the app."""
+        has already spent its own cooldown on it. Twin of ``ReportManager.admit`` in the app.
+
+        For the loss accounting the event is a qualified hazard like one of ``update``'s: a confirmation and a
+        counted global-cooldown hold go into ``last_held_back`` (reasons "waze" and "cooldown", with the sender's
+        event), and a sent one is the caller's to log. An event refused by the per-type cooldown is not
+        qualified, as in ``update``, where that check comes before a hazard counts: it is the same report again
+        (the Pi's next copy, or a resend of one already taken), so it is answered "ok cooldown" and nothing more.
+        The light guard is never asked: the event comes from another camera, with its own light."""
         now = self.clock()
+        self.last_held_back = []
         hazard = ev.hazard_type
         tr = self._tracks[hazard]
         if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
@@ -334,6 +345,7 @@ class ReportManager:
             self.confirmations.append({"hazard_type": hazard, "confidence": round(ev.confidence, 3),
                                        "label": ev.label or "", "ts": now, "frame_index": self._frame,
                                        "waze": cover.to_dict()})
+            self._hold("waze", ev, cover.to_dict())
             tr.last_emitted_ts = now
             tr.hits.clear()
             tr.tracklets.clear()
@@ -342,6 +354,7 @@ class ReportManager:
             if hazard not in self._held:
                 self._held.add(hazard)
                 self.held_back += 1
+                self._hold("cooldown", ev)
             return ADMIT_HELD_BACK
         tr.last_emitted_ts = now
         self._last_global_ts = now

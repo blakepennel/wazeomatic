@@ -6,10 +6,11 @@ import time
 
 import pytest
 
+from wazeomatic.drive_log import DriveLog, DriveTally, read_log
 from wazeomatic.report_manager import ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SENT, ReportConfig, ReportManager
 from wazeomatic.schema import HazardEvent
 from wazeomatic.tcp_listener import (IDLE_TIMEOUT_S, MAX_CLIENTS, MAX_LINE_BYTES, TOKEN_FIELD, TcpEventListener,
-                                     _LineReader, LineTooLong, event_from_json, is_local_peer)
+                                     _LineReader, LineTooLong, admit_event, event_from_json, is_local_peer)
 
 
 @pytest.fixture
@@ -269,6 +270,58 @@ def test_events_share_the_report_budget():
         c.close()
     finally:
         s.stop()
+
+
+def test_tcp_events_go_into_the_drive_log_like_the_phones_own(tmp_path):
+    # what DetectorService.forward does through TcpEventServer.admitEvent: held back by reason, sent as broadcast
+    # or send_error, a per-type cooldown refusal not counted; qualified = broadcast + held back
+    now = {"t": 1000.0}
+    rm = ReportManager(ReportConfig(), source="phone", clock=lambda: now["t"])
+    log = DriveLog(tmp_path / "phone.jsonl", source="tcp", dry_run=True)
+    lock = threading.Lock()
+    broadcast_ok = {"v": True}
+
+    def on_event(ev):
+        with lock:
+            return admit_event(rm, ev, log, send=lambda e: broadcast_ok["v"])
+    s = TcpEventListener(0, on_event, host="127.0.0.1")
+    s.start()
+    try:
+        c = Client(s.wait_listening())
+        assert c.ask(event()) == "ok sent"
+        assert c.ask(event()) == "ok cooldown"
+        assert c.ask(event(hazard="POLICE")) == "ok held_back"
+        assert c.ask(event(hazard="POLICE")) == "ok held_back"
+        now["t"] += 61
+        broadcast_ok["v"] = False
+        assert c.ask(event(hazard="POLICE")) == "ok send_error"
+        c.close()
+    finally:
+        s.stop()
+    log.summary("stopped", 0)
+    log.close()
+    recs = [r for r in read_log(log.path) if r["record"] == "event"]
+    assert [(r["outcome"], r["reason"], r["event"]["hazard_type"]) for r in recs] == [
+        ("broadcast", None, "HAZARD_ON_ROAD_CONSTRUCTION"), ("held_back", "cooldown", "POLICE"),
+        ("held_back", "send_error", "POLICE")]
+    assert all(r["via"] == "tcp" and r["t"] is None and r["event"]["source"] == "pi" for r in recs)
+    t = log.tally
+    assert (t.qualified, t.broadcast, t.held_back_by_reason) == (3, 1, {"cooldown": 1, "waze": 0, "send_error": 1})
+    assert t.held_back_by_reason["cooldown"] == rm.held_back
+    assert t.status_text(dry_run=True) == "qualified 3 = broadcast 1 (dry run) + held back 2 (cooldown 1, send error 1)"
+
+
+def test_admit_event_counts_a_send_that_raises_and_can_only_count():
+    rm = ReportManager(ReportConfig(), source="phone", clock=lambda: 0.0)
+    tally = DriveTally()
+
+    def boom(ev):
+        raise OSError("no receiver")
+    assert admit_event(rm, event_from_json(event()), tally, send=boom) == "send_error"
+    assert admit_event(rm, event_from_json(event()), tally) == ADMIT_COOLDOWN
+    assert admit_event(rm, event_from_json(event(hazard="POLICE")), tally) == ADMIT_HELD_BACK
+    assert tally.to_dict() == {"qualified": 2, "broadcast": 0,
+                               "held_back_by_reason": {"cooldown": 1, "waze": 0, "send_error": 1}}
 
 
 def test_local_peers():

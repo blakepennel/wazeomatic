@@ -222,6 +222,27 @@ class DriveLogTest {
         dir.deleteRecursively()
     }
 
+    @Test
+    fun aTcpEventLineSaysViaTcp() {
+        val f = Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "tcp", dryRun = null)
+        log.event(HazardEvent("POLICE", 0.9, source = "pi", ts = 5.0, sinceFirstSeenS = 0.4), DriveTally.BROADCAST,
+            via = "tcp")
+        log.event(HazardEvent("CRASH", 0.9, source = "pi"), DriveTally.HELD_BACK, "cooldown", via = "tcp")
+        log.close()
+        val lines = f.readLines()
+        // "via" sits after the reason, so a camera line keeps the keys and the order it had
+        assertEquals(listOf("record", "t", "outcome", "reason", "via", "event"), keyOrder(lines[1]))
+        val e = JSONObject(lines[1])
+        assertTrue(e.isNull("t")); assertEquals("tcp", e.getString("via"))
+        assertEquals(0.4, e.getJSONObject("event").getDouble("since_first_seen_s"), 0.0)
+        assertEquals("cooldown", JSONObject(lines[2]).getString("reason"))
+        assertEquals("tcp", JSONObject(lines[2]).getString("via"))
+        assertEquals(2, log.tally.qualified); assertEquals(1, log.tally.broadcast)
+        assertEquals(mapOf("cooldown" to 1, "waze" to 0, "send_error" to 0), log.tally.heldBackByReason)
+        f.delete()
+    }
+
     /** Top-level keys of a JSON object line in the order written (org.json does not keep the order). */
     private fun keyOrder(line: String): List<String> {
         val o = JSONObject(line)

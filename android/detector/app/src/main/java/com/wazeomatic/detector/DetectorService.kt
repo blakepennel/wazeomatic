@@ -378,13 +378,15 @@ class DetectorService : LifecycleService() {
     /**
      * One event from the TCP listener through the phone's ReportManager (the pipeline's once it runs, which
      * starts as [reports]): the same cooldowns, Waze check and held-back count as the phone's own events, so
-     * the Pi cannot add reports on top of the phone's one a minute. Returns the outcome for the sender's reply.
+     * the Pi cannot add reports on top of the phone's one a minute, and the same drive log and status-line counts
+     * (lines with "via":"tcp"). The light guard does not apply: the Pi's camera has its own light. Returns the
+     * outcome for the sender's reply.
      */
     private fun forward(ev: HazardEvent, rep: Reporter): String {
         val rm = pipeline?.reports ?: reports ?: throw IllegalStateException("detector not running")
-        val outcome = synchronized(rm) { rm.admit(ev) }
+        val via = TcpEventServer.VIA
+        val outcome = TcpEventServer.admitEvent(rm, ev, { rep.heldBack(it, via = via) }) { rep.report(it, via = via) }
         Log.i(TAG, "tcp event ${ev.hazardType} from ${ev.source}: $outcome")
-        if (outcome == Admit.SENT) rep.report(ev)
         return outcome
     }
 

@@ -7,15 +7,17 @@ Every hazard that qualifies in the ReportManager ends as exactly one of
   showed it nearby), ``dark`` (the light guard held the type back, once per type cooldown; light_guard.py) or
   ``send_error`` (the broadcast or a sink failed).
 
-so qualified = broadcast + held back, reason by reason. ``DriveTally`` keeps the counts (the phone's status line
+so qualified = broadcast + held back, reason by reason. Events from the Pi over TCP count the same way when the
+phone's ReportManager admits them (``ReportManager.admit``; their lines carry ``"via":"tcp"``, and ``t`` is
+null); one its per-type cooldown refuses is not qualified. ``DriveTally`` keeps the counts (the phone's status line
 and PipelineStats show them); ``DriveLog`` also writes one JSON line per qualified hazard plus a start and a
 summary line, the format ``tools/drive_report.py`` reads. Twin of DriveLog.kt: same records, same keys.
 
 Lines (``record``):
   start    {"record":"start","log":1,"ts":..,"source":..,"dry_run":..,"target_package":..,"gps_speed":..,
             "waze_reader":..}
-  event    {"record":"event","t":<frame time>,"outcome":"broadcast"|"held_back","reason":null|..,"event":{..},
-            "waze":{..} (reason "waze" only)}
+  event    {"record":"event","t":<frame time>,"outcome":"broadcast"|"held_back","reason":null|..,
+            "via":"tcp" (TCP events only),"event":{..},"waze":{..} (reason "waze" only)}
   summary  {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,
             "held_back_by_reason":{..},"travelled_m":..,"speed_known_s":..,"frame_time_s":..}
 
@@ -102,11 +104,15 @@ class DriveLog:
                      "waze_reader": waze_reader})
 
     def event(self, ev: HazardEvent, outcome: str, reason: Optional[str] = None, t: Optional[float] = None,
-              waze: Optional[dict] = None) -> None:
-        """One qualified hazard: ``broadcast``, or ``held_back`` with its reason. ``t``: the frame time."""
+              waze: Optional[dict] = None, via: Optional[str] = None) -> None:
+        """One qualified hazard: ``broadcast``, or ``held_back`` with its reason. ``t``: the frame time.
+        ``via``: "tcp" for an event that came over TCP (written only when given)."""
         self.tally.add(outcome, reason)
         rec = {"record": "event", "t": round(t, 3) if t is not None else None, "outcome": outcome,
-               "reason": reason if outcome != BROADCAST else None, "event": ev.to_dict()}
+               "reason": reason if outcome != BROADCAST else None}
+        if via:
+            rec["via"] = via
+        rec["event"] = ev.to_dict()
         if waze is not None:
             rec["waze"] = waze
         self._write(rec)

@@ -253,6 +253,8 @@ class TcpEventServer(
         /** The Pi and a laptop, with room for a reconnect while a dead connection is still counted. */
         const val MAX_CLIENTS = 4
         const val IDLE_TIMEOUT_MS = 300_000
+        /** The drive log's "via" for an event that came through this listener. */
+        const val VIA = "tcp"
 
         /** Loopback, private IPv4, link-local, IPv6 unique-local (fc00::/7) or site-local. Twin of is_local_peer. */
         fun isLocalPeer(a: InetAddress?): Boolean {
@@ -263,5 +265,30 @@ class TcpEventServer(
 
         private fun oneLine(msg: String?): String =
             (msg ?: "bad line").replace('\r', ' ').replace('\n', ' ').take(200)
+
+        /**
+         * One TCP event through the phone's ReportManager [rm] and into the loss accounting, as the phone's own
+         * frames go (Pipeline.feed): what [ReportManager.admit] held back goes to [held] (the drive log, reason
+         * "cooldown" or "waze"), a sent one to [send] (the Reporter: broadcast, or held back for "send_error" when it
+         * returns false). Returns the word for the reply: admit's outcome, or [Admit.SEND_ERROR] when the broadcast
+         * failed, so the sender sees "ok send_error". [Admit.COOLDOWN] records nothing: not a qualified hazard
+         * (ReportManager.admit). Twin of admit_event in wazeomatic/tcp_listener.py.
+         */
+        fun admitEvent(
+            rm: ReportManager,
+            ev: HazardEvent,
+            held: (HeldBack) -> Unit,
+            send: (HazardEvent) -> Boolean,
+        ): String {
+            val outcome: String
+            val holds: List<HeldBack>
+            synchronized(rm) {
+                outcome = rm.admit(ev)
+                holds = rm.lastHeldBack
+            }
+            holds.forEach(held)
+            if (outcome == Admit.SENT && !send(ev)) return Admit.SEND_ERROR
+            return outcome
+        }
     }
 }

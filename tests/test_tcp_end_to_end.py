@@ -10,12 +10,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from wazeomatic.drive_log import DriveTally
 from wazeomatic.pipeline import Pipeline
 from wazeomatic.report_manager import ReportConfig, ReportManager
 from wazeomatic.schema import SCHEMA_VERSION, Detection
 from wazeomatic.sinks import TOKEN_FIELD, TcpSink
 from wazeomatic.sources import Frame
-from wazeomatic.tcp_listener import TcpEventListener
+from wazeomatic.tcp_listener import TcpEventListener, admit_event
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_KT = ROOT / "android/detector/app/src/main/java/com/wazeomatic/detector/Schema.kt"
@@ -56,14 +57,17 @@ class RecordingListener(TcpEventListener):
 
 @pytest.fixture
 def phone():
-    """The app side: listener + the phone's ReportManager on a clock that stands still (one minute never ends)."""
+    """The app side: listener + the phone's ReportManager on a clock that stands still (one minute never ends),
+    with the phone's loss accounting in ``srv.tally`` (DetectorService.forward)."""
     rm = ReportManager(ReportConfig(), source="phone", clock=lambda: 1000.0)
     lock = threading.Lock()
+    tally = DriveTally()
 
     def on_event(ev):
         with lock:
-            return rm.admit(ev)
+            return admit_event(rm, ev, tally)
     srv = RecordingListener(0, on_event, token="pi-secret-1", host="127.0.0.1")
+    srv.tally = tally
     srv.start()
     assert srv.wait_listening() > 0
     yield srv, rm
@@ -94,6 +98,13 @@ def test_pi_events_reach_the_phone_and_share_its_budget(phone):
     assert sink.replies["cooldown"] + sink.replies["held_back"] == pipe.stats.events - 1
     assert rm.held_back == 1                                # police, once per window
     assert srv.accepted == pipe.stats.events and srv.rejected == 0
+    # both ends account for every event: the Pi broadcast each one to its sink (the phone answered "ok"), and on
+    # the phone the one sent and the one counted hold are what qualified. The rest are repeats: the cone again
+    # within its type cooldown (not qualified) and the police again in the same window (counted once)
+    assert pipe.stats.broadcast == pipe.stats.qualified == pipe.stats.events
+    t = srv.tally
+    assert (t.qualified, t.broadcast, t.held_back_by_reason) == (2, 1, {"cooldown": 1, "waze": 0, "send_error": 0})
+    assert sink.replies["held_back"] > t.held_back_by_reason["cooldown"] == rm.held_back
 
 
 def test_lines_on_the_wire_are_what_the_app_parses(phone):
@@ -140,3 +151,6 @@ def test_a_pi_with_the_wrong_token_reports_nothing(phone):
     assert pipe.stats.events > 0
     assert sink.sent == 0 and sink.rejected == pipe.stats.events and sink.last_error == "error token"
     assert srv.accepted == 0 and rm.held_back == 0 and rm.already_reported == 0
+    # refused by the phone: held back for send_error on the Pi, and nothing qualified on the phone
+    assert pipe.stats.held_back_by_reason["send_error"] == pipe.stats.events and pipe.stats.broadcast == 0
+    assert srv.tally.qualified == 0

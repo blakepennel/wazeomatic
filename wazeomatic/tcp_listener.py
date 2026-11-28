@@ -1,11 +1,12 @@
 """The phone app's TCP listener (TcpEventServer.kt) for a desktop or laptop.
 
 It checks and answers every line exactly as the app does: token, line cap, client cap, idle timeout,
-local peers only. Each event goes through a ReportManager's ``admit`` like the app's own, so the replies
-show what the phone would have reported. Use it to try a Pi, or ``run_video --sink tcp:...``, without
-the phone. It only prints; nothing is broadcast or sent anywhere.
+local peers only. Each event goes through a ReportManager's ``admit`` like the app's own (``admit_event``),
+so the replies show what the phone would have reported, and ``--drive-log`` keeps the phone's drive log of
+them. Use it to try a Pi, or ``run_video --sink tcp:...``, without the phone. It only prints; nothing is
+broadcast or sent anywhere.
 
-    python -m wazeomatic.tcp_listener --port 8765 --token pi-secret-1
+    python -m wazeomatic.tcp_listener --port 8765 --token pi-secret-1 --drive-log runs/phone/
 
 Twin of TcpEventServer.kt: same defaults, same replies ("ok <outcome>" / "error <reason>").
 """
@@ -16,6 +17,7 @@ import hmac
 import ipaddress
 import json
 import os
+import signal
 import socket
 import sys
 import threading
@@ -23,12 +25,15 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
+from .drive_log import BROADCAST, HELD_BACK, DriveLog, DriveTally
+from .report_manager import ADMIT_SEND_ERROR, ADMIT_SENT
 from .schema import HAZARD_TYPES, SCHEMA_VERSION, HazardEvent
 
 TOKEN_FIELD = "token"          # the JSON field that carries the shared token (TcpSink adds it)
 MAX_LINE_BYTES = 4096          # an event line is about 300 bytes
 MAX_CLIENTS = 4                # the Pi and a laptop, with room for a reconnect while a dead connection still counts
 IDLE_TIMEOUT_S = 300.0         # a connection with no line for this long is closed (clears half-open sockets)
+VIA = "tcp"                    # the drive log's "via" for an event that came through the listener
 
 # Java's InetAddress isLoopbackAddress / isSiteLocalAddress / isLinkLocalAddress, plus IPv6 unique-local
 _LOCAL_NETS = [ipaddress.ip_network(n) for n in (
@@ -88,6 +93,36 @@ def event_from_json(line: str, default_source: str = "pi") -> HazardEvent:
         )
     except (TypeError, ValueError) as e:
         raise ValueError(f"bad field: {e}") from None
+
+
+def admit_event(rm, ev: HazardEvent, log: DriveLog | DriveTally | None = None,
+                send: Optional[Callable[[HazardEvent], object]] = None) -> str:
+    """One TCP event through the phone's ReportManager ``rm`` and into the loss accounting, as the phone's own
+    frames go (Pipeline.process): what ``admit`` held back is counted with its reason ("cooldown", "waze"), a
+    sent one is handed to ``send`` and counted as broadcast, or held back for ``send_error`` when ``send``
+    returns False or raises. ``log``: a DriveLog (lines with ``"via":"tcp"``) or a DriveTally that only counts.
+    Returns the word for the reply: admit's outcome, or ``ADMIT_SEND_ERROR`` when the send failed, so the
+    sender sees "ok send_error". ``ADMIT_COOLDOWN`` records nothing: not a qualified hazard (ReportManager.admit).
+    The caller holds the manager's lock. Twin of TcpEventServer.admitEvent."""
+    outcome = rm.admit(ev)
+    for h in rm.last_held_back:
+        _record(log, h.event, HELD_BACK, h.reason, h.waze)
+    if outcome != ADMIT_SENT:
+        return outcome
+    try:
+        ok = (send(ev) if send is not None else True) is not False
+    except Exception as e:  # noqa: BLE001 - as the app's Reporter: a failed broadcast is counted, not raised
+        _log(f"send failed: {e}")
+        ok = False
+    _record(log, ev, BROADCAST if ok else HELD_BACK, None if ok else "send_error")
+    return outcome if ok else ADMIT_SEND_ERROR
+
+
+def _record(log, ev: HazardEvent, outcome: str, reason: Optional[str], waze: Optional[dict] = None) -> None:
+    if isinstance(log, DriveTally):
+        log.add(outcome, reason)
+    elif log is not None:
+        log.event(ev, outcome, reason, waze=waze, via=VIA)
 
 
 def _one_line(msg: object) -> str:
@@ -310,6 +345,12 @@ class TcpEventListener:
             self._thread.join(2.0)
 
 
+def _stop_on_signal(signum, frame):
+    # systemd stops a service with SIGTERM, Ctrl+Break sends SIGBREAK on Windows: end like Ctrl+C, so the drive
+    # log gets its summary line
+    raise KeyboardInterrupt
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     from .report_manager import ReportConfig, ReportManager
 
@@ -322,15 +363,24 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--any-peer", action="store_true",
                     help="also serve addresses outside the local network (the app never does)")
     ap.add_argument("--jsonl", type=Path, help="also append every event and its outcome here")
+    ap.add_argument("--drive-log", type=Path,
+                    help="keep the phone's drive log of the events here (drive_log.py, tools/drive_report.py): every "
+                         "qualified one, broadcast or held back with the reason; a directory gets a new "
+                         "drive_<start time>.jsonl")
     args = ap.parse_args(argv)
 
     rm = ReportManager(ReportConfig(), source="phone")
     lock = threading.Lock()
     out = args.jsonl.open("a", encoding="utf-8") if args.jsonl else None
+    # source "tcp" as the app's TCP-only run: no camera, so no light guard; nothing is broadcast, so no dry_run
+    log = DriveLog(args.drive_log, source="tcp", dry_run=None) if args.drive_log else None
+    tally = log.tally if log is not None else DriveTally()
+    if log is not None:
+        print(f"drive log: {log.path}", file=sys.stderr)
 
     def on_event(ev: HazardEvent) -> str:
         with lock:
-            outcome = rm.admit(ev)
+            outcome = admit_event(rm, ev, log if log is not None else tally)
             print(f"{outcome:<9} {ev.hazard_type} from {ev.source} conf {ev.confidence:.2f}", flush=True)
             if out is not None:
                 out.write(json.dumps({"outcome": outcome, "event": ev.to_dict()}) + "\n")
@@ -343,6 +393,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
     print(f"listening on {args.host}:{srv.local_port}, " + ("token required" if args.token else "no token")
           + "; Ctrl+C to stop", file=sys.stderr)
+    signal.signal(signal.SIGTERM, _stop_on_signal)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, _stop_on_signal)
     try:
         while True:
             time.sleep(0.5)
@@ -352,8 +405,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         srv.stop()
         if out is not None:
             out.close()
-    print(f"{srv.accepted} accepted, {srv.rejected} refused; held back {rm.held_back}, "
-          f"confirmed by Waze {rm.already_reported}", file=sys.stderr)
+        if log is not None:
+            with lock:
+                log.summary("interrupted", 0)
+                log.close()
+    print(f"{srv.accepted} accepted, {srv.rejected} refused; " + (tally.status_text() or "none qualified"),
+          file=sys.stderr)
     return 0
 
 

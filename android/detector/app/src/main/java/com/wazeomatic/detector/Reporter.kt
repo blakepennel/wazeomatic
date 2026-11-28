@@ -20,9 +20,10 @@ class Reporter(
 ) {
     val eventsFile: File = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "events.jsonl")
 
-    /** Broadcasts [ev]; false when the broadcast could not be sent. [t]: the frame time, for the drive log. */
+    /** Broadcasts [ev]; false when the broadcast could not be sent. [t]: the frame time, [via]: "tcp" for an event
+     *  from the TCP listener, both for the drive log. */
     @Synchronized
-    fun report(ev: HazardEvent, t: Double? = null): Boolean {
+    fun report(ev: HazardEvent, t: Double? = null, via: String? = null): Boolean {
         val intent = Intent(INTENT_ACTION).apply {
             for ((k, v) in ev.intentExtras()) putExtra(k, v)
             putExtra("dry_run", if (dryRun) "true" else "false")
@@ -43,15 +44,16 @@ class Reporter(
         } catch (e: Exception) {
             Log.e(TAG, "could not append to $eventsFile", e)
         }
-        driveLog?.event(ev, if (sent) DriveTally.BROADCAST else DriveTally.HELD_BACK, if (sent) null else "send_error", t)
+        driveLog?.event(ev, if (sent) DriveTally.BROADCAST else DriveTally.HELD_BACK, if (sent) null else "send_error", t,
+            via = via)
         PipelineBus.postEvent(ev, dryRun)
         return sent
     }
 
     /** A qualified hazard the ReportManager did not send, for the drive log and the status line counts. */
-    fun heldBack(h: HeldBack, t: Double? = null) {
-        Log.i(TAG, "held back (${h.reason}): ${h.event.hazardType}")
-        driveLog?.event(h.event, DriveTally.HELD_BACK, h.reason, t, h.waze)
+    fun heldBack(h: HeldBack, t: Double? = null, via: String? = null) {
+        Log.i(TAG, "held back (${h.reason}): ${h.event.hazardType}" + (via?.let { " via $it" } ?: ""))
+        driveLog?.event(h.event, DriveTally.HELD_BACK, h.reason, t, h.waze, via)
     }
 
     companion object {

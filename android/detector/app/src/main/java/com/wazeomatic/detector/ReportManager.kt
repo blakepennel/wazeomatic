@@ -82,6 +82,9 @@ object Admit {
     const val HELD_BACK = "held_back"
     /** Waze already shows it nearby; counted in alreadyReported. */
     const val CONFIRMED = "confirmed"
+    /** Not an [ReportManager.admit] outcome: the phone admitted it (sent) and its broadcast failed
+     *  ([TcpEventServer.admitEvent]). */
+    const val SEND_ERROR = "send_error"
 }
 
 /** A hazard that qualified while Waze already showed the same report nearby: counted, not sent. */
@@ -171,7 +174,8 @@ class ReportManager(
             synchronized(guarded) { putAll(guarded) }
         }
 
-    /** What the last [update] held back, one record per count above (the drive log writes them out). */
+    /** What the last [update] or [admit] held back, one record per count above (the drive log writes them out);
+     *  read it under the same lock as the call. */
     val lastHeldBack: List<HeldBack> get() = heldNow
     private var heldNow = ArrayList<HeldBack>()
 
@@ -314,9 +318,17 @@ class ReportManager(
      * [ev]; then the event holds the type's and the global cooldown, so the phone's own detections and the Pi's
      * share one report a minute. A held-back event is not kept for later: the sender has already spent its own
      * cooldown on it. Twin of ReportManager.admit in report_manager.py.
+     *
+     * For the loss accounting the event is a qualified hazard like one of [update]'s: a confirmation and a counted
+     * global-cooldown hold go into [lastHeldBack] (reasons "waze" and "cooldown", with the sender's event), and a
+     * sent one is the caller's to log. An event refused by the per-type cooldown is not qualified, as in [update],
+     * where that check comes before a hazard counts: it is the same report again (the Pi's next copy, or a resend
+     * of one already taken), so it is answered "ok cooldown" and nothing more. The light guard is never asked:
+     * the event comes from another camera, with its own light.
      */
     fun admit(ev: HazardEvent): String {
         val now = clock()
+        heldNow = ArrayList()
         val hazard = ev.hazardType
         val tr = tracks.getOrPut(hazard) { Track() }
         if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) return Admit.COOLDOWN
@@ -324,13 +336,17 @@ class ReportManager(
         if (cover != null) {
             alreadyReported++
             confirmationList.add(Confirmation(hazard, ev.confidence, ev.label ?: "", now, frame, cover))
+            hold("waze", ev, cover)
             tr.lastEmittedTs = now
             tr.hits.clear()
             tr.tracklets.clear()
             return Admit.CONFIRMED
         }
         if (now - lastGlobalTs < cfg.globalCooldownS) {
-            if (held.add(hazard)) heldBack++
+            if (held.add(hazard)) {
+                heldBack++
+                hold("cooldown", ev)
+            }
             return Admit.HELD_BACK
         }
         tr.lastEmittedTs = now

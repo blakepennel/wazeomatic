@@ -5,7 +5,7 @@
 One row per qualified hazard: time, hazard type, seconds from the first sighting of the track to the event, our
 speed at the event (km/h, and whether it came from the GPS or the camera's road fit), the metres driven in between,
 and the outcome: broadcast to the macro, or held back with the reason. A broadcast that a cooldown hold of the same
-sighting delayed is marked "late". The totals reconcile: qualified = broadcast + held back, reason by reason, and
+sighting delayed is marked "late", one that came from the Pi over TCP "via tcp". The totals reconcile: qualified = broadcast + held back, reason by reason, and
 are checked against the summary line each run ends with (missing when the app or the process was killed).
 
 Time is the clock time of the event (phone, or run_video on the wall clock), or the clip position for
@@ -97,6 +97,9 @@ def rows(run: Run) -> list[dict]:
                 note = f"late, held at {fmt_time(late[0][2])}"
         if outcome != BROADCAST and reason == "cooldown" and first_t is not None:
             held.append((hazard, first_t, ev.get("ts")))
+        if rec.get("via"):
+            # an event from the Pi over TCP: no frame time on the phone, the offset fields are the Pi's
+            note = (note + ", " if note else "") + f"via {rec['via']}"
         speed = ev.get("speed_mps")
         out.append({
             "time": fmt_time(ev.get("ts")),

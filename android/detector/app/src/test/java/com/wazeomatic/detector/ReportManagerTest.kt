@@ -484,4 +484,28 @@ class ReportManagerTest {
         assertEquals(1, m.alreadyReported)
         assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
     }
+
+    @Test
+    fun admitRecordsWhatItHoldsBackOnceLikeUpdate() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", listOf(WazeAlert("POLICE", "Police · 0.2 mi", 320.0))))
+        val m = ReportManager(ReportConfig(minHits = 1), "phone", waze = w) { now }
+        assertEquals(1, m.update(listOf(det("pothole", 0.7f))).size)         // the phone's pothole takes the minute
+        val cone = piEvent("HAZARD_ON_ROAD_CONSTRUCTION")
+        assertEquals(Admit.HELD_BACK, m.admit(cone))
+        // the sender's own event is what the drive log keeps (source, ts and offset fields from the Pi)
+        assertEquals(listOf(HeldBack(cone, "cooldown")), m.lastHeldBack)
+        assertEquals(Admit.HELD_BACK, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+        assertTrue(m.lastHeldBack.isEmpty())                                 // counted once per type per window
+        assertEquals(Admit.CONFIRMED, m.admit(piEvent("POLICE")))
+        assertEquals(listOf("waze" to "POLICE"), m.lastHeldBack.map { it.reason to it.waze?.hazardType })
+        // the per-type cooldown refuses the same report again: not qualified, nothing to log
+        assertEquals(Admit.COOLDOWN, m.admit(piEvent("POLICE")))
+        assertTrue(m.lastHeldBack.isEmpty())
+        now += 61
+        assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_SHOULDER_ANIMALS")))
+        assertTrue(m.lastHeldBack.isEmpty())
+        assertEquals(mapOf("cooldown" to 1, "waze" to 1), m.heldBackByReason)
+    }
 }

@@ -216,6 +216,20 @@ def test_drive_log_lines(tmp_path):
     assert len(read_log(log.path)) == 4
 
 
+def test_a_tcp_event_line_says_via_tcp(tmp_path):
+    log = DriveLog(tmp_path / "d.jsonl", source="tcp", dry_run=None)
+    log.event(HazardEvent("POLICE", 0.9, source="pi", ts=5.0, since_first_seen_s=0.4), "broadcast", via="tcp")
+    log.event(HazardEvent("CRASH", 0.9, source="pi"), "held_back", "cooldown", via="tcp")
+    log.close()
+    recs = read_log(log.path)[1:]
+    # "via" sits after the reason, so a camera line keeps the keys and the order it had
+    assert list(recs[0]) == ["record", "t", "outcome", "reason", "via", "event"]
+    assert (recs[0]["t"], recs[0]["via"], recs[0]["event"]["since_first_seen_s"]) == (None, "tcp", 0.4)
+    assert (recs[1]["reason"], recs[1]["via"]) == ("cooldown", "tcp")
+    assert log.tally.to_dict() == {"qualified": 2, "broadcast": 1,
+                                   "held_back_by_reason": {"cooldown": 1, "waze": 0, "send_error": 0}}
+
+
 class _Script:
     """A detector that returns the next list of the script on each call."""
     last_ms = 0.0

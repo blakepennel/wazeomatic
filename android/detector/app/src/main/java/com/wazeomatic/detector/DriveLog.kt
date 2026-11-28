@@ -11,12 +11,14 @@ import java.util.Locale
 // qualifies in the ReportManager ends as exactly one of: "broadcast" (handed to the macro, dry run or not), or
 // "held_back" with a reason: "cooldown" (another report held the global cooldown), "waze" (Waze already showed it
 // nearby), "dark" (the light guard held the type back, once per type cooldown; LightGuard.kt) or "send_error"
-// (sendBroadcast threw). So qualified = broadcast + held back, reason by reason. Events
-// that arrive over TCP skip the ReportManager and count as qualified when the Reporter takes them.
+// (sendBroadcast threw). So qualified = broadcast + held back, reason by reason. Events from the Pi over TCP count
+// the same way when the phone's ReportManager admits them (ReportManager.admit, TcpEventServer.admitEvent; their
+// lines carry "via":"tcp" and no frame time); one its per-type cooldown refuses is not qualified.
 //
 // One file per run in the app's external files dir (no permission needed), drive_<start time>.jsonl:
 //   {"record":"start","log":1,"ts":..,"source":..,"dry_run":..,"target_package":..,"gps_speed":..,"waze_reader":..}
-//   {"record":"event","t":<frame time>,"outcome":"broadcast"|"held_back","reason":null|..,"event":{..},"waze":{..}}
+//   {"record":"event","t":<frame time>,"outcome":"broadcast"|"held_back","reason":null|..,"via":"tcp" (TCP only),
+//    "event":{..},"waze":{..}}
 //   {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,"held_back_by_reason":{..},
 //    "travelled_m":..,"speed_known_s":..,"frame_time_s":..}
 // tools/drive_report.py turns them into a table. No positions are written: the event's lat / lon stay empty.
@@ -96,13 +98,18 @@ class DriveLog(
             "\"gps_speed\":$gpsSpeed,\"waze_reader\":$wazeReader}")
     }
 
-    /** One qualified hazard: [DriveTally.BROADCAST], or [DriveTally.HELD_BACK] with its reason. [t]: the frame time. */
+    /**
+     * One qualified hazard: [DriveTally.BROADCAST], or [DriveTally.HELD_BACK] with its reason. [t]: the frame time.
+     * [via]: "tcp" for an event that came over TCP (written only when given).
+     */
     @Synchronized
-    fun event(ev: HazardEvent, outcome: String, reason: String? = null, t: Double? = null, waze: WazeAlert? = null) {
+    fun event(ev: HazardEvent, outcome: String, reason: String? = null, t: Double? = null, waze: WazeAlert? = null,
+              via: String? = null) {
         tally.add(outcome, reason)
         val r = if (outcome == DriveTally.BROADCAST) null else reason
         write("{\"record\":\"event\",\"t\":${t?.let { num(it, 3) } ?: "null"},\"outcome\":${WazeText.quote(outcome)}," +
-            "\"reason\":${r?.let { WazeText.quote(it) } ?: "null"},\"event\":${ev.toJson()}" +
+            "\"reason\":${r?.let { WazeText.quote(it) } ?: "null"}," +
+            (if (via.isNullOrEmpty()) "" else "\"via\":${WazeText.quote(via)},") + "\"event\":${ev.toJson()}" +
             (waze?.let { ",\"waze\":" + it.toJson() } ?: "") + "}")
     }
 

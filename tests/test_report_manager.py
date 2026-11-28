@@ -1,4 +1,4 @@
-from wazeomatic.report_manager import (ADMIT_CONFIRMED, ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SENT,
+from wazeomatic.report_manager import (ADMIT_CONFIRMED, ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SEND_ERROR, ADMIT_SENT,
                                        DEFAULT_LABEL_FLOORS, ReportConfig, ReportManager)
 from wazeomatic.schema import Detection, HazardEvent
 from wazeomatic.waze_reader import WazeAlert, WazeAlerts, WazeScreen
@@ -263,10 +263,31 @@ def test_admit_turns_a_known_report_into_a_confirmation_without_spending_the_min
     assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_SENT
 
 
+def test_admit_records_what_it_holds_back_once_like_update():
+    clock = FakeClock(0.0)
+    w = WazeAlerts(clock=clock)
+    w.update(WazeScreen(package="com.waze", alerts=[WazeAlert("POLICE", "Police · 0.2 mi", 320)]))
+    rm = ReportManager(ReportConfig(min_hits=1), source="phone", clock=clock, waze=w)
+    assert len(rm.update([det(conf=0.7)])) == 1                       # the phone's pothole takes the minute
+    cone = pi_event("HAZARD_ON_ROAD_CONSTRUCTION")
+    assert rm.admit(cone) == ADMIT_HELD_BACK
+    # the sender's own event is what the drive log keeps (source, ts and offset fields from the Pi)
+    assert [(h.reason, h.event) for h in rm.last_held_back] == [("cooldown", cone)]
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_HELD_BACK
+    assert rm.last_held_back == []                                    # counted once per type per window
+    assert rm.admit(pi_event("POLICE")) == ADMIT_CONFIRMED
+    assert [(h.reason, h.waze["hazard_type"]) for h in rm.last_held_back] == [("waze", "POLICE")]
+    # the per-type cooldown refuses the same report again: not qualified, nothing to log
+    assert rm.admit(pi_event("POLICE")) == ADMIT_COOLDOWN and rm.last_held_back == []
+    clock.advance(61)
+    assert rm.admit(pi_event("HAZARD_SHOULDER_ANIMALS")) == ADMIT_SENT and rm.last_held_back == []
+    assert rm.held_back_by_reason == {"cooldown": 1, "waze": 1}
+
+
 def test_admit_words_match_the_app():
     from pathlib import Path
     kt = (Path(__file__).resolve().parents[1] / "android/detector/app/src/main/java/com/wazeomatic/detector/"
           "ReportManager.kt").read_text(encoding="utf-8")
     for name, word in [("SENT", ADMIT_SENT), ("COOLDOWN", ADMIT_COOLDOWN), ("HELD_BACK", ADMIT_HELD_BACK),
-                       ("CONFIRMED", ADMIT_CONFIRMED)]:
+                       ("CONFIRMED", ADMIT_CONFIRMED), ("SEND_ERROR", ADMIT_SEND_ERROR)]:
         assert f'const val {name} = "{word}"' in kt
