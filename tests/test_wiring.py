@@ -45,6 +45,32 @@ def test_eval_events_default_keeps_the_shipped_label_floors():
     assert parse_class_thresholds(args.report_class_conf) == DEFAULT_LABEL_FLOORS
 
 
+def test_detector_threshold_never_above_the_report_floor():
+    # the phone runs its detectors at Settings.effectiveDetConf = min(det_conf, conf); the desktop resolves
+    # --conf and --report-conf the same way, so the same pair of settings drops the same boxes
+    import eval_events
+
+    def conf(parser, *argv):
+        return DetectorSpec.from_args(parser.parse_args(list(argv))).conf
+
+    rv = run_video.build_parser()
+    assert conf(rv, "clip.mp4") == 0.35                                      # det_conf 0.35, conf 0.40
+    assert conf(rv, "clip.mp4", "--report-conf", "0.2") == 0.2
+    assert conf(rv, "clip.mp4", "--conf", "0.5", "--report-conf", "0.45") == 0.45
+    assert conf(rv, "clip.mp4", "--conf", "0.1") == 0.1
+    ev = eval_events.build_parser()
+    assert conf(ev) == 0.25                                                  # the low metrics default stays
+    assert conf(ev, "--report-conf", "0.2") == 0.2
+    # a tool without a report floor keeps --conf as given
+    from argparse import ArgumentParser
+
+    from wazeomatic.build import add_detector_args, detector_conf
+    bare = ArgumentParser()
+    add_detector_args(bare)
+    assert conf(bare, "--conf", "0.6") == 0.6
+    assert detector_conf(0.35, 0.40) == 0.35 and detector_conf(0.35, None) == 0.35
+
+
 def test_label_floor_only_raises_the_bar():
     cfg = ReportConfig(min_confidence=0.6, min_confidence_by_label={"pothole": 0.45}, global_cooldown_s=0)
     rm = ReportManager(cfg, clock=lambda: 1000.0)

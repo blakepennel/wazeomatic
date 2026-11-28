@@ -594,7 +594,7 @@ def main(argv=None) -> int:
 
     results: dict = {
         "model": str(model_path), "stack": spec.describe(), "imgsz": imgsz, "labels": labels, "data": str(data),
-        "split": args.split, "detector_conf": args.conf, "detector_iou": args.iou, "threads": args.threads,
+        "split": args.split, "detector_conf": spec.conf, "detector_iou": args.iou, "threads": args.threads,
         "report_config": {k: v for k, v in base_cfg.items() if k != "class_to_hazard"},
         "hazard_types": hazard_types, "dataset": counts, "frames_per_clip": args.frames,
         "camera_sim": args.camera_sim, "seed": args.seed, "timings_s": {},
@@ -602,7 +602,7 @@ def main(argv=None) -> int:
     md: list[str] = [f"# Event-level evaluation: {model_path.name} (input {imgsz}) on {data.name}/{args.split}", "",
                      f"Detector stack: {spec.describe()}", "",
                      f"{counts['used']} of {counts['total']} images used ({counts['used_per_source']}); "
-                     f"detector conf {args.conf}, ReportConfig {results['report_config']}", ""]
+                     f"detector conf {spec.conf}, ReportConfig {results['report_config']}", ""]
     print(md[0], file=sys.stderr)
     print(f"[info] {counts['used']} images, per source {counts['used_per_source']}", file=sys.stderr)
 
@@ -646,7 +646,7 @@ def main(argv=None) -> int:
         if not args.skip_boxes:
             bm = box_metrics(gt_by_image, pred_by_image, list(dict.fromkeys(gt_labels + labels)))
             results["boxes"] = bm
-            md += ["## 1. Box metrics by size", "", box_metrics_markdown(bm, args.conf), ""]
+            md += ["## 1. Box metrics by size", "", box_metrics_markdown(bm, spec.conf), ""]
 
         if not args.skip_events:
             cfg = ReportConfig(**base_cfg)
@@ -689,7 +689,7 @@ def main(argv=None) -> int:
         detectors = [detector]
         coco = Path(args.coco_model)
         if coco.exists() and not args.no_coco:
-            detectors.append(OnnxDetector(coco, load_labels(coco), "coco", args.conf, args.iou, threads=args.threads))
+            detectors.append(OnnxDetector(coco, load_labels(coco), "coco", spec.conf, args.iou, threads=args.threads))
         else:
             print(f"[warn] COCO model not found at {coco}; videos use the hazard model only", file=sys.stderr)
         clips = sorted(Path(args.videos).glob("*.mp4"))

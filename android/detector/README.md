@@ -109,7 +109,7 @@ into the settings; `--ez reset_settings true` restores defaults first.
 | `frame_step` / `loop` | 5 / true | video: infer every Nth frame, restart at end |
 | `realtime` | false | video: play at the clip's own speed and skip frames the way the camera does (only the newest frame, only when the pipeline is free, at most `max_fps`), so a slow phone never falls behind; `frame_step` is not used. Off by default so test runs see the same frames every time |
 | `max_fps` | 6 | camera: inference rate cap (extra frames are dropped) |
-| `conf` | 0.40 | report min confidence (detector box threshold is min(0.35, conf), the desktop default) |
+| `conf` | 0.40 | report min confidence (detector box threshold is min(`det_conf`, conf), `det_conf` 0.35 by default; the desktop resolves `--conf` and `--report-conf` the same way) |
 | `cooldown` / `global_cooldown` | 60 / 60 | seconds per hazard type / between any two events; the second matches the macro, which files at most one report a minute, so a held-back hazard is counted here (`heldBack`) instead of vanishing there |
 | `min_hits` / `window` | 3 / 10 | persistence rule; Police needs 2 hits whatever `min_hits` says (`DEFAULT_MIN_HITS_BY_HAZARD` in `ReportManager.kt`) |
 | `shoulder_cars` | false | Hazard > Car on shoulder: a car, truck or bus standing beside the road on our side while we drive above 50 km/h (`ShoulderCars.kt`) |

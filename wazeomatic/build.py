@@ -39,6 +39,12 @@ def parse_crop(spec: str | None) -> tuple[float, float, float, float] | None:
     return crop  # type: ignore[return-value]
 
 
+def detector_conf(conf: float, report_conf: float | None = None) -> float:
+    """The detector's box threshold: never above the report floor, otherwise lowering ``--report-conf`` changes
+    nothing (the phone's ``Settings.effectiveDetConf``, min(det_conf, conf)). None = no report floor known."""
+    return conf if report_conf is None else min(conf, report_conf)
+
+
 @dataclass
 class DetectorSpec:
     hazard_models: list[Path] = field(default_factory=list)   # one or more; >1 = ensemble
@@ -63,7 +69,8 @@ class DetectorSpec:
 
     @classmethod
     def from_args(cls, args) -> "DetectorSpec":
-        """Read the shared CLI flags added by ``add_detector_args``."""
+        """Read the shared CLI flags added by ``add_detector_args``; with a ``--report-conf`` the detector
+        threshold is the lower of the two, as on the phone (``detector_conf``)."""
         hz: list[Path] = []
         if not getattr(args, "no_hazard", False):
             hz.append(Path(args.hazard_model))
@@ -76,7 +83,7 @@ class DetectorSpec:
             hazard_labels=getattr(args, "hazard_labels", None),
             coco_model=None if getattr(args, "no_coco", False) else Path(args.coco_model),
             coco_labels=getattr(args, "coco_labels", None),
-            conf=args.conf, iou=args.iou, threads=args.threads,
+            conf=detector_conf(args.conf, getattr(args, "report_conf", None)), iou=args.iou, threads=args.threads,
             rect=bool(getattr(args, "rect", False)),
             zoom_crop=None if getattr(args, "no_zoom", False) else parse_crop(getattr(args, "zoom_crop", None)),
             zoom_coco=bool(getattr(args, "zoom_coco", False)),
@@ -117,7 +124,9 @@ def add_detector_args(ap, default_hazard: Path | None = None, default_coco: Path
     ap.add_argument("--coco-labels")
     ap.add_argument("--no-coco", action="store_true", help="skip the stock COCO detector")
     ap.add_argument("--no-hazard", action="store_true", help="skip the custom hazard detector")
-    ap.add_argument("--conf", type=float, default=0.35, help="detector confidence threshold")
+    ap.add_argument("--conf", type=float, default=0.35,
+                    help="detector confidence threshold; never above --report-conf where a tool has one "
+                         "(the phone's det_conf and conf)")
     ap.add_argument("--iou", type=float, default=0.5)
     ap.add_argument("--max-det", type=int, default=40, help="boxes per detector pass, best first (0 = no cap)")
     ap.add_argument("--max-per-class", type=int, default=12,
