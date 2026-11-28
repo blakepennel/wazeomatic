@@ -214,9 +214,10 @@ Make one, then enter the same string in the app's TCP token setting and in `/etc
 python3 -c "import secrets; print(secrets.token_urlsafe(24))"
 ```
 
-The app accepts a token of at least 8 characters with no spaces. With a token set, a line whose `token`
-field is missing or different gets `error token` and the connection is closed. The Pi logs
-`[tcp] <host>:8765 answered: error token` for each such event and counts it as refused in its stats line.
+The app accepts a token of at least 8 characters with no spaces; the Settings screen will not save another,
+and a launch that passes another as `tcp_token` is refused as a whole, with nothing imported, saved or started. With a
+token set, a line whose `token` field is missing or different gets `error token` and the connection is
+closed. The Pi logs `[tcp] <host>:8765 answered: error token` for each such event and counts it as refused in its stats line.
 With the app's token empty, a `token` field is ignored, so senders from before the token existed keep
 working.
 

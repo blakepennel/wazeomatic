@@ -268,11 +268,24 @@ data class Settings(
             return if (t.length >= 8) null else "At least 8 characters"
         }
 
-        /** A tcp_token extra, trimmed ("" turns the token off); one [tokenError] refuses is logged and [current] kept. */
+        /**
+         * A tcp_token extra, trimmed ("" turns the token off); one [tokenError] refuses is logged and [current] kept.
+         * A launch never gets this far with a bad token ([launchRefusal]); this guards any other caller.
+         */
         fun acceptedToken(raw: String, current: String): String {
             val err = tokenError(raw) ?: return raw.trim()
             Log.w(TAG, "tcp_token ignored (${err.lowercase()}), the token stays as it was")
             return current
+        }
+
+        /**
+         * Why a launch with this tcp_token extra is refused as a whole, or null when it may go ahead. A refused
+         * launch saves and starts nothing, the way `wazeomatic.tcp_listener --token` refuses to start, so a token
+         * that breaks the rule can never leave the listener running with no token at all.
+         */
+        fun launchRefusal(tokenExtra: String?): String? {
+            val err = tokenExtra?.let { tokenError(it) } ?: return null
+            return "tcp_token refused (${err.lowercase()}): nothing was saved or started"
         }
 
         /** "70,1.3,0.5" -> [hfov, height, horizon], or null unless all three are numbers in a sane range. */

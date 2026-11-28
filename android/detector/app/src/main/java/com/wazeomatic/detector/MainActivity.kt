@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -245,12 +246,20 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
 
     private fun handleLaunch(i: Intent?) {
         if (i == null) return
-        importFromIntent(i)
-        val extras = i.extras ?: return
-        if (extras.getBoolean("stop", false)) {
+        val extras = i.extras
+        if (extras?.getBoolean("stop", false) == true) {
             DetectorService.stop(this)
             return
         }
+        // before anything is imported or saved: a refused launch changes nothing (a stop above still stops)
+        @Suppress("DEPRECATION")
+        Settings.launchRefusal(extras?.get("tcp_token")?.toString())?.let { why ->
+            Log.w(LOG_TAG, why)
+            Toast.makeText(this, why, Toast.LENGTH_LONG).show()
+            return
+        }
+        importFromIntent(i)
+        if (extras == null) return
         if (extras.getBoolean("reset_settings", false)) Settings.reset(this)
         val touched = extras.keySet().any { it in Settings.KNOWN_KEYS }
         if (touched) Settings.load(this).withExtras(extras).save(this)
@@ -501,5 +510,9 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         val s = Settings.load(this)
         refreshState(s)
         refreshHealth()
+    }
+
+    private companion object {
+        const val LOG_TAG = "Wazeomatic"
     }
 }

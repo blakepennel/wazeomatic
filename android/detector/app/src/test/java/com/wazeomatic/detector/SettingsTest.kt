@@ -44,6 +44,17 @@ class SettingsTest {
     }
 
     @Test
+    fun aLaunchWithABadTokenIsRefusedAsAWhole() {
+        // fail closed: on a fresh install the old token is "", so keeping it would leave the listener open
+        // to any sender; the desktop listener refuses to start instead (test_token_rule_matches_the_app)
+        assertTrue(Settings.launchRefusal("pi-1234")!!.startsWith("tcp_token refused (at least 8 characters)"))
+        assertTrue(Settings.launchRefusal("has a space")!!.startsWith("tcp_token refused (no spaces)"))
+        assertEquals("no tcp_token extra", null, Settings.launchRefusal(null))
+        assertEquals("an empty extra turns the token off", null, Settings.launchRefusal(""))
+        assertEquals(null, Settings.launchRefusal("  pi-hotspot-2026 "))
+    }
+
+    @Test
     fun theVersionKeyIsNotALaunchKey() {
         assertTrue(Settings.SETTINGS_VERSION >= 1)
         assertFalse(Settings.VERSION_KEY in Settings.KNOWN_KEYS)

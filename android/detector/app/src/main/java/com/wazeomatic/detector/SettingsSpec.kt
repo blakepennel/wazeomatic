@@ -83,7 +83,7 @@ object SettingsSpec {
         return if (p in 1024..65535) null else "Between 1024 and 65535"
     }
 
-    /** The launch-extras path refuses the same tokens (Settings.acceptedToken). */
+    /** A launch with a token this refuses is refused as a whole (Settings.launchRefusal). */
     private fun token(s: String): String? = Settings.tokenError(s)
 
     private fun pairs(s: String): String? {
