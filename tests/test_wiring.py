@@ -71,6 +71,17 @@ def test_detector_threshold_never_above_the_report_floor():
     assert detector_conf(0.35, 0.40) == 0.35 and detector_conf(0.35, None) == 0.35
 
 
+def test_phone_fusion_overlap_matches_the_desktop():
+    # EnsembleDetector fuses with --fusion-iou for wbf and nms alike; the phone's fusion_iou is its twin
+    import re
+
+    kt = (ROOT / "android" / "detector" / "app" / "src" / "main" / "java" / "com" / "wazeomatic" / "detector"
+          / "Settings.kt").read_text(encoding="utf-8")
+    phone = float(re.search(r"val fusionIou: Float = ([0-9.]+)f", kt).group(1))
+    assert phone == run_video.build_parser().parse_args(["clip.mp4"]).fusion_iou == DetectorSpec().fusion_iou
+    assert '"fusion_iou"' in kt.split("KNOWN_KEYS", 1)[1].split(")", 1)[0]
+
+
 def test_label_floor_only_raises_the_bar():
     cfg = ReportConfig(min_confidence=0.6, min_confidence_by_label={"pothole": 0.45}, global_cooldown_s=0)
     rm = ReportManager(cfg, clock=lambda: 1000.0)

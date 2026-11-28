@@ -111,7 +111,7 @@ class Pipeline(
         detectors = list
         hazardMembers = list.filter { it.name.startsWith("hazard") }
         fusionWeights = BoxFusion.parseWeights(settings.ensembleWeights, hazardMembers.size)
-        if (hazardMembers.size > 1) notes.add("fusion ${settings.fusion}" + (fusionWeights?.let { " w=${it.toList()}" } ?: ""))
+        if (hazardMembers.size > 1) notes.add("fusion ${settings.fusion} iou ${settings.fusionIou}" + (fusionWeights?.let { " w=${it.toList()}" } ?: ""))
         if (classFloors.isNotEmpty()) notes.add("floors $classFloors")
         if (settings.trackIou > 0f) notes.add("track ${settings.trackIou}")
         if (hood != null) notes.add("auto hood")
@@ -201,8 +201,9 @@ class Pipeline(
         val hazardDets = when {
             hazardLists.isEmpty() -> emptyList()
             hazardLists.size == 1 -> hazardLists[0]
-            settings.fusion == "nms" -> BoxFusion.fuseNms(hazardLists, hazardMembers[0].iouThres)
-            else -> BoxFusion.fuseWbf(hazardLists, fusionWeights, modelName = "hazard")
+            // one overlap for both methods, as EnsembleDetector's iou_thres (--fusion-iou) on the desktop
+            settings.fusion == "nms" -> BoxFusion.fuseNms(hazardLists, settings.fusionIou)
+            else -> BoxFusion.fuseWbf(hazardLists, fusionWeights, iouThr = settings.fusionIou, modelName = "hazard")
         }
         dets.addAll(BoxFusion.applyClassFloors(hazardDets, classFloors))
         for (d in detectors) if (d !in hazardMembers) dets.addAll(perModel[d] ?: emptyList())
