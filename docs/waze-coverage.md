@@ -125,7 +125,9 @@ pipeline (`runs/eval/police_stopped_h1_b.json`, `--camera-geometry 47.2,1.44,0.5
 reported on all 11 clips with a standing police car that v8 finds (`ad870270` stays the one v8 misses), not on
 `eb222d5d`, whose DC police SUV drives past, and on none of the 150 clips without police. The check is weakest
 while we stand (the box test reads only about half the parked cars as standing) and on slow oncoming traffic.
-It costs nothing until a police box is in view; then about 40 ms a frame on a desktop JVM.
+With no police box in view it costs the grey image (about 7 ms a frame on our slowest phone) and, without a
+GPS speed, a road fit once a second for the camera's own speed; with one in view, a road fit and a corner
+search per followed box every frame (see the phone cost below).
 
 **Police at highway speed.** Argoverse is city driving (median 0-45 km/h on the police clips), and a police
 car on a highway shoulder passes through the view in a fraction of the frames. The 13 police logs and 30 of
@@ -173,8 +175,39 @@ read standing on at least two frames, which is what a report needs):
 More tracks are decided, and somewhat more driving ones from 30 to 60 m pass; every vehicle stands in for a
 police car here, so a false report also needs the classifier to call a civilian car police on two frames,
 which on the 150 police-free logs and the 30 at 20 Hz it did not. At 3x (some 100 km/h on these clips) most
-standing police cars are still missed: they are in view for a handful of frames. The cost on the phone was
-not yet timed.
+standing police cars are still missed: they are in view for a handful of frames.
+
+**Cost on the phone (2026-11-28).** Timed on the slowest phone we have (OnePlus Nord N10, release build, the
+`police` time of the `WazeomaticPerf` log) by playing Argoverse police clips in real time on a dry run:
+`11ba4e81`, `ad870270` and `dc9077b9` at 1x, and `dc9077b9` and `2b044433` at 3x (every third frame of the
+20 Hz logs, looped for 35 s). With no police box in view the check costs some 7 ms a frame, plus the road fit
+once a second for the camera's speed. With one in view it fits the road every frame and follows the police box,
+and at 3x, which the camera's speed puts above the threshold, the four largest vehicles too.
+
+The time goes into the road fit's Lucas-Kanade search over its 250 corners (21 px window, 5 levels, forward and
+back). At 3x more than half of those corners are lost, each after its iterations on every level, and are then
+searched again from where the road would put them. Two exact changes, keeping the corner search to the mask's
+box and sampling each window once, made no measurable difference. The early stop OpenCV makes on a point that
+swings between two positions saves almost no iterations here (63.7 to 63.5 a point on Argoverse frame pairs),
+so neither shipped. Each point is followed on its own, though, so `Flow.track` now shares the points with up
+to three helper threads and finds the same points to the bit (`FlowTest`). On the desktop that takes the road
+fit on these frame pairs from 33 to 11 ms at 1x and from 57 to 19 ms at 3x. On the phone:
+
+| N10, release build | police check a frame, mean | frames over 50 ms: their mean (worst) | frames handled | frames a second, median / lowest |
+|---|---|---|---|---|
+| 1x, one thread | 36-52 ms | 148-166 ms (586) | 69-78 | 5.5-6.5 / 3.5-4.3 |
+| 1x, with the helpers | 28-36 ms | 107-113 ms (289) | 77-82 | 5.7-6.8 / 4.1-4.5 |
+| 3x, one thread | 170-298 ms | 363-526 ms (980) | 73 / 107 | 3.9-6.3 / 2.5-2.6 |
+| 3x, with the helpers | 98-106 ms | 223-239 ms (482) | 133 / 136 | 5.2-6.5 / 3.0-4.1 |
+
+"Frames handled" counts the frames the pipeline took in the same playing time: real-time video skips the
+frames that arrive while it is busy, as the camera does. The helpers compete with the next frame's detectors
+while both run: the detectors' median time on the frame beside a heavy check went from 161-180 to 164-190 ms at
+1x and from 161-162 to 177-189 ms at 3x. But once the check outlasts the detectors they only wait, and at 3x
+the phone now takes 27-82 % more frames, so a police car beside the road is measured on more of the frames it is
+in view. The Pixel 9 Pro should be 2 to 3 times faster
+([model-research.md](model-research.md)). A frame on which the check fails now holds its police boxes back
+(`PoliceMotion.holdBack`) rather than passing them on unchecked; the desktop pipeline stops on such an error.
 
 **Vehicle classifier, crop level.** Held-out crops of `<datasets>/vehicle_crops/val` (split by source file;
 `tools/eval_vehicle.py crops --data ...`), scored at the shipped police floor of 0.85, at the 160 px input the
