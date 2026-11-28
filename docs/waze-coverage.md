@@ -472,6 +472,154 @@ a single picture clears the fog threshold in 46 % of its 300 fog pictures (52 % 
 threshold in 60 % of its 200 rain pictures (62 %), and 17 rain pictures come out as fog (31 at 128 px). A
 fog threshold of 0.6 would add two points of fog recall, so it stays at 0.70.
 
+### Night and bad weather
+
+Everything above is daylight footage. There is no dashcam video of a night or rain drive in the repository or
+the datasets, so night, rain and fog are measured on BDD100K stills instead: US dashcam frames, one per drive,
+each labelled with a time of day and a weather, so that night and day come from the same cameras in the same
+cities. `tools/eval_conditions.py` runs each frame through the shipped models the way the pipeline does
+(hazard model with its zoom pass, COCO model, vehicle classifier v8 on the four largest vehicles, weather
+classifier) and then through a fresh report manager with one-frame persistence and no cooldowns, so every
+per-detection rule applies: the 0.40 bar and the label floors, the 10 % hood zone, the livery, pet and
+on-the-road checks. A type "fires" on a frame when one of its detections gets through.
+
+This is a frame-level measurement, not an event-level one. A report needs 3 hits in 10 frames and survives the
+cooldowns, so these rates are not report rates; the ratio between conditions is the part to read. BDD100K labels
+no cones, potholes or debris, so a firing is not known to be false until it is looked at; every firing is
+written to a contact sheet (`--sheets`) and the Pothole and Construction ones were checked by eye. The hazard
+and COCO models never saw BDD100K. The vehicle and weather classifiers were trained on BDD frames, so they run
+only on the 15 % held out by file hash; clear and snowy frames are taken from that held-out part only, rain and
+fog from every frame (so that rain has 1,000 frames a condition), with Police and the weather rules counted
+over the held-out ones. DAWN (web pictures of roads in fog and rain, evaluation only) is a second check with no
+clear pictures to compare with.
+
+```
+python tools/eval_conditions.py --out runs/eval/conditions.json --sheets runs/eval/conditions_sheets
+```
+
+| Condition (BDD100K unless DAWN) | frames | Construction | Pothole | Object | Animal | Police | fog / rain rule | dark |
+|---|---|---|---|---|---|---|---|---|
+| day, clear | 1,000 | 188 (18.8 %) | 2 (0.2 %) | 1 | 0 | 0 of 1,000 | 0 % / 0.8 % | 1.5 % |
+| dusk, clear | 615 | 81 (13.2 %) | 3 (0.5 %) | 1 | 0 | 0 of 615 | 0 % / 1.9 % | 6.7 % |
+| night, clear | 1,000 | 60 (6.0 %) | 10 (1.0 %) | 0 | 0 | 0 of 1,000 | 0 % / 1.4 % | 91.9 % |
+| day, rain | 1,000 | 201 (20.1 %) | 7 (0.7 %) | 0 | 0 | 1 of 141 | 0 % / 69.5 % | 1.5 % |
+| night, rain | 1,000 | 53 (5.3 %) | 6 (0.6 %) | 0 | 0 | 0 of 152 | 0 % / 70.4 % | 85.9 % |
+| day, snow | 300 | 38 (12.7 %) | 1 (0.3 %) | 0 | 0 | 2 of 300 | 0.3 % / 1.3 % | 1.3 % |
+| night, snow | 300 | 11 (3.7 %) | 3 (1.0 %) | 0 | 0 | 0 of 300 | 0 % / 0.7 % | 88.3 % |
+| fog (any time of day) | 143 | 9 (6.3 %) | 0 | 0 | 1 | 0 of 25 | 2 / 2 of 25 | 39.9 % |
+| DAWN fog | 300 | 16 (5.3 %) | 10 (3.3 %) | 0 | 0 | 1 of 300 | 46 % / 19 % | 0.3 % |
+| DAWN rain | 200 | 9 (4.5 %) | 5 (2.5 %) | 0 | 0 | 0 of 200 | 4 % / 60 % | 2.0 % |
+
+The weather rules are single frames above the thresholds (fog 0.70, rain 0.65), before the smoothing and the
+20 s and 60 s holds of the reports. "dark" is the share of frames whose light level (below) is under the
+guard's threshold of 40; on a still there is no smoothing or hold time. Crash, Broken traffic light, Traffic,
+Car on shoulder and Blocked lane need video and are not in the table.
+
+What the firings are, by eye:
+
+* **Pothole.** Every night firing (19 of 2,300 frames) is on lane paint, crosswalk or stop-line markings, a
+  road diamond or a drain grate lit by the headlights, or on a windscreen full of raindrops; none is a pothole.
+  In clear weather the class fires five times as often at night as by day (10 against 2 of 1,000; Fisher p =
+  0.04; clear and snowy together 13 against 3 of 1,300, p = 0.02). Rain raises it by day too: 7 of 1,000 rainy
+  daytime frames, one of them on what looks like a real water-filled pothole and six wide boxes over wet
+  crosswalks and lane paint, against 6 of 1,000 rainy night frames. The two clear daytime firings are a manhole
+  cover and a lane line.
+* **Construction** fires a quarter as often at night as by day (5.4 % of night frames against 18.6 %). Of the
+  120 daytime clear firings on the first sheets about 64 are not work zones (barricades read into concrete
+  medians and bridge parapets, signs on buildings, flexible posts), about 10 % of frames; of the 60 night clear
+  firings about 27 are not (clusters of headlights or tail lights read as a barricade, dark boxes read as a
+  sign, a lit number plate), about 2.7 % of frames. Fewer false firings at night, and fewer real ones: the cones
+  and signs it does find are the ones the headlights light.
+* **Object, Animal, Police** are rare in every condition: no Object or Animal at night, Police on 3 of 1,441
+  classified daytime frames and none of 1,452 at night. The fog Animal is a boulder on the verge read as a
+  sheep.
+* **Weather.** The fog rule holds on no single clear frame, day or night; the rain rule on 0.8 % of clear
+  daytime frames and 1.4 % of clear night frames, and on 70 % of rainy frames by day or by night.
+* **Rain and fog against clear, at the same time of day**, show no rise for any type except the Pothole one
+  above. DAWN fog and rain pictures give Pothole on 3.3 % and 2.5 %: boxes on cars ahead, a pedestrian, a gantry
+  sign and spray in fog or rain. DAWN has no clear pictures and its pictures are framed unlike a dashcam (cars
+  close up, press photos of splashes), so that rate has nothing to be compared with; BDD's own 143 foggy frames
+  give no Pothole (upper 95 % bound 2.6 %).
+
+**The light level.** The guard reads the median luma (0.299 R + 0.587 G + 0.114 B) of a 32 x 12 grid over the
+upper 45 % of the picture: sky, buildings and trees, which the headlights do not light. The road ahead is a
+worse signal, because the headlights light it: under 40 on 59 % of night frames and 3.5 % of day ones, where
+the upper part is under 40 on 89 % of night frames (BDD clear, rain and snow) and 1.5 % of day ones. The 34
+daytime frames under 40 are, by eye, roughly half night or dusk frames labelled as day; the rest are a tunnel
+mouth, roads under elevated railways and bridges, a mount or sun visor covering the top of the picture, a tree
+canopy and street canyons. All 19 night Pothole firings are on frames under 40 (the brightest at 35.8), and
+dusk is mostly light (6.7 % under 40).
+
+**On video.** `tools/eval_light_guard.py` runs the guard alone, with its frame times, over video at 10 frames
+a second, and records per clip the dark frames, the state changes, the first frame's level and how low and
+how high the smoothed level stood for a full 3 s (the state can only change if that is past a threshold):
+
+| Clips | clips | minutes | dark | state changes |
+|---|---|---|---|---|
+| Argoverse 2 drives (daylight, US) | 600 | 149.9 | 3 clips, at their start only | 3, all to light |
+| The two dashcam drives in `assets/videos` | 2 | 4.0 | the first 26 s of each | 1 each, to light |
+| UK dashcam drives, two Argoverse test clips, two Commons pothole videos | 6 | 7.1 | none | 0 |
+| Commons emergency vehicle videos, daylight (hand-held, street level) | 37 | 10.8 | none | 0 |
+| Commons emergency vehicle videos, night | 6 | 2.0 | all of every clip | 0 |
+
+The two dashcam drives start in an underground car park, so dark is right there; they turn light 3 s after the
+exit and stay light. The three Argoverse clips start under a bridge, in an underpass and on a street under
+trees in sunshine, under 40 on the first frame, and are held for their first 3.8 to 9.6 s. No daylight clip
+turned dark after its first frame, and the 24 Argoverse clips with the lowest levels are all daylight by eye
+(streets under trees and between tall buildings, the underpass). The margins are small, though. The lowest
+level that stood for 3 s in a daylight clip is 41.3, under trees in sunshine (3 Argoverse clips under 42, 9
+under 50). In the night clips the highest is 48.2, so none would have turned light, but one of them, a street
+lit by a burning car, never stood under 40 for 3 s (its lowest is 42.9) and is dark only because the first
+frame set the state. Day and night overlap between about 41 and 43 on these clips: a higher threshold pauses
+daylight drives under trees, a lower one misses lit city streets at night (at 30 the stills give 81 % of the
+BDD night frames dark instead of 89 %). Pausing in daylight costs missed reports; missing the dark costs false
+ones, so the threshold stays at 40 with the first-frame rule. The night clips are hand-held street videos, not
+dashcam drives; there is still no night drive to run it on.
+
+```
+python tools/eval_light_guard.py --out runs/eval/light_clips.json assets/videos/dashcam_daylight_720p.mp4 \
+    <datasets>/argoverse2/clips <datasets>/argoverse2/clips_mine <datasets>/commons_videos/videos_of_police_vehicles
+```
+
+**Decision, per type.** The app is not daylight only, but in the dark it reports only what was measured to
+hold up there:
+
+| Report | In the dark | Why |
+|---|---|---|
+| Pothole | held | fires on lane paint and grates in the headlights, five times the clear-day rate |
+| Crash, Crash > Other side | held | the rule is flashing red and blue light; at night every lamp is a bright blob and there is no night video to measure it on |
+| Broken traffic light | held | the rule is "no head lit", read from the lamps; not measured at night |
+| Traffic > Heavy, Standstill | held | ego motion from frame differences, which headlights and noise change at night; not measured at night |
+| Car on shoulder (off by default) | held | optical flow against the road; not measured at night |
+| Construction, Blocked lane | reported | Construction fires a quarter as often at night; Blocked lane is built on the same cone detections |
+| Object, Animal | reported | no firing at night |
+| Police, Police > Other side | reported | no firing at night on 1,452 frames; the two-hit and standing-still rules apply as by day |
+| Fog, Slippery road | reported | the weather rules hold no more often on clear night frames than by day |
+
+**The guard** (`wazeomatic/light_guard.py`, `LightGuard.kt`) smooths the level with a 2 s time constant and
+turns dark when the smoothed level stays under 40 for 3 s, light again when it stays above 55 for 3 s; the first
+frame sets the state at once, so a run that starts at night is guarded from its first frame. While it is dark a
+held type that qualifies is not sent and is counted once per its cooldown as `dark` in
+`ReportManager.held_back_by_reason` / `heldBackByReason`, and its hits are dropped so that evidence gathered in
+the dark does not report the moment it lifts. The status line and the notification say "Dark: pothole, crash,
+signal, traffic, shoulder reports paused"; the held count shows as "1 (dark)" beside the cooldown and Waze
+counts. The setting `light_guard` (on by default) and `--no-light-guard` in `run_video.py`,
+`tools/eval_events.py` and `tools/eval_vehicle.py clips` turn it off; the evaluation tools apply it by default,
+as the app does. Applied to the stills above (one frame, no hold time), it leaves no night Pothole firing.
+
+No low-visibility state was added. On the same cameras rain and fog raise nothing but Pothole, and in rain the
+Pothole rate is the same by day and by night (7 and 6 of 1,000) and not clearly above the clear-day rate (p =
+0.18): holding Pothole in rain as well would rest on the weather classifier's rain rule, and is the next step
+if real wet-road footage confirms it. The DAWN fog rate has no baseline (above).
+
+Limits. These are stills: the rates are per frame, and a report needs 3 hits in 10 frames, so the event rate
+is lower and is not measured at night. Glare from low sun, wiper smear and spray on the lens are not separated
+out. A city street at night bright enough to keep the upper part above 55 (4 % of night frames) is treated as
+day, and one between 40 and 55 is dark only if the run started dark or passed under 40 for 3 s on the way.
+An underground car park, an underpass or an elevated railway long enough to keep the level under 40 for 3 s
+pauses the held types in daylight, and so does a start in deep shade until it is out of it. Recall at night
+is not measured for any type, since BDD100K labels none of them.
+
 ### Road surface
 
 A road-surface classifier trained on RSCD (close-up photos of the road surface, 92 % top-1 on RSCD's own

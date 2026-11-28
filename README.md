@@ -77,6 +77,9 @@ its thresholds and how well it is measured, is [docs/waze-coverage.md](docs/waze
 | Standing water, ice, snow on the road (off: no road-surface model good enough to ship yet) | road-surface classifier | Bad weather › Flood / Icy road / Unplowed road |
 | Cones placed in our lane, left, centre or right | hazard model + flat-road camera model | Blocked lane › Left / Center / Right |
 
+In the dark, Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are paused and the status line
+says so; see [Safety](#safety).
+
 Before it reports, the app reads the alerts Waze already shows (an accessibility service with no rights to tap,
 `WazeWatcherService.kt`; `wazeomatic/waze_reader.py` over adb on the desktop). A hazard Waze already shows
 close ahead is logged as a confirmation instead of being reported twice.
@@ -178,6 +181,7 @@ the models exist; the second file is needed for the export. Useful flags:
 | `--hazard-model models/hazard_yolo11s_v3.onnx` | Run the bigger model |
 | `--ensemble-model <onnx>` | Fuse another hazard model (Weighted Boxes Fusion, parallel threads) |
 | `--no-zoom`, `--no-auto-hood`, `--track-iou 0.3` | Turn the zoom pass or learnt hood zone off, turn spatial tracking on |
+| `--no-light-guard` | Report in the dark too (by default Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are held back while it is dark) |
 | `0 --camera` | Read a webcam (`tools/camera/start_obs_camera.ps1` turns a clip into one) |
 
 All of them, and the event harness, are described in [docs/simulation.md](docs/simulation.md).
@@ -248,9 +252,15 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 - **A run that dies says so.** A dead camera, a decoder error or a missing model ends the run with an error and
   a non-zero exit instead of looking like quiet road. On the phone the status line shows a stalled pipeline and
   a battery restriction.
-- **Measured in daylight only.** Night, rain and wet roads are unmeasured, and the pin lands where the phone is
-  when the sheet sends, not where the hazard was. Both are spelled out in
-  [docs/responsible-use.md](docs/responsible-use.md).
+- **Paused in the dark where night is not trusted.** On dashcam stills from the same cameras the pothole class
+  fires on lane paint and drain grates in the headlights five times as often on clear nights as on clear days, and
+  Crash, Broken traffic light, Traffic and Car on shoulder have never been measured at night. While the
+  picture is dark those five are held back, counted as `dark`, and the status line says "Dark: pothole, crash,
+  signal, traffic, shoulder reports paused" (`light_guard`, `--no-light-guard`). Construction, Object, Police
+  and Animal fire no more often at night, in rain or in fog than in daylight on the same stills
+  ([docs/waze-coverage.md](docs/waze-coverage.md#night-and-bad-weather)). Night and rain are measured frame by
+  frame, not on video, and the pin lands where the phone is when the sheet sends, not where the hazard was.
+  Both are spelled out in [docs/responsible-use.md](docs/responsible-use.md).
 - **What is not handled yet.** The report manager has no notion of place: a cone in a parking garage is still a
   cone. That, and a real drive with the phone, lead the plan in [docs/sprint2.md](docs/sprint2.md).
 
