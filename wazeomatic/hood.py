@@ -55,10 +55,12 @@ class HoodEstimator:
         self.height = self._band * self.rows
 
     def _reduce(self, frame_bgr: np.ndarray) -> np.ndarray:
+        """8-bit grey, area-averaged in float to width x height (EgoMotion.grey_small; ImageOps.greySmall on
+        the phone, pinned to this in HoodEstimatorTest)."""
         import cv2
 
-        g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
-        return cv2.resize(g, (self.width, self.height), interpolation=cv2.INTER_AREA).astype(np.float32)
+        g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY) if frame_bgr.ndim == 3 else frame_bgr
+        return cv2.resize(g.astype(np.float32), (self.width, self.height), interpolation=cv2.INTER_AREA)
 
     def _row_edges(self, img: np.ndarray) -> np.ndarray:
         import cv2

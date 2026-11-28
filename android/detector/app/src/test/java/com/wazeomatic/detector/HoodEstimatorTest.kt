@@ -3,6 +3,7 @@ package com.wazeomatic.detector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 import kotlin.random.Random
 
 class HoodEstimatorTest {
@@ -40,6 +41,77 @@ class HoodEstimatorTest {
         val est2 = HoodEstimator(maxFrac = 0.30f)
         for (f in frames(60, 0.4f)) frac = est2.update(f)
         assertEquals(0.30f, frac, 1e-6f)
+    }
+
+    /** A fixed frame from integers only, synth() in tests/test_hood.py (RGB here, BGR there). */
+    private fun synth(w: Int, h: Int) = RgbImage(w, h, IntArray(w * h) { i ->
+        val x = (i % w).toLong()
+        val y = (i / w).toLong()
+        val r = (x * 7 + y * 3 + ((x * 31 + y * 17) * (x + 7 * y)) % 61) % 256
+        val g = (x * x / 9 + y * 5 + ((x * 13 + y * 29) * (3 * x + y)) % 53) % 256
+        val b = (255 - (x + 2 * y) % 256 + (x * x + y * y) % 47) % 256
+        RgbImage.pack(r.toInt(), g.toInt(), b.toInt())
+    })
+
+    /** Sum of the absolute steps between neighbours, across and down: what a noisy shrink inflates. */
+    private fun variation(g: FloatArray): Double {
+        var s = 0.0
+        for (y in 0 until h) for (x in 0 until w) {
+            if (x + 1 < w) s += abs(g[y * w + x + 1] - g[y * w + x])
+            if (y + 1 < h) s += abs(g[(y + 1) * w + x] - g[y * w + x])
+        }
+        return s
+    }
+
+    @Test
+    fun reductionMatchesHoodPy() {
+        // HoodEstimator()._reduce of wazeomatic/hood.py on the same frames (test_hood.py pins it there): 1280x720
+        // takes the whole-number-ratio path of the area average, 640x480 the weighted one. A bilinear shrink
+        // (the old Canvas path) is about twice the variation on these frames.
+        val samples = intArrayOf(0, 159, 7280, 14240, 14399, 1234, 7777, 1603, 9750, 5313)
+        val golden = mapOf(
+            1280 to Triple(1835881.5312, 503317.2344, doubleArrayOf(56.54688, 118.40625, 143.23438, 97.14062,
+                129.20312, 133.67188, 124.20312, 126.18750, 175.64062, 141.60938)),
+            640 to Triple(1836066.9375, 500679.9844, doubleArrayOf(44.21875, 141.06250, 149.15625, 127.98438,
+                109.90625, 106.34375, 147.39062, 67.90625, 95.01562, 110.70312)),
+        )
+        for ((fw, fh) in listOf(1280 to 720, 640 to 480)) {
+            val (sum, tv, values) = golden.getValue(fw)
+            val g = HoodEstimator().reduce(synth(fw, fh))
+            assertEquals(w * h, g.size)
+            assertEquals("${fw}x$fh sum", sum, g.sumOf { it.toDouble() }, 1.0)
+            assertEquals("${fw}x$fh variation", tv, variation(g), 1.0)
+            for ((k, i) in samples.withIndex()) assertEquals("${fw}x$fh pixel $i", values[k], g[i].toDouble(), 1e-3)
+        }
+    }
+
+    private fun hash32(a: Long): Long = (a * 2654435761L) and 0xffffffffL
+
+    /** drive_frame() of test_hood.py: scrolling road, a smooth dashboard over the bottom quarter, +-24 sensor noise. */
+    private fun driveFrame(i: Int, fw: Int = 640, fh: Int = 360): RgbImage {
+        val off = (i * 7) % (fh * 2)
+        return RgbImage(fw, fh, IntArray(fw * fh) { k ->
+            val x = (k % fw).toLong()
+            val y = (k / fw).toLong()
+            val base = if (y >= 270) 60 + (hash32((x / 4) * 31 + (y / 4) * 1009 + 5) ushr 24) % 12
+            else hash32((x / 4) * 7919 + ((y + off) / 4) * 104729) ushr 24
+            val noise = (hash32(x * 73 + y * 151 + i * 997L + 1) ushr 16) % 49 - 24
+            val v = (base + noise).coerceIn(0L, 255L).toInt()
+            RgbImage.pack(v, v, v)
+        })
+    }
+
+    @Test
+    fun noisyDashboardGrowsTheZoneAsOnTheDesktop() {
+        val est = HoodEstimator()
+        var frac = 0f
+        for (i in 0 until 60) frac = est.update(driveFrame(i))
+        assertEquals(4f / 18, frac, 1e-6f)
+        // hood.py's band ratios on the same frames; the Sobel borders differ a little (skipped here, reflected there)
+        val expected = floatArrayOf(0.0783f, 0.0769f, 0.0793f, 0.0771f, 0.0788f, 0.0778f, 0.0778f, 0.0789f, 0.0775f,
+            0.0787f, 0.0779f, 0.0779f, 0.0791f, 0.3556f, 0.8168f, 0.8089f, 0.8076f, 0.8109f)
+        val got = est.ratios()
+        for (r in expected.indices) assertEquals("band $r", expected[r], got[r], 0.01f)
     }
 
     @Test

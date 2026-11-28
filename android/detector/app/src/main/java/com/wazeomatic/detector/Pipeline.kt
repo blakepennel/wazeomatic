@@ -32,11 +32,6 @@ class Pipeline(
     private val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "detect").apply { isDaemon = true } }
     /** Learns the dashboard / hood band at the bottom of the picture (null = fixed zone). */
     val hood: HoodEstimator? = if (settings.autoHood) HoodEstimator(minFrac = settings.hoodFrac) else null
-    private val hoodBmp: Bitmap? = hood?.let { Bitmap.createBitmap(it.width, it.height, Bitmap.Config.ARGB_8888) }
-    private val hoodCanvas = hoodBmp?.let { android.graphics.Canvas(it) }
-    private val hoodPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-    private val hoodPixels: IntArray? = hood?.let { IntArray(it.width * it.height) }
-    private val hoodGrey: FloatArray? = hood?.let { FloatArray(it.width * it.height) }
     /** Current hood fraction (for the overlay). */
     val hoodFrac: Float get() = reportManager.hoodFrac
     /** Dark state from the light level of the upper part of the frame (null = setting light_guard off); see LightGuard. */
@@ -229,14 +224,16 @@ class Pipeline(
     private fun finish(frame: Bitmap, ts: Double, dets: ArrayList<Detection>, lat: LinkedHashMap<String, Double>,
                        idx: Int, src: Double?, waited: Double, capturedNs: Long = 0L) {
         val tB = System.nanoTime()
-        secondStage(frame, ts, dets, lat)
+        // the frame's pixels, read once for the second stage, the scene layer and the hood (null when none is on)
+        val img = if (vehicle != null || sceneClassifiers != null || scene != null || hood != null) pixels(frame, lat) else null
+        secondStage(img, ts, dets, lat)
         val now = System.nanoTime()
         if (lastFrameNs != 0L) {
             val inst = 1e9 / (now - lastFrameNs)
             fps = if (fps == 0.0) inst else fps * 0.8 + inst * 0.2
         }
         lastFrameNs = now
-        updateHood(frame)
+        img?.let { updateHood(it) }
         sceneClassifiers?.setHoodFrac(reportManager.hoodFrac.toDouble())
         // 384 pixel reads; the report manager asks the guard which types to hold back
         lightGuard?.update(ts, frame.width, frame.height) { x, y -> frame.getPixel(x, y) }
@@ -264,14 +261,8 @@ class Pipeline(
      * Vehicle classifier, scene classifiers and scene analyzer on one frame; their detections are appended to
      * [dets]. Bounded per frame: at most [VehicleClassifier.maxCrops] crops, the scene classifiers at 2 Hz.
      */
-    private fun secondStage(frame: Bitmap, ts: Double, dets: MutableList<Detection>, lat: MutableMap<String, Double>) {
-        if (vehicle == null && sceneClassifiers == null && scene == null) return
-        val n = frame.width * frame.height
-        if (framePixels.size != n) framePixels = IntArray(n)
-        val tP = System.nanoTime()
-        frame.getPixels(framePixels, 0, frame.width, 0, 0, frame.width, frame.height)
-        val img = RgbImage(frame.width, frame.height, framePixels)
-        lat["pixels"] = (System.nanoTime() - tP) / 1e6
+    private fun secondStage(img: RgbImage?, ts: Double, dets: MutableList<Detection>, lat: MutableMap<String, Double>) {
+        if (img == null || (vehicle == null && sceneClassifiers == null && scene == null)) return
         try {
             vehicle?.let { v ->
                 dets.addAll(v(img, dets))
@@ -356,20 +347,24 @@ class Pipeline(
         repeat(count) { feed(listOf(det), ++frameIndex) }
     }
 
-    /** Reduce the frame to the estimator's grey image and feed it (a few hundred microseconds). */
-    private fun updateHood(frame: Bitmap) {
+    /** [frame] as packed pixels (into [framePixels], reused between frames; the post thread only). */
+    private fun pixels(frame: Bitmap, lat: MutableMap<String, Double>): RgbImage {
+        val n = frame.width * frame.height
+        if (framePixels.size != n) framePixels = IntArray(n)
+        val tP = System.nanoTime()
+        frame.getPixels(framePixels, 0, frame.width, 0, 0, frame.width, frame.height)
+        lat["pixels"] = (System.nanoTime() - tP) / 1e6
+        return RgbImage(frame.width, frame.height, framePixels)
+    }
+
+    /**
+     * Feed the frame to the hood estimator: grey and area-averaged to its size (ImageOps.greySmall, as hood.py's
+     * cvtColor + INTER_AREA). A bilinear bitmap shrink kept most of the sensor noise, which held the hood at its
+     * minimum where the desktop grew it.
+     */
+    private fun updateHood(img: RgbImage) {
         val est = hood ?: return
-        val bmp = hoodBmp ?: return
-        val canvas = hoodCanvas ?: return
-        val px = hoodPixels ?: return
-        val grey = hoodGrey ?: return
-        canvas.drawBitmap(frame, null, Rect(0, 0, bmp.width, bmp.height), hoodPaint)
-        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        for (i in px.indices) {
-            val c = px[i]
-            grey[i] = 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
-        }
-        reportManager.setHoodFrac(est.update(grey))
+        reportManager.setHoodFrac(est.update(img))
     }
 
     override fun close() {

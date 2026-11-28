@@ -12,7 +12,7 @@ import kotlin.math.min
  * the scene. Bands are scanned from the bottom while the ratio is >= [persist].
  *
  * Works on a small grey image ([width] x [height] floats, row-major, top row first) so it can be
- * unit tested without Android bitmaps; [Pipeline] reduces the camera frame for it.
+ * unit tested without Android bitmaps; [reduce] makes it from the camera frame's pixels.
  */
 class HoodEstimator(
     val minFrac: Float = 0.10f,
@@ -33,6 +33,12 @@ class HoodEstimator(
     private var ema: FloatArray? = null
     private val edgeSum = FloatArray(rows)
     private val scratch = FloatArray(rows)
+
+    /** Feed one camera frame ([reduce]d first); returns the current hood fraction. hood.py update(frame). */
+    fun update(frame: RgbImage): Float = update(reduce(frame))
+
+    /** The frame as this estimator's grey image: 8-bit grey, area-averaged to [width] x [height] (hood.py _reduce). */
+    fun reduce(frame: RgbImage): FloatArray = ImageOps.greySmall(frame, width, height)
 
     /** Feed one reduced grey frame ([width] x [height]); returns the current hood fraction. */
     fun update(grey: FloatArray): Float {
