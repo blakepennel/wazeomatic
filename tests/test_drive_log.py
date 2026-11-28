@@ -294,6 +294,12 @@ def test_drive_report_reconciles_and_marks_late_reports(tmp_path, capsys):
     assert t["held_back_by_reason"] == {"cooldown": 1, "waze": 1, "send_error": 0}
     assert dr.main([str(p)]) == 0
     assert "qualified 4 = broadcast 2 + held back 2 (cooldown 1, on Waze 1, send error 0)" in capsys.readouterr().out
+    # a folder stands for its drive_*.jsonl files, by name
+    (tmp_path / "drive_20261128_150000.jsonl").write_text("", encoding="utf-8")
+    (tmp_path / "events.jsonl").write_text("", encoding="utf-8")
+    (tmp_path / "drive_20261128_140000.jsonl").write_text("", encoding="utf-8")
+    assert dr.log_files([tmp_path, p]) == [tmp_path / "drive_20261128_140000.jsonl",
+                                           tmp_path / "drive_20261128_150000.jsonl", p]
     # a summary that does not match its lines (a line lost) fails the report
     lines = p.read_text(encoding="utf-8").splitlines()
     p.write_text("\n".join(lines[:2] + lines[3:]) + "\n", encoding="utf-8")

@@ -1,6 +1,6 @@
 """Table of the events in one or more drive logs (wazeomatic/drive_log.py; the phone app writes the same format).
 
-    python tools/drive_report.py drive_20261128_141503.jsonl [more.jsonl ...] [--json out.json]
+    python tools/drive_report.py drive_20261128_141503.jsonl [more.jsonl | folder ...] [--json out.json]
 
 One row per qualified hazard: time, hazard type, seconds from the first sighting of the track to the event, our
 speed at the event (km/h, and whether it came from the GPS or the camera's road fit), the metres driven in between,
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import time
@@ -34,6 +35,18 @@ class Run:
     start: Optional[dict] = None
     events: list = field(default_factory=list)
     summary: Optional[dict] = None
+
+
+def log_files(paths) -> list[Path]:
+    """The files named, with a folder standing for its drive_*.jsonl files in name (= start time) order."""
+    out: list[Path] = []
+    for p in map(Path, paths):
+        if p.is_dir():
+            out += sorted(Path(e.path) for e in os.scandir(p)
+                          if e.is_file() and e.name.startswith("drive_") and e.name.endswith(".jsonl"))
+        else:
+            out.append(p)
+    return out
 
 
 def load_runs(paths) -> list[Run]:
@@ -174,10 +187,10 @@ def render(run: Run) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("logs", nargs="+", help="drive_*.jsonl files")
+    ap.add_argument("logs", nargs="+", help="drive_*.jsonl files, or folders of them (as pulled from the phone)")
     ap.add_argument("--json", help="also write the rows and totals here")
     args = ap.parse_args(argv)
-    runs = load_runs(args.logs)
+    runs = load_runs(log_files(args.logs))
     ok = True
     out = []
     for run in runs:
