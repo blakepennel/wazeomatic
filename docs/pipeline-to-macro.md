@@ -190,6 +190,7 @@ Every hazard that qualifies in the report manager (enough hits in the window, it
 | `held_back` | `cooldown` | Another hazard type was sent less than 60 s ago (the global cooldown); counted once per hazard type per cooldown window |
 | `held_back` | `waze` | The Waze reader saw the same hazard on the Waze screen nearby; the drive log line carries the Waze alert |
 | `held_back` | `send_error` | `sendBroadcast` threw (app), or a sink returned failure or raised (desktop: a TCP sink with no connection, an `adb` broadcast that failed, an HTTP error) |
+| `held_back` | `dark` | The light guard: the camera's picture is dark and the type is one not trusted at night (Pothole, Crash, Broken traffic light, Traffic, Car on shoulder); counted once per hazard type per its cooldown. Only while the guard is on (the app's `light_guard` setting, `--no-light-guard` on the desktop), and never for an event that came over TCP ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)) |
 
 So `qualified = broadcast + held back`, reason by reason. A reason added later (a new hold point in the report manager) is counted and logged under its own name the same way.
 
@@ -205,10 +206,11 @@ One file per run, named by its start time, `drive_<yyyyMMdd_HHmmss>.jsonl`: in t
 {"record":"start","log":1,"ts":1764331503.0,"source":"camera","dry_run":true,"target_package":null,"gps_speed":true,"waze_reader":false}
 {"record":"event","t":5123.4,"outcome":"broadcast","reason":null,"event":{...the event JSON...}}
 {"record":"event","t":5161.0,"outcome":"held_back","reason":"waze","event":{...},"waze":{...the Waze alert...}}
+{"record":"event","t":null,"outcome":"held_back","reason":"cooldown","via":"tcp","event":{...the Pi's event...}}
 {"record":"summary","ts":1764332710.5,"ended":"stopped","frames":7012,"qualified":2,"broadcast":1,"held_back_by_reason":{"cooldown":0,"waze":1,"send_error":0},"travelled_m":18234.1,"speed_known_s":1150.2,"frame_time_s":1201.7}
 ```
 
-`t` is the frame time (the camera's or the clip's clock, the same clock as `since_first_seen_s`); `ts` and the event's `ts` are Unix seconds. The summary is written when the run stops (`ended`: `stopped`, `restarted` or `time_limit` in the app, `completed`, `interrupted` or `error` on the desktop); `travelled_m` and `speed_known_s` cover the frames with a known speed out of `frame_time_s`. No positions are written. `python tools/drive_report.py <file or folder>` (a folder: its `drive_*.jsonl`) prints one row per hazard (time, hazard type, first sighting to event, speed, distance, outcome) and the totals, and exits 1 when the summary does not agree with the lines.
+`t` is the frame time (the camera's or the clip's clock, the same clock as `since_first_seen_s`), null for an event that came over TCP (`"via":"tcp"`, after the reason; a line without `via` is from the run's own camera); `ts` and the event's `ts` are Unix seconds. With the light guard on, `held_back_by_reason` in the summary also has `dark`. The summary is written when the run stops (`ended`: `stopped`, `restarted` or `time_limit` in the app, `completed`, `interrupted` or `error` on the desktop); `travelled_m` and `speed_known_s` cover the frames with a known speed out of `frame_time_s`. No positions are written. On the desktop, `python -m wazeomatic.tcp_listener --drive-log PATH` writes the same file for the events it takes over TCP (source `tcp`, `dry_run` null since it broadcasts nothing, ended `interrupted` when stopped). `python tools/drive_report.py <file or folder>` (a folder: its `drive_*.jsonl`) prints one row per hazard (time, hazard type, first sighting to event, speed, distance, outcome; "via tcp" for one that came over TCP) and the totals, and exits 1 when the summary does not agree with the lines.
 
 ## Troubleshooting
 

@@ -602,8 +602,9 @@ frame sets the state at once, so a run that starts at night is guarded from its 
 held type that qualifies is not sent and is counted once per its cooldown as `dark` in
 `ReportManager.held_back_by_reason` / `heldBackByReason`, and its hits are dropped so that evidence gathered in
 the dark does not report the moment it lifts. The status line and the notification say "Dark: pothole, crash,
-signal, traffic, shoulder reports paused"; the held count shows as "1 (dark)" beside the cooldown and Waze
-counts. The setting `light_guard` (on by default) and `--no-light-guard` in `run_video.py`,
+signal, traffic, shoulder reports paused"; the held count names it beside the cooldown and Waze counts, as in
+"held back 2 (cooldown 1, dark 1)". Events from the Pi over TCP are not held: the guard reads the phone's camera,
+and the Pi's has its own light. The setting `light_guard` (on by default) and `--no-light-guard` in `run_video.py`,
 `tools/eval_events.py` and `tools/eval_vehicle.py clips` turn it off; the evaluation tools apply it by default,
 as the app does. Applied to the stills above (one frame, no hold time), it leaves no night Pothole firing.
 

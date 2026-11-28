@@ -286,14 +286,18 @@ its own check of what it misses.
 ## What the phone answers
 
 Every line gets one reply line. The Pi's stats line counts them (`tcp`: answered ok, refused, not delivered,
-and each outcome).
+and each outcome). In the Pi's own loss accounting (`qualified`, `broadcast` and `held_back_by_reason` in its
+stats, and its drive log) an `ok ...` counts as broadcast and an `error ...` or no answer as `send_error`. The
+phone counts the event again on its side, by what it did with it, in its status line and in its drive log with
+`"via":"tcp"` ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)).
 
 | Reply | Meaning | Connection |
 | --- | --- | --- |
 | `ok sent` | Admitted; the phone broadcast it to the macro | stays open |
 | `ok cooldown` | Same hazard type inside its 60 s; not sent | stays open |
-| `ok held_back` | Another report went out within the last minute; counted in the app's held-back number, not sent | stays open |
-| `ok confirmed` | Waze already shows this hazard nearby (Waze reader); counted as a confirmation, not sent | stays open |
+| `ok held_back` | Another report went out within the last minute; counted in the app's held-back number (`cooldown`), not sent | stays open |
+| `ok confirmed` | Waze already shows this hazard nearby (Waze reader); counted as a confirmation (held back for `waze`), not sent | stays open |
+| `ok send_error` | Admitted, but the phone's broadcast failed; counted as held back for `send_error`, not sent | stays open |
 | `ok` | An app from before the replies carried the outcome | stays open |
 | `error token` | Token missing or wrong (with a token set, also any line that is not JSON) | closed |
 | `error busy` | Four connections are already open | closed |
@@ -336,7 +340,9 @@ turn the listener off when the Pi is not in use.
 
 `wazeomatic.tcp_listener` is the app's listener for a desktop or laptop. It checks and answers every line as
 the app does, and puts each event through a Report Manager's `admit` like the app's. It prints what the phone
-would have reported and sends nothing anywhere.
+would have reported and sends nothing anywhere. With `--drive-log <file or folder>` it also writes the drive
+log the phone would (source `tcp`, every line `"via":"tcp"`), for `tools/drive_report.py`; when stopped it
+writes the summary and prints the counts.
 
 ```
 python -m wazeomatic.tcp_listener --port 8765 --token <token> --jsonl runs/pi/listener.jsonl

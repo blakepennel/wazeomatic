@@ -134,7 +134,7 @@ into the settings; `--ez reset_settings true` restores defaults first.
 | `track_iou` | 0 | > 0 turns on spatial tracking: the hits behind a report must come from boxes that overlap frame to frame (grown by `track_grow`, default 1.5) or sit within 1.5 box sizes; three unrelated flickers no longer add up to a report |
 | `dry_run` | true | passed to the macro |
 | `target_package` | "" | empty = implicit broadcast, e.g. `com.arlosoft.macrodroid` |
-| `tcp` / `tcp_port` | false / 8765 | JSON-lines listener next to the camera or video source (the `tcp` source always listens). Every event goes through the app's Report Manager, so it shares the one-report-a-minute budget, and every line gets an answer (`ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed` or `error <reason>`). Serves local addresses only, at most 4 connections, lines up to 4096 bytes ([docs/raspberry-pi.md](../../docs/raspberry-pi.md)) |
+| `tcp` / `tcp_port` | false / 8765 | JSON-lines listener next to the camera or video source (the `tcp` source always listens). Every event goes through the app's Report Manager, so it shares the one-report-a-minute budget, and every line gets an answer (`ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed`, `ok send_error` or `error <reason>`). It is counted like the camera's own, in the status line and the drive log (`"via":"tcp"`); the light guard does not hold it. Serves local addresses only, at most 4 connections, lines up to 4096 bytes ([docs/raspberry-pi.md](../../docs/raspberry-pi.md)) |
 | `tcp_token` | "" | shared token the events must carry in a `token` field (no spaces, at least 8 characters); a missing or wrong one gets `error token`. Empty accepts any sender on the local network. Sent in clear text: it keeps other devices out, not someone reading the traffic |
 | `waze_reader` | true | before an event is sent, ask the Waze reader whether Waze already shows that report nearby; if so it is counted as a confirmation and not sent (same rule as `waze=` in `wazeomatic/report_manager.py`). Needs the accessibility service below |
 | `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic, shoulder reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
@@ -193,7 +193,7 @@ Each event is
 
 Every press of Start begins a new drive log, `drive_<yyyyMMdd_HHmmss>.jsonl` (no storage permission: it is the
 app's own external files dir). It has one line per hazard that qualified, broadcast or held back with the reason
-(`cooldown`, `waze`, `send_error`), each with the event and its report offset (`since_first_seen_s`, `speed_mps`,
+(`cooldown`, `waze`, `send_error`, and `dark` while the light guard is on), from the camera or over TCP, each with the event and its report offset (`since_first_seen_s`, `speed_mps`,
 `speed_source`, `travelled_m`), and a summary line when the run stops. The status line shows the same counts while
 the run goes, for example `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)`. Format and
 what the counts cannot see (a broadcast that nobody receives, the macro's own constraints):
