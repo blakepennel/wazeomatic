@@ -1,6 +1,7 @@
 """Loss accounting, the report offset and the drive log (drive_log.py, odometer.py); twin of DriveLogTest.kt."""
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -214,6 +215,43 @@ def test_drive_log_lines(tmp_path):
     with log.path.open("a", encoding="utf-8") as f:
         f.write('{"record":"ev')                  # a run killed mid-line
     assert len(read_log(log.path)) == 4
+
+
+def test_a_drive_log_folder_need_not_exist(tmp_path):
+    started = 1764331503.0
+    name = drive_log_name(started)
+
+    def log(path):
+        d = DriveLog(path, source="test", clock=lambda: started)
+        d.close()
+        assert d.path.is_file() and read_log(d.path)[-1]["record"] == "start"
+        return d.path
+    # no separator at the end and no .jsonl: a folder, made (the runbook's --drive-log runs\drive\<date>\desktop)
+    assert log(tmp_path / "drive" / "desktop") == tmp_path / "drive" / "desktop" / name
+    # a separator at the end, even after a name with .jsonl
+    assert log(str(tmp_path / "phone") + "/") == tmp_path / "phone" / name
+    assert log(str(tmp_path / "odd.jsonl") + "/") == tmp_path / "odd.jsonl" / name
+    if os.name == "nt":                           # a backslash is a separator on Windows only
+        assert log(str(tmp_path / "pc") + "\\") == tmp_path / "pc" / name
+    # an explicit .jsonl file, its folder made; appended to when it is there
+    explicit = tmp_path / "logs" / "run.jsonl"
+    assert log(explicit) == explicit and log(explicit) == explicit
+    assert [r["record"] for r in read_log(explicit)] == ["start", "start"]
+    # a file that is already there is a file, suffix or not
+    other = tmp_path / "drive.log"
+    other.write_text("", encoding="utf-8")
+    assert log(other) == other
+
+
+def test_two_runs_in_the_same_second_get_their_own_files(tmp_path):
+    # as DriveLog.newFile: _2, _3 ...; each file is created exclusively, so no two runs share one
+    started = 1764331503.0
+    base = drive_log_name(started)[:-len(".jsonl")]
+    logs = [DriveLog(tmp_path, source="test", clock=lambda: started) for _ in range(3)]
+    for d in logs:
+        d.close()
+    assert [d.path.name for d in logs] == [f"{base}.jsonl", f"{base}_2.jsonl", f"{base}_3.jsonl"]
+    assert all([r["record"] for r in read_log(d.path)] == ["start"] for d in logs)
 
 
 def test_a_tcp_event_line_says_via_tcp(tmp_path):

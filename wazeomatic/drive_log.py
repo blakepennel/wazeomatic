@@ -27,6 +27,7 @@ sender's before the event gets here).
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Optional
@@ -85,22 +86,50 @@ def drive_log_name(ts: float) -> str:
     return time.strftime("drive_%Y%m%d_%H%M%S.jsonl", time.localtime(ts))
 
 
+def is_log_folder(path: str | Path) -> bool:
+    """Whether ``path`` names a folder for drive logs rather than one log file: an existing folder, a path that
+    ends in a separator (``runs/phone/``), or one without the ``.jsonl`` suffix that is not an existing file
+    (``runs\\drive\\2026-12-05\\desktop``), which need not exist yet."""
+    s = str(path)
+    p = Path(path)
+    if p.is_dir():
+        return True
+    if s.endswith(tuple(c for c in (os.sep, os.altsep) if c)):
+        return True
+    return not p.is_file() and p.suffix.lower() != ".jsonl"
+
+
+def new_log_file(folder: str | Path, started: float):
+    """A new drive_<start time>.jsonl in ``folder`` (made if missing), opened for writing, and its path; _2, _3 ...
+    when one started in the same second, created exclusively so two runs never share a file (DriveLog.newFile)."""
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True)
+    base = drive_log_name(started)[:-len(".jsonl")]
+    n = 1
+    while True:
+        p = d / (f"{base}.jsonl" if n == 1 else f"{base}_{n}.jsonl")
+        try:
+            return p, p.open("x", encoding="utf-8")
+        except FileExistsError:
+            n += 1
+
+
 class DriveLog:
-    """Appends the drive log of one run to ``path`` (a directory: a new file named by the start time in it);
-    lines after ``close`` are dropped."""
+    """Appends the drive log of one run to ``path``: a ``.jsonl`` file, or a folder (see ``is_log_folder``) that
+    gets a new file named by the start time. Lines after ``close`` are dropped."""
 
     def __init__(self, path: str | Path, source: str = "", dry_run: Optional[bool] = True, gps_speed: bool = False,
                  waze_reader: bool = False, target_package: Optional[str] = None, clock=time.time):
         self.clock = clock
         self.started = clock()
-        p = Path(path)
-        if p.is_dir():
-            p = p / drive_log_name(self.started)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        self.path = p
+        if is_log_folder(path):
+            self.path, self._f = new_log_file(path, self.started)
+        else:
+            p = Path(path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            self.path, self._f = p, p.open("a", encoding="utf-8")
         self.tally = DriveTally()
         self.dry_run = dry_run
-        self._f = p.open("a", encoding="utf-8")
         self._write({"record": "start", "log": LOG_VERSION, "ts": round(self.started, 3), "source": source,
                      "dry_run": dry_run, "target_package": target_package or None, "gps_speed": gps_speed,
                      "waze_reader": waze_reader})

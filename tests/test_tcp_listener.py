@@ -408,6 +408,11 @@ def test_token_rule_matches_the_app(monkeypatch, capsys):
     assert build_parser().parse_args([]).token == "pi-secret-1"
 
 
+def test_drive_log_folder_keeps_its_trailing_separator():
+    # Path("runs/phone/") would drop the "/" that marks a folder (drive_log.is_log_folder)
+    assert build_parser().parse_args(["--drive-log", "runs/phone/"]).drive_log == "runs/phone/"
+
+
 def test_admit_event_counts_a_send_that_raises_and_can_only_count():
     rm = ReportManager(ReportConfig(), source="phone", clock=lambda: 0.0)
     tally = DriveTally()

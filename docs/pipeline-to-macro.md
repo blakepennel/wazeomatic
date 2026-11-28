@@ -200,7 +200,7 @@ What the counts cannot see, because Android gives the sender no word on delivery
 
 ### Drive log
 
-One file per run, named by its start time, `drive_<yyyyMMdd_HHmmss>.jsonl`: in the app's external files dir (`/sdcard/Android/data/com.wazeomatic.detector/files/`, next to `events.jsonl`; no permission needed), or where `run_video --drive-log PATH` says (a directory gets a new file). One JSON object per line:
+One file per run, named by its start time, `drive_<yyyyMMdd_HHmmss>.jsonl`: in the app's external files dir (`/sdcard/Android/data/com.wazeomatic.detector/files/`, next to `events.jsonl`; no permission needed), or where `run_video --drive-log PATH` says (a folder, made if missing, or any path not ending in `.jsonl`, gets a new file, `_2`, `_3` when two runs start in the same second). One JSON object per line:
 
 ```json
 {"record":"start","log":1,"ts":1764331503.0,"source":"camera","dry_run":true,"target_package":null,"gps_speed":true,"waze_reader":false}

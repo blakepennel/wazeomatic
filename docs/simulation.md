@@ -61,7 +61,7 @@ The stats (the `[stats]` line and `--stats-json`) also say how the run ended:
 | `stale_frames_dropped` | Live cameras only: frames that arrived while the models were busy. A camera hands the pipeline its newest frame, not a queued one |
 | `tcp` | With a `tcp` sink: events the app answered `ok`, refused (`error ...`) and could not be delivered to, with each outcome. Every `ok ...` counts as `broadcast` here, whatever the phone then did with it: the phone's own drive log has that |
 
-`--drive-log <file or folder>` writes the same counts one hazard per line, with each event's report offset, in the format the phone app writes (a folder gets a new `drive_<start time>.jsonl`); `python tools/drive_report.py <log>` turns it into a table. `--clip-clock` runs the Report Manager on the clip position instead of the wall clock, as `tools/eval_events.py` does, so the 60 s cooldowns mean 60 s of footage however fast the desktop runs and the event `ts` is the clip position.
+`--drive-log <file or folder>` writes the same counts one hazard per line, with each event's report offset, in the format the phone app writes (a folder, made if missing, or any path not ending in `.jsonl`, gets a new `drive_<start time>.jsonl`); `python tools/drive_report.py <log>` turns it into a table. `--clip-clock` runs the Report Manager on the clip position instead of the wall clock, as `tools/eval_events.py` does, so the 60 s cooldowns mean 60 s of footage however fast the desktop runs and the event `ts` is the clip position.
 
 When the frame source or a model fails mid-run the process exits with code 1, so a dead camera or a decoder error is not mistaken for the end of the clip. A camera source tolerates dropped frames and gives up once more than 50 reads in a row have failed.
 

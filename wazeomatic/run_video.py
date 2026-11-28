@@ -111,7 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--drive-log", metavar="PATH",
                     help="append the drive log here: one JSON line per qualified hazard (broadcast, or held back "
                          "with the reason) and a summary, as the phone app writes it (wazeomatic/drive_log.py, "
-                         "tools/drive_report.py); a directory gets a new drive_<start time>.jsonl")
+                         "tools/drive_report.py); a folder (made if missing; any path not ending in .jsonl) gets "
+                         "a new drive_<start time>.jsonl")
     ap.add_argument("--clip-clock", action="store_true",
                     help="run the report manager on the frame time instead of the wall clock, as "
                          "tools/eval_events.py does: cooldowns and event ts in clip seconds, whatever the speed")

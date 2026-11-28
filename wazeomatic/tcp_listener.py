@@ -420,10 +420,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--any-peer", action="store_true",
                     help="also serve addresses outside the local network (the app never does)")
     ap.add_argument("--jsonl", type=Path, help="also append every event and its outcome here")
-    ap.add_argument("--drive-log", type=Path,
+    # a string, not a Path: Path drops the trailing separator that marks a folder
+    ap.add_argument("--drive-log", metavar="PATH",
                     help="keep the phone's drive log of the events here (drive_log.py, tools/drive_report.py): every "
-                         "qualified one, broadcast or held back with the reason; a directory gets a new "
-                         "drive_<start time>.jsonl")
+                         "qualified one, broadcast or held back with the reason; a folder (made if missing; any "
+                         "path not ending in .jsonl) gets a new drive_<start time>.jsonl")
     return ap
 
 
