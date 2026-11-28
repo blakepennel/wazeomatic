@@ -39,6 +39,8 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     @Volatile private var reportManager = newReportManager()
     /** Events not sent because Waze already showed the same report nearby. */
     val alreadyReported: Int get() = reportManager.alreadyReported
+    /** Qualified and not sent, by reason ("cooldown", "waze"); see ReportManager.heldBackByReason. */
+    val heldBackByReason: Map<String, Int> get() = reportManager.heldBackByReason
     /** Second inference pass on a zoomed region of the road ahead; null = single pass. */
     val zoomCrop: ZoomCrop? = settings.zoomCropOrNull
     private val cropRect = Rect()

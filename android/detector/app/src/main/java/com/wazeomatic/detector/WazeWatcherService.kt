@@ -31,6 +31,7 @@ class WazeWatcherService : AccessibilityService() {
     private var readScheduled = false
     private var enabledCache = true
     private var enabledCheckedAt = 0L
+    private val unknownLogged = LinkedHashSet<String>()
     private val readRunnable = Runnable {
         readScheduled = false
         readNow()
@@ -76,6 +77,13 @@ class WazeWatcherService : AccessibilityService() {
         val screen = WazeText.parseNodes(pkg, nodes)
         reads++
         for (a in WazeAlerts.shared.update(screen)) Log.i(TAG, "WAZE_ALERT ${a.toJson()}")
+        // once per wording: a card that reads like an alert of a type we do not know, so a drive's log shows
+        // the patterns to add (the counters say how often the reader saw anything at all)
+        for (u in screen.unknown) {
+            if (unknownLogged.add(u)) Log.i(TAG, "WAZE_UNKNOWN ${WazeText.quote(u)}")
+            if (unknownLogged.size > MAX_UNKNOWN) unknownLogged.remove(unknownLogged.first())
+        }
+        if (screen.alerts.isNotEmpty()) alertReads++
     }
 
     /** Depth-first walk; only reads text, content description and bounds. */
@@ -110,10 +118,14 @@ class WazeWatcherService : AccessibilityService() {
         private const val MIN_READ_INTERVAL_MS = 500L
         private const val MAX_DEPTH = 40
         private const val MAX_NODES = 1500
+        private const val MAX_UNKNOWN = 200
 
         @Volatile var connected = false
             private set
         @Volatile var reads = 0
+            private set
+        /** Reads that found at least one alert card. */
+        @Volatile var alertReads = 0
             private set
 
         /** Is the service switched on in the system accessibility settings? */

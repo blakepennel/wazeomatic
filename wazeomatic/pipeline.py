@@ -90,6 +90,8 @@ class PipelineStats:
             "events": self.events,
             "held_back": self.held_back,
             "already_reported": self.already_reported,
+            # everything that qualified and was not sent, by reason (the phone's status line shows the same)
+            "held_back_by_reason": {"cooldown": self.held_back, "waze": self.already_reported},
             "infer_ms_mean": round(sum(ms) / len(ms), 2) if ms else 0.0,
             "infer_ms_p50": round(pct(ms, 0.5), 2),
             "infer_ms_p90": round(pct(ms, 0.9), 2),

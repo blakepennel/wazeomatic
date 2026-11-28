@@ -209,13 +209,19 @@ class DetectorService : LifecycleService() {
         }
     }
 
-    /** "Waze ahead: Police 483 m | confirmed 1", null when the reader is off or has nothing to say. */
+    /**
+     * "Waze ahead: Police 483 m | held back 1 (cooldown), 2 (on Waze)", null when there is nothing to say.
+     * The held-back part shows with the reader off too: the cooldown count does not depend on it.
+     */
     private fun wazeStatus(): String? {
-        if (!wazeReaderOn) return null
-        val confirmed = pipeline?.alreadyReported ?: 0
+        val held = pipeline?.heldBackByReason ?: emptyMap()
+        val parts = listOfNotNull(
+            (held["cooldown"] ?: 0).takeIf { it > 0 }?.let { "$it (cooldown)" },
+            (held["waze"] ?: 0).takeIf { it > 0 }?.let { "$it (on Waze)" },
+        )
         return listOfNotNull(
-            WazeAlerts.shared.summary().ifEmpty { null },
-            if (confirmed > 0) "confirmed $confirmed" else null,
+            if (wazeReaderOn) WazeAlerts.shared.summary().ifEmpty { null } else null,
+            if (parts.isNotEmpty()) "held back " + parts.joinToString(", ") else null,
         ).joinToString(" | ").ifEmpty { null }
     }
 

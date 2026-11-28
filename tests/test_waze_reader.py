@@ -161,3 +161,77 @@ def test_full_screen_node_does_not_merge_cards():
     xml = xml.replace('text="Where to?"', 'text="35 MPH"')
     alerts = parse_uiautomator_xml(xml, now=0).alerts
     assert len(alerts) == 1 and "MPH" not in alerts[0].text and "Map" not in alerts[0].text
+
+
+def test_unknown_alert_wording_is_listed_not_used():
+    from wazeomatic.waze_reader import parse_cards_and_unknown
+    alerts, unknown = parse_cards_and_unknown([["Speed camera ahead", "0.2 mi"], ["0.5 mi", "Turn right"],
+                                               ["Police", "0.4 mi"]], now=0)
+    assert [a.hazard_type for a in alerts] == ["POLICE"]
+    assert unknown == ["Speed camera ahead · 0.2 mi"]   # worded like an alert; the turn instruction is not
+
+
+def test_unknown_cards_reach_the_screen():
+    xml = XML.replace('text="Where to?"', 'text="Speed camera ahead"')
+    screen = parse_uiautomator_xml(xml, now=0)
+    assert screen.unknown == ["Speed camera ahead"] and [a.hazard_type for a in screen.alerts] == ["POLICE"]
+    sheet = parse_uiautomator_xml(xml.replace('text="Police"', 'text="What do you see?"'), now=0)
+    assert sheet.report_sheet_open and sheet.unknown == []
+
+
+def _police_run(m, clk, start=0):
+    det = Detection("police_vehicle", 0.9, (0.6, 0.5, 0.1, 0.1), model="vehicle")
+    events = []
+    for i in range(start, start + 5):
+        clk.t += 0.1
+        events += m.update([det], frame_index=i)
+    return events
+
+
+def test_skip_distance_is_a_setting():
+    clk = Clock()
+    w = WazeAlerts(clock=clk)
+    w.update(WazeScreen(package="com.waze", alerts=[WazeAlert("POLICE", "Police · 0.5 mi", 805)]))
+    near = ReportManager(ReportConfig(waze_skip_m=1000), clock=clk, waze=w)
+    assert _police_run(near, clk) == [] and near.already_reported == 1
+    strict = ReportManager(ReportConfig(waze_skip_m=500), clock=clk, waze=w)
+    assert [e.hazard_type for e in _police_run(strict, clk)] == ["POLICE"] and strict.already_reported == 0
+
+
+def test_skip_age_is_a_setting():
+    clk = Clock()
+    w = WazeAlerts(clock=clk)
+    w.update(WazeScreen(package="com.waze", alerts=[WazeAlert("POLICE", "Police · 0.2 mi", 320)]))
+    clk.t = 200.0                                        # the card left the screen over three minutes ago
+    assert w.covering("POLICE") is None and w.summary() == ""
+    long_memory = ReportManager(ReportConfig(waze_skip_s=300), clock=clk, waze=w)
+    assert _police_run(long_memory, clk) == [] and long_memory.already_reported == 1
+    default = ReportManager(ReportConfig(), clock=clk, waze=w)
+    assert [e.hazard_type for e in _police_run(default, clk)] == ["POLICE"]
+
+
+def test_still_there_prompt_covers_without_a_distance():
+    clk = Clock()
+    w = WazeAlerts(clock=clk)
+    (a,) = parse_cards([["Police reported ahead", "Are they still there?", "Not there"]], now=0)
+    w.update(WazeScreen(package="com.waze", alerts=[a]))
+    m = ReportManager(ReportConfig(waze_skip_m=100), clock=clk, waze=w)
+    assert _police_run(m, clk) == [] and m.confirmations[0]["waze"]["kind"] == "still_there"
+
+
+def test_held_back_counts_by_reason():
+    clk = Clock()
+    w = WazeAlerts(clock=clk)
+    w.update(WazeScreen(package="com.waze", alerts=[WazeAlert("POLICE", "Police · 0.2 mi", 320)]))
+    m = ReportManager(ReportConfig(), clock=clk, waze=w)
+    cone = Detection("cone", 0.9, (0.5, 0.5, 0.05, 0.1))
+    pothole = Detection("pothole", 0.9, (0.5, 0.6, 0.05, 0.05))
+    events = _police_run(m, clk)
+    for i in range(10, 14):
+        clk.t += 0.1
+        events += m.update([cone], frame_index=i)
+    for i in range(14, 18):                              # qualifies inside the cone's global cooldown
+        clk.t += 0.1
+        events += m.update([pothole], frame_index=i)
+    assert [e.hazard_type for e in events] == ["HAZARD_ON_ROAD_CONSTRUCTION"]
+    assert m.held_back_by_reason == {"cooldown": 1, "waze": 1}

@@ -46,6 +46,8 @@ data class Settings(
     val ortBackend: String = "xnnpack",     // xnnpack | nnapi | nnapi_fp16 | cpu, or per model: "hazard=nnapi,coco=xnnpack"
     val orientation: String = "auto",       // camera: auto | landscape | landscape_reverse | portrait (how the phone is mounted)
     val wazeReader: Boolean = true,         // skip events Waze already shows (needs WazeWatcherService switched on)
+    val wazeSkipM: Float = 1200f,           // ... when Waze showed the alert at most this far ahead
+    val wazeSkipS: Float = 120f,            // ... and at most this long ago
     val vehicleClassifier: Boolean = true,  // police / ambulance / fire on COCO vehicles (needs vehicle_cls.onnx)
     val vehicleCrops: Int = 4,              // largest vehicles classified per frame
     val weather: Boolean = true,            // weather + road-surface classifiers (weather_cls / surface_cls.onnx)
@@ -96,6 +98,8 @@ data class Settings(
         hoodFrac = hoodFrac,
         cooldownS = cooldownS.toDouble(),
         globalCooldownS = globalCooldownS.toDouble(),
+        wazeSkipM = wazeSkipM.toDouble(),
+        wazeSkipS = wazeSkipS.toDouble(),
         roadTop = (geometry[2] - 0.15).toFloat(),
         classToHazard = Schema.DEFAULT_CLASS_TO_HAZARD + parseClassMap(classMap),
     )
@@ -139,6 +143,8 @@ data class Settings(
             .putInt("max_per_class", maxPerClass)
             .putString("orientation", orientation)
             .putBoolean("waze_reader", wazeReader)
+            .putFloat("waze_skip_m", wazeSkipM)
+            .putFloat("waze_skip_s", wazeSkipS)
             .putBoolean("vehicle_classifier", vehicleClassifier)
             .putInt("vehicle_crops", vehicleCrops)
             .putBoolean("weather", weather)
@@ -201,6 +207,8 @@ data class Settings(
             maxPerClass = i("max_per_class", maxPerClass).coerceIn(0, 1000),
             orientation = str("orientation")?.trim()?.lowercase() ?: orientation,
             wazeReader = z("waze_reader", wazeReader),
+            wazeSkipM = f("waze_skip_m", wazeSkipM),
+            wazeSkipS = f("waze_skip_s", wazeSkipS),
             vehicleClassifier = z("vehicle_classifier", vehicleClassifier),
             vehicleCrops = i("vehicle_crops", vehicleCrops).coerceIn(0, 16),
             weather = z("weather", weather),
@@ -231,7 +239,7 @@ data class Settings(
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
             "tcp", "tcp_port", "class_map", "zoom_crop", "ensemble", "fusion", "ensemble_weights",
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
-            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "vehicle_classifier", "vehicle_crops", "weather",
+            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
         )
 
@@ -296,6 +304,8 @@ data class Settings(
                 maxPerClass = p.getInt("max_per_class", d.maxPerClass),
                 orientation = p.getString("orientation", d.orientation) ?: d.orientation,
                 wazeReader = p.getBoolean("waze_reader", d.wazeReader),
+                wazeSkipM = p.getFloat("waze_skip_m", d.wazeSkipM),
+                wazeSkipS = p.getFloat("waze_skip_s", d.wazeSkipS),
                 vehicleClassifier = p.getBoolean("vehicle_classifier", d.vehicleClassifier),
                 vehicleCrops = p.getInt("vehicle_crops", d.vehicleCrops),
                 weather = p.getBoolean("weather", d.weather),

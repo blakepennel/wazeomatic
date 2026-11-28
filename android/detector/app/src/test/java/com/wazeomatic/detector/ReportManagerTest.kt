@@ -335,6 +335,58 @@ class ReportManagerTest {
         assertEquals(0, m.alreadyReported)
     }
 
+    private fun policeRun(m: ReportManager, start: Int = 0): List<HazardEvent> {
+        val police = Detection("police_vehicle", 0.9f, BBox(0.6f, 0.5f, 0.1f, 0.1f), "vehicle")
+        val events = ArrayList<HazardEvent>()
+        for (i in start until start + 5) {
+            now += 0.1
+            events += m.update(listOf(police), frameIndex = i)
+        }
+        return events
+    }
+
+    @Test
+    fun wazeSkipDistanceAndAgeAreSettings() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", listOf(WazeAlert("POLICE", "Police · 0.5 mi", 805.0))))
+        val near = ReportManager(ReportConfig(wazeSkipM = 1000.0), "phone", waze = w) { now }
+        assertTrue(policeRun(near).isEmpty())
+        assertEquals(1, near.alreadyReported)
+        val strict = ReportManager(ReportConfig(wazeSkipM = 500.0), "phone", waze = w) { now }
+        assertEquals(listOf("POLICE"), policeRun(strict).map { it.hazardType })
+        now = 200.0                                             // the card left the screen over three minutes ago
+        val longMemory = ReportManager(ReportConfig(wazeSkipS = 300.0), "phone", waze = w) { now }
+        assertTrue(policeRun(longMemory).isEmpty())
+        val default = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        assertEquals(listOf("POLICE"), policeRun(default).map { it.hazardType })
+    }
+
+    @Test
+    fun stillTherePromptCoversWithoutADistance() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", WazeText.parseCards(listOf(listOf("Police reported ahead", "Are they still there?", "Not there")), 0.0)))
+        val m = ReportManager(ReportConfig(wazeSkipM = 100.0), "phone", waze = w) { now }
+        assertTrue(policeRun(m).isEmpty())
+        assertEquals("still_there", m.confirmations[0].waze.kind)
+    }
+
+    @Test
+    fun heldBackCountsByReason() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", listOf(WazeAlert("POLICE", "Police · 0.2 mi", 320.0))))
+        val m = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        val events = ArrayList(policeRun(m))
+        val cone = Detection("cone", 0.9f, BBox(0.5f, 0.5f, 0.05f, 0.1f))
+        val pothole = Detection("pothole", 0.9f, BBox(0.5f, 0.6f, 0.05f, 0.05f))
+        for (i in 10 until 14) { now += 0.1; events += m.update(listOf(cone), frameIndex = i) }
+        for (i in 14 until 18) { now += 0.1; events += m.update(listOf(pothole), frameIndex = i) }
+        assertEquals(listOf("HAZARD_ON_ROAD_CONSTRUCTION"), events.map { it.hazardType })
+        assertEquals(mapOf("cooldown" to 1, "waze" to 1), m.heldBackByReason)
+    }
+
     @Test
     fun cooldownByHazardOverridesThePerTypeCooldown() {
         assertEquals(900.0, ReportConfig().cooldownByHazard["TRAFFIC_HEAVY"]!!, 0.0)
