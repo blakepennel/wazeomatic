@@ -1,5 +1,9 @@
 package com.wazeomatic.detector
 
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
@@ -281,19 +285,22 @@ object Flow {
      * it is not used, as the points lost on a box are mostly background, which the guess finds all too well.
      */
     fun track(a: List<GreyImage>, b: List<GreyImage>, pts: List<DoubleArray>, win: Int,
-              fbPx: Double = 1.0, guess: List<DoubleArray>? = null): Pair<List<DoubleArray>, List<DoubleArray>> {
+              fbPx: Double = 1.0, guess: List<DoubleArray>? = null,
+              parallel: Boolean = true): Pair<List<DoubleArray>, List<DoubleArray>> {
         val found = arrayOfNulls<DoubleArray>(pts.size)
-        for ((i, p) in pts.withIndex()) {
-            val q = lk(a, b, p[0], p[1], win) ?: continue
-            val r = lk(b, a, q[0], q[1], win) ?: continue
+        forEachPoint(pts.size, parallel) { i ->
+            val p = pts[i]
+            val q = lk(a, b, p[0], p[1], win) ?: return@forEachPoint
+            val r = lk(b, a, q[0], q[1], win) ?: return@forEachPoint
             if (hypot(r[0] - p[0], r[1] - p[1]) < fbPx) found[i] = q
         }
         if (guess != null && 2 * found.count { it != null } < pts.size) {
-            for ((i, p) in pts.withIndex()) {
-                if (found[i] != null) continue
+            forEachPoint(pts.size, parallel) { i ->
+                if (found[i] != null) return@forEachPoint
+                val p = pts[i]
                 val g = guess[i]
-                val q = lk(a, b, p[0], p[1], win, dx0 = g[0], dy0 = g[1]) ?: continue
-                val r = lk(b, a, q[0], q[1], win, dx0 = p[0] - q[0], dy0 = p[1] - q[1]) ?: continue
+                val q = lk(a, b, p[0], p[1], win, dx0 = g[0], dy0 = g[1]) ?: return@forEachPoint
+                val r = lk(b, a, q[0], q[1], win, dx0 = p[0] - q[0], dy0 = p[1] - q[1]) ?: return@forEachPoint
                 if (hypot(r[0] - p[0], r[1] - p[1]) < fbPx) found[i] = q
             }
         }
@@ -301,6 +308,57 @@ object Flow {
         val to = ArrayList<DoubleArray>()
         for ((i, p) in pts.withIndex()) found[i]?.let { from.add(p); to.add(it) }
         return from to to
+    }
+
+    /**
+     * Threads that help [track]. Each point is followed on its own, so the points can be shared out and the result
+     * is the same. On a slow phone the road fit's 250 corners are most of the police gate's time (some 150 ms a
+     * frame on a 2020 mid-range phone, up to 1 s at highway speed). The gate runs beside the next frame's
+     * detectors, so the helpers take some of their cores, but once it outlasts them the detectors only wait: on that
+     * phone the heavy frames took a third to a half less time and at highway speed it took 27-82 % more frames, for
+     * up to some 30 ms more detector time on the frame beside a heavy one.
+     */
+    private val HELPERS = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(0, 3)
+    private val helpers: ExecutorService by lazy {
+        Executors.newFixedThreadPool(max(1, HELPERS)) { r -> Thread(r, "flow").apply { isDaemon = true } }
+    }
+
+    /**
+     * [body] for each index below [n]: on this thread and the helpers, which take 8 points at a time so that a
+     * fast core does more of them than a slow one. [body] must only write its own index's entries.
+     */
+    private fun forEachPoint(n: Int, parallel: Boolean, body: (Int) -> Unit) {
+        if (!parallel || HELPERS == 0 || n < 16) {
+            for (i in 0 until n) body(i)
+            return
+        }
+        val next = AtomicInteger(0)
+        val work = Runnable {
+            while (true) {
+                val s = next.getAndAdd(8)
+                if (s >= n) break
+                for (i in s until min(n, s + 8)) body(i)
+            }
+        }
+        val parts = List(HELPERS) { helpers.submit(work) }
+        work.run()
+        // the wait is not cut short by an interrupt (the pipeline interrupts this thread when it closes): a point
+        // left out would change the result, so the interrupt is kept for the caller instead
+        var interrupted = false
+        for (f in parts) {
+            while (true) {
+                try {
+                    f.get()
+                    break
+                } catch (e: InterruptedException) {
+                    interrupted = true
+                } catch (e: ExecutionException) {
+                    if (interrupted) Thread.currentThread().interrupt()
+                    throw e.cause ?: e
+                }
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 
     /**
@@ -765,5 +823,13 @@ class PoliceMotion(cfg: MotionConfig = MotionConfig(), val hfovDeg: Double? = nu
         const val POLICE = "police_vehicle"
         const val OTHER_SIDE = "scene_police_other_side"
         private val VEHICLES = setOf("car", "truck", "bus")
+
+        /**
+         * [dets] with every police box, and every other-side box made from one, relabelled _pending: what a frame the
+         * check failed on gives, so that a car it could not read is never reported (the pipeline keeps running after
+         * an error in its second stage; the desktop pipeline stops instead).
+         */
+        fun holdBack(dets: List<Detection>): List<Detection> =
+            dets.map { if (it.label == POLICE || it.label == OTHER_SIDE) it.copy(label = it.label + "_pending") else it }
     }
 }

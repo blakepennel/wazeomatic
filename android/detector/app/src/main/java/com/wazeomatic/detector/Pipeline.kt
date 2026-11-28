@@ -281,8 +281,14 @@ class Pipeline(
                 dets.addAll(s.update(ts, img, dets, weather))
                 val t1 = System.nanoTime()
                 lat["scene_rules"] = (t1 - t0) / 1e6
-                // a copy in: the result replaces dets, so it must never be dets itself (clear() would empty both)
-                val gated = s.gatePolice(ts, img, dets.toList(), reportManager.hoodFrac.toDouble())
+                // a copy in: the result replaces dets, so it must never be dets itself (clear() would empty both).
+                // Fails closed: on an error the police boxes are held back rather than passed on unchecked
+                val gated = try {
+                    s.gatePolice(ts, img, dets.toList(), reportManager.hoodFrac.toDouble())
+                } catch (e: Exception) {
+                    Log.e(TAG, "police check failed, its police boxes are held back", e)
+                    PoliceMotion.holdBack(dets)
+                }
                 dets.clear()
                 dets.addAll(gated)
                 lat["police"] = (System.nanoTime() - t1) / 1e6

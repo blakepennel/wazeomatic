@@ -99,6 +99,18 @@ class PoliceMotionTest {
     }
 
     @Test
+    fun aFailedCheckHoldsItsPoliceBoxesBack() {
+        // Pipeline's fail-closed path: a frame the check failed on reports no police car, and keeps the rest
+        val box = BBox(0.5f, 0.6f, 0.1f, 0.08f)
+        val dets = listOf(Detection(PoliceMotion.POLICE, 0.95f, box, "vehicle"), Detection(PoliceMotion.OTHER_SIDE, 0.95f, box, "scene"),
+            Detection("cone", 0.8f, BBox(0.4f, 0.7f, 0.05f, 0.08f), "hazard"), Detection("car", 0.9f, box, "coco"))
+        val held = PoliceMotion.holdBack(dets)
+        assertEquals(listOf("police_vehicle_pending", "scene_police_other_side_pending", "cone", "car"), held.map { it.label })
+        assertEquals(dets.map { it.confidence to it.bbox }, held.map { it.confidence to it.bbox })
+        assertTrue("neither is a Waze report", held.take(2).none { it.label in Schema.DEFAULT_CLASS_TO_HAZARD })
+    }
+
+    @Test
     fun roadPairRateRecoversUniformExpansion() {
         val rng = Random(0)
         val a = List(300) { doubleArrayOf(50 + 540 * rng.nextDouble(), 200 + 140 * rng.nextDouble()) }

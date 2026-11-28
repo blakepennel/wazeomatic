@@ -44,4 +44,48 @@ class FlowTest {
         }
         assertTrue("too few tracked points ($both)", both > 300)
     }
+
+    @Test
+    fun trackOnHelperThreadsGivesTheSamePoints() {
+        val a = Flow.pyramid(scene(320, 180, 0.0, 0.0, 7), 4)
+        val r = java.util.Random(5)
+        val pts = List(250) { doubleArrayOf(r.nextDouble() * 319, r.nextDouble() * 179) }
+        // a small shift (the plain search keeps most points) and one beyond the pyramid's reach, where the lost
+        // points are searched again from the guess
+        for ((shift, guess) in listOf(9.0 to null, 90.0 to -86.0)) {
+            val b = Flow.pyramid(scene(320, 180, shift, -2.5, 7), 4)
+            val g = if (guess == null) null else pts.map { doubleArrayOf(guess, 2.5) }
+            val one = Flow.track(a, b, pts, 21, guess = g, parallel = false)
+            assertTrue("too few points kept at $shift px (${one.first.size})", one.first.size > 40)
+            repeat(3) {
+                val many = Flow.track(a, b, pts, 21, guess = g, parallel = true)
+                assertEquals(one.first.map { it.toList() }, many.first.map { it.toList() })
+                assertEquals(one.second.map { it.toList() }, many.second.map { it.toList() })
+            }
+        }
+        val far = Flow.pyramid(scene(320, 180, 90.0, -2.5, 7), 4)
+        assertTrue("the guess is used at 90 px", Flow.track(a, far, pts, 21, parallel = false).first.size <
+            Flow.track(a, far, pts, 21, guess = pts.map { doubleArrayOf(-86.0, 2.5) }, parallel = false).first.size)
+        if (Runtime.getRuntime().availableProcessors() > 1) {
+            assertTrue("no helper thread ran", Thread.getAllStackTraces().keys.any { it.name == "flow" })
+        }
+    }
+
+    @Test
+    fun anInterruptDoesNotCutTheTrackShort() {
+        val a = Flow.pyramid(scene(320, 180, 0.0, 0.0, 7), 4)
+        val b = Flow.pyramid(scene(320, 180, 9.0, -2.5, 7), 4)
+        val r = java.util.Random(5)
+        val pts = List(250) { doubleArrayOf(r.nextDouble() * 319, r.nextDouble() * 179) }
+        val one = Flow.track(a, b, pts, 21, parallel = false)
+        Thread.currentThread().interrupt()
+        val many = try {
+            Flow.track(a, b, pts, 21, parallel = true)
+        } finally {
+            // the interrupt is kept for the caller (and cleared here so it does not reach the next test)
+            assertTrue("the interrupt was lost", Thread.interrupted())
+        }
+        assertEquals(one.first.map { it.toList() }, many.first.map { it.toList() })
+        assertEquals(one.second.map { it.toList() }, many.second.map { it.toList() })
+    }
 }
