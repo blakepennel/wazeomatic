@@ -20,6 +20,7 @@ from pathlib import Path
 from .build import DetectorSpec, add_detector_args, add_scene_args, build_detectors, build_second_stage
 from .fusion import parse_class_thresholds
 from .hood import HoodEstimator
+from .light_guard import add_light_guard_args, light_guard_from_args
 from .pipeline import Pipeline
 from .report_manager import ReportConfig, ReportManager, default_label_floor_spec
 from .schema import load_class_to_hazard
@@ -59,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--hood-frac", type=float, default=0.10, help="minimum hood/dashboard zone (fraction of height)")
     ap.add_argument("--no-auto-hood", action="store_true",
                     help="do not grow the hood zone from the static bottom rows of the video (wazeomatic/hood.py)")
+    add_light_guard_args(ap)
     ap.add_argument("--event-source", default="sim", choices=["sim", "pi", "phone"])
     # sinks
     ap.add_argument("--sink", action="append", default=[],
@@ -115,7 +117,8 @@ def main(argv=None) -> int:
         reader = AdbWazeReader(waze, serial=args.waze_reader or None, adb=args.adb, interval_s=args.waze_interval,
                                on_new=lambda a: print("[waze] " + json.dumps(a.to_dict()), file=sys.stderr),
                                on_unknown=lambda t: print("[waze unknown] " + json.dumps(t), file=sys.stderr)).start()
-    manager = ReportManager(cfg, source=args.event_source, waze=waze)
+    light_guard = light_guard_from_args(args)
+    manager = ReportManager(cfg, source=args.event_source, waze=waze, guard=light_guard)
     vehicle_clf, weather_clf, scene = build_second_stage(args)
     for name, part in (("vehicle classifier", vehicle_clf), ("weather classifier", weather_clf)):
         if part is not None:
@@ -144,7 +147,8 @@ def main(argv=None) -> int:
 
     pipe = Pipeline(detectors, manager, sinks, show=args.show, record_path=args.record,
                     record_fps=source.effective_fps, parallel=not args.no_parallel, hood=hood,
-                    vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene)
+                    vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene,
+                    light_guard=light_guard)
     stats = pipe.run(source)
     if reader is not None:
         reader.stop()

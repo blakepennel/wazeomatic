@@ -35,11 +35,13 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     private val hoodGrey: FloatArray? = hood?.let { FloatArray(it.width * it.height) }
     /** Current hood fraction (for the overlay). */
     val hoodFrac: Float get() = reportManager.hoodFrac
+    /** Dark state from the light level of the upper part of the frame (null = setting light_guard off); see LightGuard. */
+    val lightGuard: LightGuard? = if (settings.lightGuard) LightGuard() else null
     // guarded by itself: frames and the debug injection can arrive on different threads
     @Volatile private var reportManager = newReportManager()
     /** Events not sent because Waze already showed the same report nearby. */
     val alreadyReported: Int get() = reportManager.alreadyReported
-    /** Qualified and not sent, by reason ("cooldown", "waze"); see ReportManager.heldBackByReason. */
+    /** Qualified and not sent, by reason ("cooldown", "waze", "dark"); see ReportManager.heldBackByReason. */
     val heldBackByReason: Map<String, Int> get() = reportManager.heldBackByReason
     /** Second inference pass on a zoomed region of the road ahead; null = single pass. */
     val zoomCrop: ZoomCrop? = settings.zoomCropOrNull
@@ -217,6 +219,8 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         lastFrameNs = now
         updateHood(frame)
         sceneClassifiers?.setHoodFrac(reportManager.hoodFrac.toDouble())
+        // 384 pixel reads; the report manager asks the guard which types to hold back
+        lightGuard?.update(ts, frame.width, frame.height) { x, y -> frame.getPixel(x, y) }
         val tR = System.nanoTime()
         lat["hood"] = (tR - now) / 1e6
         if (hasModel) feed(dets, idx)
@@ -289,8 +293,12 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         return (listOf("ego $ego") + s.activeLabels).joinToString(" ")
     }
 
+    /** "Dark: pothole, ... reports paused" for the status line while the light guard holds reports back, else null. */
+    fun lightStatus(): String? = lightGuard?.status()
+
     private fun newReportManager() = ReportManager(
-        settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null
+        settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null,
+        guard = lightGuard,
     )
 
     /** One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat. */

@@ -14,6 +14,9 @@ Three layers, in order:
    boxes that overlap frame to frame, i.e. from one object the car is approaching, not from a
    flicker here and a flicker there. Per-label confidence floors (``min_confidence_by_label``)
    let a noisy class such as cone demand more than a clean one such as construction sign.
+5. **Guard** (optional) - a ``guard`` such as ``light_guard.LightGuard`` can hold a hazard type back for as
+   long as it says so; ``guard.held_reason(hazard_type)`` names the reason ("dark"), which is counted in
+   ``held_back_by_reason``.
 
 Everything here is pure Python so it can be unit tested without a model, and the
 Kotlin ``ReportManager`` in the Android app implements the same rules.
@@ -145,10 +148,15 @@ def _beside(pet, person, reach: float) -> bool:
 
 class ReportManager:
     def __init__(self, config: ReportConfig | None = None, source: str = "sim",
-                 clock: Callable[[], float] | None = None, waze=None):
+                 clock: Callable[[], float] | None = None, waze=None, guard=None):
         import time
 
         self.cfg = config or ReportConfig()
+        # holds hazard types back while it says so (light_guard.LightGuard: in the dark). It has ``reasons`` and
+        # ``held_reason(hazard_type) -> str | None``; a held type is counted once per its cooldown, by reason
+        self.guard = guard
+        self._guarded: dict[str, int] = {}
+        self._guarded_at: dict[str, float] = {}
         # read-only view of the Waze screen (waze_reader.WazeAlerts): a hazard Waze already shows nearby is
         # a confirmation, not a new report
         self.waze = waze
@@ -167,8 +175,12 @@ class ReportManager:
 
     @property
     def held_back_by_reason(self) -> dict[str, int]:
-        """Everything that qualified and was not sent, by reason: the global cooldown, or Waze already had it."""
-        return {"cooldown": self.held_back, "waze": self.already_reported}
+        """Everything that qualified and was not sent, by reason: the global cooldown, Waze already had it, or
+        the guard held the type back (its reasons, e.g. "dark", show with 0 while it holds nothing)."""
+        out = {"cooldown": self.held_back, "waze": self.already_reported}
+        out.update({r: 0 for r in getattr(self.guard, "reasons", ())})
+        out.update(self._guarded)
+        return out
 
     # ------------------------------------------------------------------ public
     def update(self, detections: Iterable[Detection], frame_index: Optional[int] = None,
@@ -215,7 +227,18 @@ class ReportManager:
             hits = self._qualifying_hits(tr, self.cfg.min_hits_by_hazard.get(hazard, self.cfg.min_hits))
             if hits is None:
                 continue
-            if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
+            cooldown = self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s)
+            if now - tr.last_emitted_ts < cooldown:
+                continue
+            reason = self.guard.held_reason(hazard) if self.guard is not None else None
+            if reason is not None:
+                # not trusted in this light: no report and no Waze confirmation; counted once per type cooldown.
+                # The hits go too, so evidence gathered in the dark does not report the moment it lifts
+                if now - self._guarded_at.get(hazard, -1e9) >= cooldown:
+                    self._guarded_at[hazard] = now
+                    self._guarded[reason] = self._guarded.get(reason, 0) + 1
+                tr.hits.clear()
+                tr.tracklets.clear()
                 continue
             cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
                      if self.waze is not None else None)

@@ -398,15 +398,20 @@ def summarize_by_source(cases: Sequence[EventCase], hazard_types: Sequence[str])
 
 # ---------------------------------------------------------------------------- 3. video false positives
 def video_false_positives(video: Path, detectors: Sequence, cfg: ReportConfig, step: int,
-                          camera_sim: bool, max_frames: int | None, seed: int, auto_hood: bool = True) -> dict:
+                          camera_sim: bool, max_frames: int | None, seed: int, auto_hood: bool = True,
+                          light_guard: bool = True) -> dict:
     from wazeomatic.hood import HoodEstimator
+    from wazeomatic.light_guard import LightGuard
     from wazeomatic.sources import CameraSim, VideoSource
 
     sim = CameraSim(seed=seed) if camera_sim else None
     src = VideoSource(video, step=step, max_frames=max_frames, sim=sim)
     ts_holder = {"t": 0.0}
-    rm = ReportManager(cfg, source="sim", clock=lambda: ts_holder["t"])
+    # the pipeline's dark-state guard (light_guard.py), so a dark clip is scored as the app would run it
+    guard = LightGuard() if light_guard else None
+    rm = ReportManager(cfg, source="sim", clock=lambda: ts_holder["t"], guard=guard)
     hood = HoodEstimator(min_frac=cfg.hood_frac) if auto_hood else None
+    dark_frames = 0
     events: Counter = Counter()
     det_labels: Counter = Counter()
     details: list[dict] = []
@@ -421,6 +426,8 @@ def video_false_positives(video: Path, detectors: Sequence, cfg: ReportConfig, s
         det_labels.update(d.label for d in dets if d.label in cfg.class_to_hazard)
         if hood is not None:
             rm.set_hood_frac(hood.update(fr.image))
+        if guard is not None:
+            dark_frames += guard.update(fr.ts, fr.image)
         for ev in rm.update(dets):  # window in inference frames, not decoded ones (see Pipeline.process)
             events[ev.hazard_type] += 1
             if len(details) < 50:  # where and when, so a false event can be looked at in the clip
@@ -442,6 +449,8 @@ def video_false_positives(video: Path, detectors: Sequence, cfg: ReportConfig, s
         "mapped_detections_by_label": dict(det_labels),
         "event_details": details,
         "hood_frac_final": round(rm.hood_frac, 3),
+        "dark_frames": dark_frames,
+        "held_back_by_reason": rm.held_back_by_reason,
     }
 
 
@@ -535,6 +544,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--track-grow", type=float, default=1.5)
     ap.add_argument("--no-auto-hood", action="store_true",
                     help="videos: keep the fixed hood zone instead of learning the static bottom rows")
+    ap.add_argument("--no-light-guard", action="store_true",
+                    help="videos: report in the dark too (no dark state, wazeomatic/light_guard.py)")
     return ap
 
 
@@ -687,7 +698,8 @@ def main(argv=None) -> int:
             for sim in (False, True):
                 print(f"[info] video {clip.name} camera_sim={sim}", file=sys.stderr)
                 vres.append(video_false_positives(clip, detectors, ReportConfig(**base_cfg), args.video_step,
-                                                  sim, args.video_max_frames, args.seed, not args.no_auto_hood))
+                                                  sim, args.video_max_frames, args.seed, not args.no_auto_hood,
+                                                  not args.no_light_guard))
         results["videos"] = vres
         results["timings_s"]["videos"] = round(time.perf_counter() - t0, 1)
         if vres:
