@@ -6,10 +6,12 @@ One row per qualified hazard: time, hazard type, seconds from the first sighting
 speed at the event (km/h, and whether it came from the GPS or the camera's road fit), the metres driven in between,
 and the outcome: broadcast to the macro, or held back with the reason. A broadcast that a cooldown hold of the same
 sighting delayed is marked "late", one that came from the Pi over TCP "via tcp". The totals reconcile: qualified = broadcast + held back, reason by reason, and
-are checked against the summary line each run ends with (missing when the app or the process was killed).
+are checked against the summary line each run ends with (missing when the app or the process was killed). A run
+does not add up when an event line's outcome is neither broadcast nor held_back, or a held_back line has no reason
+or one that is neither known nor declared in the summary.
 
 Time is the clock time of the event (phone, or run_video on the wall clock), or the clip position for
-``run_video --clip-clock``. Exit code 1 when a run's event lines and its summary disagree.
+``run_video --clip-clock``. Exit code 1 when a run does not add up or its event lines and its summary disagree.
 """
 from __future__ import annotations
 
@@ -26,7 +28,11 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from wazeomatic.drive_log import BROADCAST, REASONS, read_log, reason_text  # noqa: E402
+from wazeomatic.drive_log import BROADCAST, HELD_BACK, REASONS, read_log, reason_text  # noqa: E402
+
+# every reason a run can hold a hazard back for: the drive log's own, and the light guard's DARK (light_guard.py,
+# LightGuard.kt; declared in the summary while the guard is on, but a run killed before its summary has none)
+KNOWN_REASONS = (*REASONS, "dark")
 
 
 @dataclass
@@ -116,6 +122,23 @@ def rows(run: Run) -> list[dict]:
     return out
 
 
+def problems(run: Run) -> list[str]:
+    """The event lines that do not fit the accounting: an outcome other than broadcast / held_back, or a
+    held_back line whose reason is missing or neither a known one (KNOWN_REASONS) nor one the summary declared."""
+    declared = set(KNOWN_REASONS) | set((run.summary or {}).get("held_back_by_reason") or {})
+    out = []
+    for i, rec in enumerate(run.events, 1):
+        hazard = (rec.get("event") or {}).get("hazard_type", "?")
+        outcome = rec.get("outcome")
+        if outcome not in (BROADCAST, HELD_BACK):
+            out.append(f"event {i} ({hazard}): outcome {outcome!r} is neither {BROADCAST} nor {HELD_BACK}")
+        elif outcome == HELD_BACK and not rec.get("reason"):
+            out.append(f"event {i} ({hazard}): held back without a reason")
+        elif outcome == HELD_BACK and rec["reason"] not in declared:
+            out.append(f"event {i} ({hazard}): unknown reason {rec['reason']!r}")
+    return out
+
+
 def totals(run: Run) -> dict:
     by_reason = {r: 0 for r in REASONS}
     # a reason the run declared (the light guard's "dark") shows with 0 when it held nothing, as the run's own
@@ -129,7 +152,10 @@ def totals(run: Run) -> dict:
             key = rec.get("reason") or "unknown"
             by_reason[key] = by_reason.get(key, 0) + 1
     t = {"qualified": len(run.events), "broadcast": broadcast, "held_back_by_reason": by_reason}
-    t["reconciles"] = t["qualified"] == broadcast + sum(by_reason.values())
+    # qualified = broadcast + held back holds by construction for the counts above; what can break it is a line
+    # that is neither, or held back for no reason the accounting has
+    t["problems"] = problems(run)
+    t["reconciles"] = not t["problems"]
     s = run.summary
     if s is None:
         t["summary"] = "missing (run did not stop cleanly)"
@@ -178,6 +204,7 @@ def render(run: Run) -> str:
     parts = ", ".join(f"{reason_text(k)} {v}" for k, v in held.items())
     lines.append(f"qualified {t['qualified']} = broadcast {t['broadcast']} + held back "
                  f"{sum(held.values())} ({parts})" + ("" if t["reconciles"] else "  DOES NOT ADD UP"))
+    lines += [f"  {p}" for p in t["problems"]]
     lines.append(f"summary line: {t['summary']}")
     if "since_first_seen_s_broadcast" in t:
         o = t["since_first_seen_s_broadcast"]

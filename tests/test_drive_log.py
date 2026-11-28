@@ -390,6 +390,52 @@ def test_drive_report_reconciles_and_marks_late_reports(tmp_path, capsys):
     assert dr.totals(dr.load_runs([p])[0])["summary"].startswith("DISAGREES") and dr.main([str(p)]) == 1
 
 
+def _log_lines(p, events, summary=None):
+    """A drive log written line by line, so a test can put in what DriveLog itself would never write."""
+    recs = [{"record": "start", "log": 1, "ts": 1764331503.0, "source": "camera", "dry_run": True}]
+    for i, (outcome, reason) in enumerate(events):
+        recs.append({"record": "event", "t": 5.0 + i, "outcome": outcome, "reason": reason,
+                     "event": HazardEvent("POLICE", 0.9, ts=1764331510.0 + i).to_dict()})
+    if summary is not None:
+        recs.append({"record": "summary", "ts": 1764331600.0, "ended": "stopped", "frames": 10, **summary})
+    p.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    return p
+
+
+def test_drive_report_fails_an_outcome_that_is_neither(tmp_path, capsys):
+    p = _log_lines(tmp_path / "drive.jsonl", [("broadcast", None), ("sent", None)])
+    t = dr.totals(dr.load_runs([p])[0])
+    assert t["reconciles"] is False
+    assert t["problems"] == ["event 2 (POLICE): outcome 'sent' is neither broadcast nor held_back"]
+    assert dr.main([str(p)]) == 1
+    out = capsys.readouterr().out
+    assert "DOES NOT ADD UP" in out and "outcome 'sent'" in out
+
+
+def test_drive_report_fails_a_reason_it_does_not_know(tmp_path, capsys):
+    # no summary (a run that was killed): only the known reasons pass, the light guard's "dark" among them
+    p = _log_lines(tmp_path / "drive.jsonl", [("held_back", "cooldown"), ("held_back", "dark"),
+                                             ("held_back", "low_light")])
+    t = dr.totals(dr.load_runs([p])[0])
+    assert t["summary"].startswith("missing") and t["reconciles"] is False
+    assert t["problems"] == ["event 3 (POLICE): unknown reason 'low_light'"]
+    assert dr.main([str(p)]) == 1
+    assert "DOES NOT ADD UP" in capsys.readouterr().out
+    # a held_back line without a reason fails too
+    p2 = _log_lines(tmp_path / "noreason.jsonl", [("held_back", None)])
+    assert dr.totals(dr.load_runs([p2])[0])["problems"] == ["event 1 (POLICE): held back without a reason"]
+    assert dr.main([str(p2)]) == 1
+    # a reason the summary declared is one the run knew (a hold point added later)
+    p3 = _log_lines(tmp_path / "declared.jsonl", [("broadcast", None), ("held_back", "low_light")],
+                    {"qualified": 2, "broadcast": 1,
+                     "held_back_by_reason": {"cooldown": 0, "waze": 0, "send_error": 0, "low_light": 1}})
+    t3 = dr.totals(dr.load_runs([p3])[0])
+    assert (t3["reconciles"], t3["summary"], t3["problems"]) == (True, "agrees", [])
+    assert dr.main([str(p3)]) == 0
+    from wazeomatic.light_guard import DARK
+    assert DARK in dr.KNOWN_REASONS
+
+
 def test_drive_report_lists_a_reason_the_run_declared(tmp_path, capsys):
     # with the light guard on, "dark" is in the summary with 0 when nothing was dark: the report keeps it, so a
     # guarded run that held nothing reads differently from one without the guard

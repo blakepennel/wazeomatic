@@ -333,7 +333,9 @@ run: 7012 frames, 1201.7 s of frame time, speed known 1150.2 s (96 %), 18234.1 m
 - `travelled m` is the distance driven from first sighting to the event; `-` when the speed was unknown.
 - `outcome` is as in the counts table. A broadcast that a cooldown delayed has the note "late, held at ...".
 
-The exit code is 1 when the event lines and the summary line disagree. `report.json` has the same rows and
+The exit code is 1 when the event lines and the summary line disagree, or when the counts line says
+"DOES NOT ADD UP" (an event line whose outcome is neither broadcast nor held back, or held back for a missing or
+unknown reason; each one is listed below it). `report.json` has the same rows and
 totals. Each event's exact time (`ts`, Unix seconds to the millisecond), label and confidence are in the drive log
 itself:
 
