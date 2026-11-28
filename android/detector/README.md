@@ -170,7 +170,7 @@ cooldowns of `SCENE_COOLDOWNS` in `wazeomatic/scene.py` (e.g. 900 s for heavy tr
 and never taps or changes anything. It parses the alert cards with `WazeText.kt` (the Kotlin twin of
 `wazeomatic/waze_reader.py`) into a process-wide `WazeAlerts` (TTL 120 s, 1200 m). Switch it on under
 Settings > Accessibility > "Wazeomatic Waze reader"; the app shows a hint while it is off. The status
-line shows what Waze has ahead and how many events were confirmed instead of sent. Logcat tag
+line shows what Waze has ahead and how many events were confirmed instead of sent ("held back ... on Waze"). Logcat tag
 `WazeomaticWaze`: `WAZE_ALERT {json}` per new alert, `CONFIRMED {json}` per suppressed event.
 
 Debug builds also accept a test broadcast that feeds synthetic frames into the running pipeline
@@ -186,7 +186,25 @@ adb shell am broadcast -a com.wazeomatic.detector.INJECT_DETECTION -p com.wazeom
 Each event is
 - broadcast as `com.wazeomatic.HAZARD_DETECTED` with `FLAG_INCLUDE_STOPPED_PACKAGES`,
 - logged as one JSON line under logcat tag `WazeomaticEvent` (same shape as `HazardEvent.to_json()`),
-- appended to `/sdcard/Android/data/com.wazeomatic.detector/files/events.jsonl`.
+- appended to `/sdcard/Android/data/com.wazeomatic.detector/files/events.jsonl`,
+- written, with its outcome, to the run's drive log in the same folder.
+
+Every press of Start begins a new drive log, `drive_<yyyyMMdd_HHmmss>.jsonl` (no storage permission: it is the
+app's own external files dir). It has one line per hazard that qualified, broadcast or held back with the reason
+(`cooldown`, `waze`, `send_error`), each with the event and its report offset (`since_first_seen_s`, `speed_mps`,
+`speed_source`, `travelled_m`), and a summary line when the run stops. The status line shows the same counts while
+the run goes, for example `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)`. Format and
+what the counts cannot see (a broadcast that nobody receives, the macro's own constraints):
+[pipeline-to-macro.md](../../docs/pipeline-to-macro.md#loss-accounting). After a drive:
+
+```powershell
+adb pull /sdcard/Android/data/com.wazeomatic.detector/files/ .
+python tools/drive_report.py files
+```
+
+The speed comes from GPS with the `use_gps_speed` setting on (location permission), else from the camera's road
+fit, which is less often there (on the 3-minute UK test clip it covered 15 % of the frame time) and reads about
+0.87 of the true speed; a drive for the report offset should run with `use_gps_speed` on.
 
 Per-frame latency goes to logcat tag `WazeomaticPerf` and is shown on screen. Each line has the model passes
 (`hazard`, `hazard_zoom`, `coco`), `wall` (all passes, run in parallel), `infer` (models and fusion), the second

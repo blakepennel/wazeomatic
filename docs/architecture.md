@@ -125,8 +125,17 @@ classDiagram
         +bbox
     }
     class ReportManager {
-        +held_back
-        +update(detections) List~HazardEvent~
+        +held_back_by_reason
+        +last_held_back
+        +update(detections, ego) List~HazardEvent~
+    }
+    class Odometer {
+        +update(t, gps_mps, camera) EgoReading
+    }
+    class DriveLog {
+        +tally
+        +event(event, outcome, reason)
+        +summary(ended, frames)
     }
     class ReportConfig {
         +window = 10
@@ -140,6 +149,9 @@ classDiagram
         +hazard_type
         +confidence
         +source
+        +since_first_seen_s
+        +speed_mps
+        +travelled_m
         +to_json()
         +intent_extras()
     }
@@ -157,6 +169,8 @@ classDiagram
     HoodEstimator ..> ReportManager
     ReportManager --> ReportConfig
     ReportManager ..> HazardEvent
+    Odometer ..> ReportManager
+    DriveLog ..> HazardEvent
     HazardEvent --> HazardType
     EventSink ..> HazardEvent
 ```
@@ -169,9 +183,10 @@ The full class diagram (frame sources, the pipeline loop and each sink) is in [0
 2. Detections above the detector threshold (0.35) are mapped to a `hazard_type` through `DEFAULT_CLASS_TO_HAZARD` and the `hazard_map` in `configs/classes.yaml`. Unmapped classes are dropped. Cars, trucks and buses are not mapped: the scene rules turn one into `scene_car_on_shoulder` (`HAZARD_SHOULDER_CAR_STOPPED`) when it stands beside the road while we drive above 50 km/h (`wazeomatic/shoulder.py`, off by default).
 3. **Hood zone:** boxes whose bottom edge lies in the car's own dashboard band at the bottom of the frame are ignored. The band is learnt from the picture and is never less than 10 % of the frame height.
 4. **Persistence:** a hazard type needs at least 3 hits within the last 10 inference frames (Police 2, above its 0.85 floor: docs/waze-coverage.md). A hit needs confidence >= 0.40; a per-label floor can raise that (potholes need 0.55). The higher of the two applies, so a label floor never lowers the bar.
-5. **Cooldown:** after an event, that hazard type is muted for 60 s, and no event of any type is sent for 60 s. The global cooldown matches the macro's one-report-per-minute guard. A hazard that qualifies while another report's cooldown is running is counted (`held_back` in the run stats, `heldBack` in the app) instead of being sent and dropped by the macro. When the minute is up, the type reported longest ago goes first, so a work zone that qualifies all along does not take every minute from a pothole or a police car that shows up later.
+5. **Cooldown:** after an event, that hazard type is muted for 60 s, and no event of any type is sent for 60 s. The global cooldown matches the macro's one-report-per-minute guard. A hazard that qualifies while another report's cooldown is running is held back for `cooldown` instead of being sent and dropped by the macro; one that the Waze reader already sees on the Waze screen is held back for `waze`. When the minute is up, the type reported longest ago goes first, so a work zone that qualifies all along does not take every minute from a pothole or a police car that shows up later.
+   Every event carries its report offset: the frame time from the first hit of the run that qualified (`since_first_seen_s`), our speed at the event (`speed_mps`, from GPS or the camera's road fit) and the distance driven in between (`travelled_m`), from the `Odometer` (`wazeomatic/odometer.py`, `Odometer.kt`). No positions are recorded.
 6. **Heuristic (experimental):** a vehicle in the right-hand shoulder region whose box grows by 1.35x across the window counts as stopped.
-7. The resulting `HazardEvent` is delivered as a broadcast Intent (or JSON over TCP from the Pi, which the phone app turns into the same broadcast).
+7. The resulting `HazardEvent` is delivered as a broadcast Intent (or JSON over TCP from the Pi, which the phone app turns into the same broadcast). Each qualified hazard, sent or held back, is one line of the run's drive log (`wazeomatic/drive_log.py`, `DriveLog.kt`); a broadcast that could not be sent is held back for `send_error`. So qualified = broadcast + held back, reason by reason: the app's status line and the `run_video` stats show these counts ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)).
 8. The macro maps `hazard_type` to taps in Waze. It has its own one-report-per-minute guard and a Waze-foreground check.
 
 Spatial tracking (hits must come from boxes that overlap frame to frame) is implemented in the Report Manager but off by default (`track_iou` 0).

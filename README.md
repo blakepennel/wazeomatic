@@ -47,7 +47,9 @@ that into the report:
 - **It wants proof.** A hazard has to be seen in 3 of the last 10 inference frames above a per-class confidence
   floor before it becomes an event, and at most one report goes out per minute, the same limit the macro
   enforces. A hazard that qualifies while another report holds that minute is counted as held back, not lost
-  without trace.
+  without trace: the status line reads "qualified 5 = broadcast 3 + held back 2 (cooldown 1, on Waze 1)", and
+  each run leaves a drive log with one line per hazard, its outcome and how long and how far it took from the
+  first sighting (`tools/drive_report.py`).
 - **The report is a broadcast.** The app sends `com.wazeomatic.HAZARD_DETECTED` with the Waze category and
   subtype as extras. A MacroDroid macro picks it up and presses the same tiles a person would.
 - **The desktop runs the same pipeline.** Box fusion, zoom, hood zone and the report manager exist once in Python
