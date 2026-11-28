@@ -30,7 +30,7 @@ from .light_guard import add_light_guard_args, light_guard_from_args
 from .pipeline import Pipeline
 from .report_manager import ReportConfig, ReportManager, default_label_floor_spec
 from .schema import load_class_to_hazard
-from .sinks import AdbBroadcastSink, TcpSink, build_sinks
+from .sinks import AdbBroadcastSink, HttpSink, TcpSink, build_sinks
 from .sources import CameraSim, CameraSource, PiCameraSource, Prefetch, SourceError, VideoSource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--event-source", default="sim", choices=["sim", "pi", "phone"])
     # sinks
     ap.add_argument("--sink", action="append", default=[],
-                    help="stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http:<url> (repeatable); "
+                    help="stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http://<url> "
+                         "(or https://<url>, with a host) (repeatable); "
                          "tcp host 'gateway' is this machine's default gateway (the phone, on its hotspot)")
     ap.add_argument("--tcp-token", default=os.environ.get("WAZEOMATIC_TCP_TOKEN", ""),
                     help="token for tcp sinks, the app's tcp_token setting (default $WAZEOMATIC_TCP_TOKEN)")
@@ -166,6 +167,12 @@ def main(argv=None) -> int:
         parser.error("--picamera takes no SOURCE and no --camera")
     if not args.picamera and not args.source:
         parser.error("a SOURCE is needed (a video path, or a camera with --camera), or --picamera")
+    for s in args.sink:
+        if s.partition(":")[0] in ("http", "https"):
+            try:
+                HttpSink(s)      # holds nothing; checked here so a bad URL stops the run before the models load
+            except ValueError as e:
+                parser.error(f"--sink: {e}")
 
     class_to_hazard = load_class_to_hazard(args.classes)
 
@@ -204,8 +211,11 @@ def main(argv=None) -> int:
     hood = None if args.no_auto_hood else HoodEstimator(min_frac=args.hood_frac)
     if args.adb_live and args.adb_dry_run:
         raise SystemExit("--adb-live and --adb-dry-run contradict each other")
-    sinks = build_sinks(args.sink or ["stdout"], adb=args.adb, package=args.adb_package, dry_run=not args.adb_live,
-                        tcp_token=args.tcp_token)
+    try:
+        sinks = build_sinks(args.sink or ["stdout"], adb=args.adb, package=args.adb_package,
+                            dry_run=not args.adb_live, tcp_token=args.tcp_token)
+    except ValueError as e:
+        parser.error(f"--sink: {e}")
 
     sim = None
     if args.camera_sim:

@@ -1,4 +1,5 @@
 import json
+import re
 import socket
 import threading
 import time
@@ -6,7 +7,7 @@ import time
 import pytest
 
 from wazeomatic.schema import INTENT_ACTION, HazardEvent
-from wazeomatic.sinks import (GATEWAY, TOKEN_FIELD, AdbBroadcastSink, JsonlSink, TcpSink, build_sinks,
+from wazeomatic.sinks import (GATEWAY, TOKEN_FIELD, AdbBroadcastSink, HttpSink, JsonlSink, TcpSink, build_sinks,
                               default_gateway)
 
 
@@ -77,6 +78,67 @@ def test_build_sinks_tcp_token_gateway_and_ipv6():
     assert (b.host, b.port) == ("fd00::1", 9000)
     assert (c.host, c.port) == ("127.0.0.1", 8765)
     assert build_sinks(["tcp:10.0.0.5"])[0].token == ""
+
+
+# ---------------------------------------------------------------- HttpSink
+
+@pytest.mark.parametrize("url", ["http:127.0.0.1:8080/hook", "http:/hook", "http:", "http://", "https:///hook",
+                                 "http://:8080/hook"])
+def test_http_sink_without_a_host_is_refused_when_made(url):
+    # "http:host/path" has no host to urllib and used to fail on every event, quietly, during the run
+    with pytest.raises(ValueError, match=r"full URL with a host, such as http://"):
+        HttpSink(url)
+    with pytest.raises(ValueError, match=re.escape(f"(got {url!r})")):
+        build_sinks(["stdout", url])
+
+
+def test_http_sink_with_a_host_is_made():
+    a, b = build_sinks(["http://192.168.1.20:8080/hook", "https://trigger.macrodroid.com/abc/waze"])
+    assert (type(a).__name__, a.url, a.method) == ("HttpSink", "http://192.168.1.20:8080/hook", "POST")
+    assert b.url == "https://trigger.macrodroid.com/abc/waze"
+    assert HttpSink("http://[fd00::1]:8080/x", method="get").method == "GET"
+
+
+def test_http_sink_posts_the_event_to_a_local_server():
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    got = []
+
+    class Hook(BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append((self.path, self.headers["Content-Type"],
+                        self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Hook)
+    t = threading.Thread(target=srv.handle_request, daemon=True)
+    t.start()
+    (sink,) = build_sinks([f"http://127.0.0.1:{srv.server_address[1]}/hook"])
+    try:
+        assert sink.send(ev())
+    finally:
+        t.join(timeout=3)
+        srv.server_close()
+    path, ctype, body = got[0]
+    assert (path, ctype) == ("/hook", "application/json")
+    assert json.loads(body)["hazard_type"] == "HAZARD_ON_ROAD_POTHOLE"
+
+
+def test_run_video_stops_on_an_http_sink_without_a_host_before_loading_models(monkeypatch, capsys):
+    from wazeomatic import run_video
+
+    def no_models(spec):
+        raise AssertionError("the models were loaded before the sinks were checked")
+
+    monkeypatch.setattr(run_video, "build_detectors", no_models)
+    with pytest.raises(SystemExit) as e:
+        run_video.main(["clip.mp4", "--sink", "http:127.0.0.1:8080/hook"])
+    assert e.value.code == 2
+    assert "--sink: http sink wants a full URL with a host, such as http://" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------- TcpSink against a fake app listener
