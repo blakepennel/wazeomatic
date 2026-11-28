@@ -46,6 +46,13 @@ class DetectorService : LifecycleService() {
     /** This run's drive log (DriveLog.kt): every qualified hazard, broadcast or held back; its tally feeds the status line. */
     @Volatile private var driveLog: DriveLog? = null
     private var worker: HandlerThread? = null
+    /**
+     * Bumped by every stop. The model loading runs on [worker], and stopPipeline waits only 5 s for it: an init that
+     * finishes later sees a newer number, closes the pipeline it built and installs nothing. [pipeline] and [video]
+     * are installed and taken out under [runLock], so a stop and a late init cannot cross.
+     */
+    @Volatile private var generation = 0
+    private val runLock = Any()
     private var wakeLock: PowerManager.WakeLock? = null
 
     // status line = main text | frame warning | stalled Ns | dark | Waze reader | scene | battery state (guarded by statusLock)
@@ -288,6 +295,10 @@ class DetectorService : LifecycleService() {
 
     private fun startPipeline(s: Settings, camOk: Boolean, useGps: Boolean) {
         PipelineBus.running = true
+        // what this run runs; the screens restart it when the saved settings move away from these
+        PipelineBus.runSettings = s
+        PipelineBus.requestedSettings = null
+        val gen = generation
         wazeReaderOn = s.wazeReader
         acquireWakeLock()
         if (BuildConfig.DEBUG && !injectRegistered) {
@@ -328,10 +339,16 @@ class DetectorService : LifecycleService() {
                 Pipeline(this, s, rep, rm)
             } catch (e: Throwable) {
                 Log.e(TAG, "pipeline init failed", e)
-                setStatus("init failed: ${e.message}")
+                if (gen == generation) setStatus("init failed: ${e.message}")
                 return@post
             }
-            pipeline = p
+            val installed = synchronized(runLock) { (gen == generation).also { if (it) pipeline = p } }
+            if (!installed) {
+                // stopped (or restarted) while the models loaded: this run is over, do not let its pipeline in
+                Log.w(TAG, "pipeline init finished after its run was stopped: closed")
+                p.close()
+                return@post
+            }
             val gpsNote = when {
                 !s.useGpsSpeed || s.source != "camera" -> ""
                 useGps -> " | gps speed"
@@ -343,20 +360,26 @@ class DetectorService : LifecycleService() {
                 "video" -> {
                     val dir = getExternalFilesDir(null) ?: filesDir
                     val f = if (s.video.startsWith("/")) File(s.video) else File(dir, s.video)
-                    watchFrames(true)
-                    video = VideoSource(f, s.frameStep, s.loop, { bmp, ts, due -> p.process(bmp, ts, due) }, { st ->
+                    val v = VideoSource(f, s.frameStep, s.loop, { bmp, ts, due -> p.process(bmp, ts, due) }, { st ->
                         // only a playing video is expected to deliver frames ("video <name>")
                         if (st != "video ${f.name}") watchFrames(false)
                         setStatus("$base | $st")
-                    }, realtime = s.realtime, maxFps = s.maxFps).also { it.start() }
+                    }, realtime = s.realtime, maxFps = s.maxFps)
+                    // a stop since the pipeline went in takes it out and closes it; then the clip does not start
+                    synchronized(runLock) {
+                        if (gen != generation) return@post
+                        watchFrames(true)
+                        video = v
+                        v.start()
+                    }
                 }
                 else -> {
                     if (!camOk) {
-                        setStatus("$base | camera permission missing")
+                        if (gen == generation) setStatus("$base | camera permission missing")
                         return@post
                     }
                     Handler(mainLooper).post {
-                        if (pipeline !== p) return@post
+                        if (gen != generation || pipeline !== p) return@post
                         watchFrames(true)
                         if (useGps) startGpsSpeed(p)
                         val onWarning = { w: String? ->
@@ -395,6 +418,8 @@ class DetectorService : LifecycleService() {
      * the drive log's summary line.
      */
     private fun stopPipeline(ended: String = "stopped") {
+        // first: an init still loading models from here on closes what it builds instead of installing it
+        synchronized(runLock) { generation++ }
         mainHandler.removeCallbacks(heartbeat)
         watchFrames(false)
         worker?.quitSafely()
@@ -402,10 +427,12 @@ class DetectorService : LifecycleService() {
         worker = null
         stopGpsSpeed()
         camera?.stop(); camera = null
-        video?.stop(); video = null
+        val (v, p) = synchronized(runLock) {
+            (video to pipeline).also { video = null; pipeline = null }
+        }
+        v?.stop()
         tcp?.stop(); tcp = null
-        val p = pipeline
-        p?.close(); pipeline = null
+        p?.close()
         driveLog?.let { log ->
             log.summary(ended, p?.framesFed ?: 0, p?.odometer)
             log.close()
@@ -428,6 +455,7 @@ class DetectorService : LifecycleService() {
         Log.w(TAG, "foreground service time limit reached (type $fgsType), stopping")
         stopReason = "stopped: Android's time limit for a background video/tcp run was reached (about 6 h a day), press Start to run again"
         PipelineBus.running = false
+        PipelineBus.runSettings = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopPipeline("time_limit")
         PipelineBus.postStatus(stopReason!!)
@@ -441,6 +469,8 @@ class DetectorService : LifecycleService() {
         }
         stopPipeline()
         PipelineBus.running = false
+        PipelineBus.runSettings = null
+        PipelineBus.requestedSettings = null
         PipelineBus.postStatus(stopReason ?: "stopped")
         super.onDestroy()
     }
@@ -453,12 +483,32 @@ class DetectorService : LifecycleService() {
         private const val HEARTBEAT_MS = 1000L
         const val ACTION_INJECT = "com.wazeomatic.detector.INJECT_DETECTION"
 
+        /** Starts the detector, or restarts a running one, with the saved settings (onStartCommand reads them). */
         fun start(ctx: Context) {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, DetectorService::class.java))
+            PipelineBus.requestedSettings = Settings.load(ctx)
+            try {
+                ContextCompat.startForegroundService(ctx, Intent(ctx, DetectorService::class.java))
+            } catch (e: RuntimeException) {
+                PipelineBus.requestedSettings = null     // nothing is on its way: a screen may ask again
+                throw e
+            }
         }
 
         fun stop(ctx: Context) {
+            // a stopping detector is not restarted for settings it no longer runs (ScreenRules.shouldRestart)
+            PipelineBus.runSettings = null
             ctx.stopService(Intent(ctx, DetectorService::class.java))
+        }
+
+        /**
+         * Restarts a running detector whose settings are no longer the saved ones, unless that restart is already on
+         * its way; true when it asked for one. Asks for no permission: the main screen uses its own start for that.
+         */
+        fun restartIfStale(ctx: Context): Boolean {
+            val saved = Settings.load(ctx)
+            if (!ScreenRules.shouldRestart(PipelineBus.running, PipelineBus.runSettings, saved, PipelineBus.requestedSettings)) return false
+            start(ctx)
+            return true
         }
     }
 }

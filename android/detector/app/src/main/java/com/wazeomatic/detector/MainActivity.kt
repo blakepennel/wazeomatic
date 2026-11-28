@@ -61,19 +61,13 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
 
     private val clipPicker = ClipPicker(this) { name -> chooseClip(name) }
 
+    /** A permission prompt is up; its answer starts the detector with whatever is saved by then. */
+    private var askingPermissions = false
+
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        askingPermissions = false
         // notifications and location are optional; the service reports a missing camera permission itself
         DetectorService.start(this)
-    }
-
-    private val settingsScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.data?.getBooleanExtra(SettingsActivity.EXTRA_CHANGED, false) == true) {
-            refreshAll()
-            if (PipelineBus.running) {
-                Toast.makeText(this, "Restarting with the new settings", Toast.LENGTH_SHORT).show()
-                requestStart()
-            }
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,21 +77,25 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         setContentView(R.layout.activity_main)
         bindViews()
         PipelineBus.addListener(this)
-        // a recreated activity (rotation) must not apply the launch extras again: they would restart the detector
-        if (savedInstanceState == null) handleLaunch(intent)
+        // a recreated activity (rotation) must not apply the launch extras again: they would restart the detector;
+        // nor a launch from Recents, which hands back the first intent (an old dry_run=false or autostart)
+        if (ScreenRules.appliesLaunch(intent.flags, restored = savedInstanceState != null)) handleLaunch(intent)
         refreshAll()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleLaunch(intent)
+        if (ScreenRules.appliesLaunch(intent.flags, restored = false)) handleLaunch(intent)
         refreshAll()
     }
 
     override fun onResume() {
         super.onResume()
         refreshAll()
+        // back from Settings by any route (back, or Home and then the launcher or the notification, which clears
+        // it without a result), or after launch extras: the running detector must run what is saved now
+        restartIfStale("Restarting with the new settings")
     }
 
     override fun onDestroy() {
@@ -139,7 +137,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
             if (PipelineBus.running) DetectorService.stop(this) else requestStart()
         }
         findViewById<View>(R.id.btnSettings).setOnClickListener {
-            settingsScreen.launch(Intent(this, SettingsActivity::class.java))
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
         btnDryRun.setOnClickListener { toggleDryRun() }
         modePill.setOnClickListener { toggleDryRun() }
@@ -194,6 +192,14 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
 
     private fun restartIfRunning(note: String) {
         if (!PipelineBus.running) return
+        Toast.makeText(this, note, Toast.LENGTH_SHORT).show()
+        requestStart()
+    }
+
+    /** Restarts a running detector whose settings are not the saved ones (asking for permissions the new ones need). */
+    private fun restartIfStale(note: String) {
+        val saved = Settings.load(this)
+        if (!ScreenRules.shouldRestart(PipelineBus.running, PipelineBus.runSettings, saved, PipelineBus.requestedSettings)) return
         Toast.makeText(this, note, Toast.LENGTH_SHORT).show()
         requestStart()
     }
@@ -262,6 +268,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
     }
 
     private fun requestStart() {
+        if (askingPermissions) return
         val s = Settings.load(this)
         val needed = ArrayList<String>()
         if (s.source == "camera" && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -279,7 +286,12 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
             needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
-        if (needed.isEmpty()) DetectorService.start(this) else permissions.launch(needed.toTypedArray())
+        if (needed.isEmpty()) {
+            DetectorService.start(this)
+        } else {
+            askingPermissions = true
+            permissions.launch(needed.toTypedArray())
+        }
     }
 
     // ---- what the screen shows ----

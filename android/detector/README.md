@@ -81,7 +81,10 @@ then selected. Sharing a video to Wazeomatic, or opening one with it, does the s
 **Settings** (the gear) groups every launch extra under Source, Reporting, Detection, Scene and Advanced,
 with switches, sliders and dropdowns. Each change is written through the same `Settings.withExtras` path
 that `am start --es` uses. A value set over adb that is outside a slider's range, or not in a dropdown's
-list, is shown as it is and kept unless you change it.
+list, is shown as it is and kept unless you change it. A running detector restarts with the saved settings
+when you leave Settings, by back or by Home, and whenever the main screen comes up while it runs settings
+that are no longer the saved ones. Rotating the Settings screen changes nothing: every row is built from
+the saved settings, and only a tap writes.
 
 ### Mounting the phone
 
@@ -100,7 +103,9 @@ Android 15 limits to about 6 hours a day; when the limit is reached the detector
 status line says so (press Start to run again). The camera source has no such limit.
 
 Passing `source` (or `--ez autostart true`) starts the detector without taps. Extras are saved
-into the settings; `--ez reset_settings true` restores defaults first.
+into the settings, and a running detector restarts with them; `--ez reset_settings true` restores
+defaults first. Reopening the app from Recents after it was closed does not apply the first launch's
+extras again (no second `dry_run false` or autostart).
 
 | extra | default | meaning |
 |-------|---------|---------|
