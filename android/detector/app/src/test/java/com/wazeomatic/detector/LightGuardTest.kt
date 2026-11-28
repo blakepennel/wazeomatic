@@ -180,6 +180,31 @@ class LightGuardTest {
     }
 
     @Test
+    fun tcpEventsAreNotHeldInTheDark() {
+        // the guard reads the phone camera's light; an event from the Pi (ReportManager.admit) comes with its own
+        val g = LightGuard()
+        g.updateLevel(0.0, 5.0)
+        val m = ReportManager(ReportConfig(globalCooldownS = 0.0), "phone", guard = g) { now }
+        assertTrue(run(m, 3, pothole).isEmpty())                       // the phone's own pothole: held, dark
+        assertEquals(listOf(LightGuard.DARK), m.lastHeldBack.map { it.reason })
+        val pi = HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.8, source = "pi", ts = 5.0)
+        assertEquals(Admit.SENT, m.admit(pi))
+        assertTrue(m.lastHeldBack.isEmpty())
+        assertEquals(mapOf("cooldown" to 0, "waze" to 0, "dark" to 1), m.heldBackByReason)
+    }
+
+    @Test
+    fun aGuardThatHasSeenNoFrameHoldsNothing() {
+        // the TCP events only source runs no camera and no Pipeline: its ReportManager has no guard, and a guard no
+        // frame has reached is not dark
+        val g = LightGuard()
+        assertNull(g.level); assertFalse(g.dark); assertNull(g.status())
+        assertTrue(LightGuard.DEFAULT_DARK_HAZARDS.all { g.heldReason(it) == null })
+        assertNull(Pipeline.newReportManager(Settings()).guard)
+        assertTrue(Pipeline.newReportManager(Settings(), g).guard === g)
+    }
+
+    @Test
     fun noGuardKeepsTheTwoReasons() {
         assertEquals(mapOf("cooldown" to 0, "waze" to 0), ReportManager(ReportConfig(), "phone") { now }.heldBackByReason)
     }

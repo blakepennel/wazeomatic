@@ -8,10 +8,12 @@ import numpy as np
 from wazeomatic.light_guard import (DARK, DEFAULT_DARK_HAZARDS, SHORT_NAMES, LightGuard, LightGuardConfig,
                                     grid_points, light_guard_from_args, light_level, status_text)
 from wazeomatic import run_video
+from wazeomatic.drive_log import DriveTally
 from wazeomatic.pipeline import Pipeline
-from wazeomatic.report_manager import ReportConfig, ReportManager
-from wazeomatic.schema import Detection
+from wazeomatic.report_manager import ADMIT_SENT, ReportConfig, ReportManager
+from wazeomatic.schema import Detection, HazardEvent
 from wazeomatic.sources import Frame
+from wazeomatic.tcp_listener import admit_event
 
 ROOT = Path(__file__).resolve().parents[1]
 KOTLIN = ROOT / "android/detector/app/src/main/java/com/wazeomatic/detector/LightGuard.kt"
@@ -207,6 +209,53 @@ def test_pipeline_feeds_the_guard_and_counts_dark_frames():
     assert events == []
     s = pipe.stats.summary()
     assert s["dark_frames"] == 20 and s["held_back_by_reason"]["dark"] == 1
+
+
+def test_tcp_events_are_not_held_in_the_dark():
+    # the guard reads the phone camera's light; an event from the Pi (ReportManager.admit) comes with its own
+    t = [1000.0]
+    g = LightGuard()
+    g.update_level(0.0, 5.0)
+    rm = ReportManager(ReportConfig(global_cooldown_s=0.0), clock=lambda: t[0], guard=g)
+    assert _run(rm, t, 3, _pothole()) == []                         # the phone's own pothole: held, dark
+    assert [h.reason for h in rm.last_held_back] == [DARK]
+    pi = HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.8, source="pi", ts=5.0)
+    assert rm.admit(pi) == ADMIT_SENT and rm.last_held_back == []
+    assert rm.held_back_by_reason == {"cooldown": 0, "waze": 0, "dark": 1}
+
+
+def test_a_guard_that_has_seen_no_frame_holds_nothing():
+    # the TCP events only source runs no camera: no frame reaches a guard, and one that has seen none is not dark
+    g = LightGuard()
+    assert g.level is None and not g.dark and g.status() is None
+    assert all(g.held_reason(h) is None for h in DEFAULT_DARK_HAZARDS)
+
+
+def test_a_pipeline_in_the_dark_still_passes_tcp_events_through_its_manager():
+    # as on the phone, where the camera pipeline and the TCP listener share one ReportManager
+    events = []
+
+    class Sink:
+        def send(self, ev):
+            events.append(ev)
+
+        def close(self):
+            pass
+
+    t = [0.0]
+    g = LightGuard()
+    rm = ReportManager(ReportConfig(global_cooldown_s=0.0), clock=lambda: t[0])
+    pipe = Pipeline([_DarkPothole()], rm, [Sink()], parallel=False, light_guard=g)
+    night = _frame((8, 8, 8))
+    for i in range(5):
+        t[0] = i * 0.1
+        pipe.process(Frame(index=i, ts=i * 0.1, image=night))
+    assert g.dark and events == [] and rm.held_back_by_reason["dark"] == 1
+    tally = DriveTally()
+    assert admit_event(rm, HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.8, source="pi", ts=5.0), tally) == ADMIT_SENT
+    assert tally.to_dict() == {"qualified": 1, "broadcast": 1,
+                               "held_back_by_reason": {"cooldown": 0, "waze": 0, "send_error": 0}}
+    assert rm.held_back_by_reason["dark"] == 1
 
 
 def test_cli_turns_the_guard_off():
