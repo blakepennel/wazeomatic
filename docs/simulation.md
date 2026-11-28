@@ -54,6 +54,9 @@ The stats (the `[stats]` line and `--stats-json`) also say how the run ended:
 | `ended` | `completed`, `interrupted` (Ctrl+C, or `q` in the `--show` window) or `error` |
 | `error` | What stopped the run when `ended` is `error`, otherwise empty |
 | `held_back` | Hazards that qualified while another report's cooldown was running and were therefore not sent |
+| `qualified`, `broadcast`, `held_back_by_reason` | Every hazard that qualified in the Report Manager, as sent to every sink, or held back by reason: `cooldown` (the same count as `held_back`), `waze` (the Waze reader already showed it) or `send_error` (a sink failed: a TCP sink without a connection, a failed `adb` broadcast); `qualified` = `broadcast` + the sum of the reasons ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)) |
+
+`--drive-log <file or folder>` writes the same counts one hazard per line, with each event's report offset, in the format the phone app writes (a folder gets a new `drive_<start time>.jsonl`); `python tools/drive_report.py <log>` turns it into a table. `--clip-clock` runs the Report Manager on the clip position instead of the wall clock, as `tools/eval_events.py` does, so the 60 s cooldowns mean 60 s of footage however fast the desktop runs and the event `ts` is the clip position.
 
 When the frame source or a model fails mid-run the process exits with code 1, so a dead camera or a decoder error is not mistaken for the end of the clip. A camera source tolerates dropped frames and gives up once more than 50 reads in a row have failed.
 

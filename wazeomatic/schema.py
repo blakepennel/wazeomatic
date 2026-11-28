@@ -130,13 +130,41 @@ class HazardEvent:
     frame_index: Optional[int] = None
     bbox: Optional[tuple[float, float, float, float]] = None
     label: Optional[str] = None
-    lat: Optional[float] = None
+    lat: Optional[float] = None    # never filled in: positions are not recorded
     lon: Optional[float] = None
+    # report offset (odometer.py, docs/sprint2.md): frame time from the first sighting of the track to this event,
+    # our speed at the event ("gps", or "camera" from the road fit) and the distance driven in between, None when
+    # unknown. Optional: an event without them (an older sender) is still valid
+    since_first_seen_s: Optional[float] = None
+    speed_mps: Optional[float] = None
+    speed_source: Optional[str] = None
+    travelled_m: Optional[float] = None
     schema: int = SCHEMA_VERSION
 
     @property
     def waze(self) -> HazardType:
         return HAZARD_TYPES[self.hazard_type]
+
+    @classmethod
+    def from_dict(cls, d: dict, default_source: str = "pi") -> "HazardEvent":
+        """One event as ``to_dict`` writes it; missing keys take their defaults and extra keys are ignored, so
+        older events without the report-offset fields parse. Twin of HazardEvent.fromJson in Schema.kt."""
+        key = d["hazard_type"]
+        if key not in HAZARD_TYPES:
+            raise ValueError(f"unknown hazard_type {key}")
+
+        def get(k, conv, default=None):
+            v = d.get(k)
+            return default if v is None else conv(v)
+
+        bbox = d.get("bbox")
+        return cls(hazard_type=key, confidence=get("confidence", float, 1.0),
+                   source=get("source", str, default_source), ts=get("ts", float, time.time()),
+                   frame_index=get("frame_index", int), bbox=tuple(float(v) for v in bbox) if bbox else None,
+                   label=get("label", str), lat=get("lat", float), lon=get("lon", float),
+                   since_first_seen_s=get("since_first_seen_s", float), speed_mps=get("speed_mps", float),
+                   speed_source=get("speed_source", str), travelled_m=get("travelled_m", float),
+                   schema=get("schema", int, SCHEMA_VERSION))
 
     def to_dict(self) -> dict:
         d = asdict(self)

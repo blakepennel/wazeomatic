@@ -104,8 +104,15 @@ data class HazardEvent(
     val frameIndex: Int? = null,
     val bbox: BBox? = null,
     val label: String? = null,
-    val lat: Double? = null,
+    val lat: Double? = null,             // never filled in: positions are not recorded
     val lon: Double? = null,
+    // report offset (Odometer.kt, docs/sprint2.md): frame time from the first sighting of the track to this event,
+    // our speed at the event ("gps", or "camera" from the road fit) and the distance driven in between, null when
+    // unknown. Optional: an event without them (an older sender) is still valid
+    val sinceFirstSeenS: Double? = null,
+    val speedMps: Double? = null,
+    val speedSource: String? = null,
+    val travelledM: Double? = null,
     val schema: Int = SCHEMA_VERSION,
 ) {
     val waze: HazardType get() = Schema.HAZARD_TYPES.getValue(hazardType)
@@ -133,6 +140,10 @@ data class HazardEvent(
         key("label"); sb.append(label?.let { quote(it) } ?: "null")
         key("lat"); sb.append(lat?.let { num(it) } ?: "null")
         key("lon"); sb.append(lon?.let { num(it) } ?: "null")
+        key("since_first_seen_s"); sb.append(sinceFirstSeenS?.let { num(it) } ?: "null")
+        key("speed_mps"); sb.append(speedMps?.let { num(it) } ?: "null")
+        key("speed_source"); sb.append(speedSource?.let { quote(it) } ?: "null")
+        key("travelled_m"); sb.append(travelledM?.let { num(it) } ?: "null")
         key("schema"); sb.append(schema)
         key("waze_category"); sb.append(quote(waze.wazeCategory))
         key("waze_subcategory"); sb.append(quote(waze.wazeSubcategory))
@@ -150,7 +161,8 @@ data class HazardEvent(
     )
 
     companion object {
-        /** Parses one JSON line as produced by schema.py (extra keys are ignored). */
+        /** Parses one JSON line as produced by schema.py (extra keys are ignored, missing ones take their defaults:
+         *  an older sender without the report-offset fields parses). */
         fun fromJson(line: String, defaultSource: String = "pi"): HazardEvent {
             val o = JSONObject(line)
             val type = o.getString("hazard_type")
@@ -170,6 +182,10 @@ data class HazardEvent(
                 label = if (has("label")) o.getString("label") else null,
                 lat = if (has("lat")) o.getDouble("lat") else null,
                 lon = if (has("lon")) o.getDouble("lon") else null,
+                sinceFirstSeenS = if (has("since_first_seen_s")) o.getDouble("since_first_seen_s") else null,
+                speedMps = if (has("speed_mps")) o.getDouble("speed_mps") else null,
+                speedSource = if (has("speed_source")) o.getString("speed_source") else null,
+                travelledM = if (has("travelled_m")) o.getDouble("travelled_m") else null,
                 schema = if (has("schema")) o.getInt("schema") else SCHEMA_VERSION,
             )
         }

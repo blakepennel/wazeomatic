@@ -57,6 +57,11 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     val sceneClassifiers: SceneClassifiers?
     /** Scene rules (traffic, crash, lanes, signals, weather) and ego motion; null when scene_features is "none". */
     val scene: SceneAnalyzer? = settings.sceneConfigOrNull()?.let { SceneAnalyzer(it) }
+    /** Our speed and distance on the frame clock, for the report offset of each event (used on the post thread). */
+    val odometer = Odometer()
+    /** Frames that reached the ReportManager. */
+    @Volatile var framesFed = 0
+        private set
     // the frame as packed pixels for the second stage and the scene layer (reused between frames)
     private var framePixels = IntArray(0)
 
@@ -219,7 +224,9 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         sceneClassifiers?.setHoodFrac(reportManager.hoodFrac.toDouble())
         val tR = System.nanoTime()
         lat["hood"] = (tR - now) / 1e6
-        if (hasModel) feed(dets, idx)
+        val s = scene
+        val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed, s?.shoulder?.speed))
+        if (hasModel) feed(dets, idx, ego)
         lat["report"] = (System.nanoTime() - tR) / 1e6
         PipelineBus.postFrame(FrameResult(frame, dets, lat, fps, idx))
         if (lat.isNotEmpty()) {
@@ -293,18 +300,25 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null
     )
 
-    /** One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat. */
-    private fun feed(dets: List<Detection>, index: Int = frameIndex) {
+    /**
+     * One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat, and what
+     * was held back to the reporter's drive log. [ego]: our motion at the frame, null for injected frames.
+     */
+    private fun feed(dets: List<Detection>, index: Int = frameIndex, ego: EgoReading? = null) {
         val rm = reportManager
         val events: List<HazardEvent>
         val confirmed: List<Confirmation>
+        val held: List<HeldBack>
         synchronized(rm) {
             val before = rm.confirmations.size
-            events = rm.update(dets, index)
+            events = rm.update(dets, index, ego = ego)
             confirmed = rm.confirmations.drop(before)
+            held = rm.lastHeldBack
         }
+        framesFed++
         for (c in confirmed) Log.i(WazeWatcherService.TAG, "CONFIRMED ${c.toJson()}")
-        for (ev in events) reporter.report(ev)
+        for (h in held) reporter.heldBack(h, ego?.t)
+        for (ev in events) reporter.report(ev, ego?.t)
     }
 
     /**

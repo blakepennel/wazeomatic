@@ -24,6 +24,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
+from .odometer import EgoReading, offset
 from .schema import DEFAULT_CLASS_TO_HAZARD, Detection, HazardEvent
 
 
@@ -96,16 +97,28 @@ class ReportConfig:
 
 
 @dataclass
+class HeldBack:
+    """A hazard that qualified and was not sent (``ReportManager.last_held_back``): the event it would have been,
+    and why. ``waze``: the Waze alert that already showed it (reason "waze")."""
+
+    event: HazardEvent
+    reason: str                    # "cooldown" | "waze"
+    waze: Optional[dict] = None
+
+
+@dataclass
 class _Track:
     hits: deque = field(default_factory=deque)        # (frame_idx, confidence, bbox, label)
     last_emitted_ts: float = -1e9
     tracklets: list = field(default_factory=list)     # spatial mode: [_Tracklet]
+    first: Optional[EgoReading] = None                # where the current run of hits began
 
 
 @dataclass
 class _Tracklet:
     bbox: tuple
     hits: deque = field(default_factory=deque)        # (frame_idx, confidence, bbox, label)
+    first: Optional[EgoReading] = None
 
 
 def _grown_iou(a: tuple, b: tuple, grow: float) -> float:
@@ -164,6 +177,8 @@ class ReportManager:
         # per hazard type per cooldown window: reports the driver would have expected and did not get
         self.held_back = 0
         self._held: set[str] = set()
+        # what the last update() held back, one record per count above (the drive log writes them out)
+        self.last_held_back: list[HeldBack] = []
 
     @property
     def held_back_by_reason(self) -> dict[str, int]:
@@ -172,10 +187,14 @@ class ReportManager:
 
     # ------------------------------------------------------------------ public
     def update(self, detections: Iterable[Detection], frame_index: Optional[int] = None,
-               lat: float | None = None, lon: float | None = None) -> list[HazardEvent]:
-        """Feed one inference frame; returns zero or more events to report."""
+               lat: float | None = None, lon: float | None = None,
+               ego: Optional[EgoReading] = None) -> list[HazardEvent]:
+        """Feed one inference frame; returns zero or more events to report. ``ego``: our motion at this frame
+        (odometer.Odometer) for the report-offset fields; without it the offset is timed on the clock alone."""
         self._frame = self._frame + 1 if frame_index is None else frame_index
         now = self.clock()
+        ego = ego if ego is not None else EgoReading(t=now)
+        self.last_held_back = []
         best: dict[str, Detection] = {}
         accepted: dict[str, list[Detection]] = defaultdict(list)
         detections = list(detections)
@@ -201,20 +220,24 @@ class ReportManager:
                 best[hazard] = d
         # record hits (one per hazard per frame) and trim the window
         for hazard, d in best.items():
-            self._tracks[hazard].hits.append((self._frame, d.confidence, d.bbox, d.label))
+            tr = self._tracks[hazard]
+            if not tr.hits or tr.hits[-1][0] <= self._frame - self.cfg.window:
+                tr.first = ego                    # a new run of hits: the first sighting for the report offset
+            tr.hits.append((self._frame, d.confidence, d.bbox, d.label))
         for hazard, tr in self._tracks.items():
             while tr.hits and tr.hits[0][0] <= self._frame - self.cfg.window:
                 tr.hits.popleft()
         if self.cfg.track_iou > 0:
-            self._update_tracklets(accepted)
+            self._update_tracklets(accepted, ego)
 
         events: list[HazardEvent] = []
         # the type reported longest ago goes first when the global cooldown frees, so a work zone that keeps
         # qualifying does not hold back a police car every minute (sorted is stable: ties keep first-seen order)
         for hazard, tr in sorted(self._tracks.items(), key=lambda kv: kv[1].last_emitted_ts):
-            hits = self._qualifying_hits(tr, self.cfg.min_hits_by_hazard.get(hazard, self.cfg.min_hits))
-            if hits is None:
+            got = self._qualifying_hits(tr, self.cfg.min_hits_by_hazard.get(hazard, self.cfg.min_hits))
+            if got is None:
                 continue
+            hits, first = got
             if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
                 continue
             cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
@@ -226,6 +249,7 @@ class ReportManager:
                 self.already_reported += 1
                 self.confirmations.append({"hazard_type": hazard, "confidence": round(conf, 3), "label": label,
                                            "ts": now, "frame_index": self._frame, "waze": cover.to_dict()})
+                self._hold("waze", self._event(hazard, hits, first, now, ego, lat, lon), cover.to_dict())
                 tr.last_emitted_ts = now
                 tr.hits.clear()
                 tr.tracklets.clear()
@@ -234,10 +258,9 @@ class ReportManager:
                 if hazard not in self._held:
                     self._held.add(hazard)
                     self.held_back += 1
+                    self._hold("cooldown", self._event(hazard, hits, first, now, ego, lat, lon))
                 continue
-            _, conf, bbox, label = max(hits, key=lambda h: h[1])
-            ev = HazardEvent(hazard_type=hazard, confidence=conf, source=self.source, ts=now,
-                             frame_index=self._frame, bbox=bbox, label=label, lat=lat, lon=lon)
+            ev = self._event(hazard, hits, first, now, ego, lat, lon)
             events.append(ev)
             tr.last_emitted_ts = now
             self._last_global_ts = now
@@ -246,12 +269,25 @@ class ReportManager:
             tr.tracklets.clear()
         return events
 
+    def _event(self, hazard: str, hits, first: Optional[EgoReading], now: float, ego: EgoReading,
+               lat: float | None, lon: float | None) -> HazardEvent:
+        """The event these hits make: the most confident hit, with the report offset from ``first`` to ``ego``."""
+        _, conf, bbox, label = max(hits, key=lambda h: h[1])
+        return HazardEvent(hazard_type=hazard, confidence=conf, source=self.source, ts=now,
+                           frame_index=self._frame, bbox=bbox, label=label, lat=lat, lon=lon,
+                           **offset(first or ego, ego))
+
+    def _hold(self, reason: str, ev: HazardEvent, waze: Optional[dict] = None) -> None:
+        """Records one qualified hazard that is not sent, for the drive log (``last_held_back``). Every hold point
+        calls it next to its own counter, so the log and the counters agree."""
+        self.last_held_back.append(HeldBack(ev, reason, waze))
+
     # ------------------------------------------------------------ spatial tracking
     def _min_conf(self, label: str) -> float:
         """A label floor only ever raises the bar: the higher of min_confidence and the label value."""
         return max(self.cfg.min_confidence, self.cfg.min_confidence_by_label.get(label, 0.0))
 
-    def _update_tracklets(self, accepted: dict[str, list[Detection]]) -> None:
+    def _update_tracklets(self, accepted: dict[str, list[Detection]], ego: Optional[EgoReading] = None) -> None:
         """Greedy IoU association of this frame's accepted boxes to per-hazard tracklets."""
         for hazard, dets in accepted.items():
             tr = self._tracks[hazard]
@@ -266,7 +302,7 @@ class ReportManager:
                         best_i, best_iou = i, iou
                 hit = (self._frame, d.confidence, d.bbox, d.label)
                 if best_i < 0:
-                    tr.tracklets.append(_Tracklet(bbox=d.bbox, hits=deque([hit])))
+                    tr.tracklets.append(_Tracklet(bbox=d.bbox, hits=deque([hit]), first=ego))
                     used.add(len(tr.tracklets) - 1)
                 else:
                     tl = tr.tracklets[best_i]
@@ -281,13 +317,14 @@ class ReportManager:
             tr.tracklets = [tl for tl in tr.tracklets if tl.hits]
 
     def _qualifying_hits(self, tr: _Track, need: int):
-        """The hits that justify a report now (at least ``need`` in the window), or None."""
+        """(the hits that justify a report now, at least ``need`` in the window; where their run began), or None."""
         if self.cfg.track_iou <= 0:
-            return tr.hits if len(tr.hits) >= need else None
+            return (tr.hits, tr.first) if len(tr.hits) >= need else None
         ready = [tl for tl in tr.tracklets if len(tl.hits) >= need]
         if not ready:
             return None
-        return max(ready, key=lambda tl: max(h[1] for h in tl.hits)).hits
+        tl = max(ready, key=lambda tl: max(h[1] for h in tl.hits))
+        return tl.hits, tl.first
 
     # ----------------------------------------------------------------- helpers
     def _hazard_for(self, d: Detection) -> Optional[str]:

@@ -41,7 +41,8 @@ Source file: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
 
 ```json
 {"hazard_type":"HAZARD_ON_ROAD_POTHOLE","confidence":0.71,"source":"phone","ts":1762370000.123,
- "frame_index":412,"bbox":[0.48,0.81,0.12,0.06],"label":"pothole","lat":null,"lon":null,"schema":1,
+ "frame_index":412,"bbox":[0.48,0.81,0.12,0.06],"label":"pothole","lat":null,"lon":null,
+ "since_first_seen_s":0.5,"speed_mps":12.4,"speed_source":"camera","travelled_m":6.2,"schema":1,
  "waze_category":"Hazard","waze_subcategory":"Pothole"}
 ```
 
@@ -54,9 +55,15 @@ Source file: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
 | `frame_index` | int | Inference frame counter |
 | `bbox` | [cx, cy, w, h] | Normalised to the source frame |
 | `label` | string | Model class, e.g. `cone` |
-| `lat`, `lon` | float or null | Not filled in sprint 1 (Waze uses its own GPS fix) |
+| `lat`, `lon` | float or null | Never filled in: positions are not recorded (Waze uses its own GPS fix) |
+| `since_first_seen_s` | float or null | Optional. Frame time from the first hit of the run of hits that qualified to the frame that qualified (3 dp) |
+| `speed_mps` | float or null | Optional. Our speed at that frame, m/s (2 dp); null when unknown |
+| `speed_source` | string or null | Optional. `gps` (the app's use-GPS-speed setting, a fix under 5 s old) or `camera` (the road fit of the police motion check or the shoulder rule) |
+| `travelled_m` | float or null | Optional. Distance driven between the first hit and the event, the speed integrated over the frame times (1 dp); null when the speed was unknown for any frame in between |
 | `schema` | int | Bump when a field changes meaning |
 | `waze_category`, `waze_subcategory` | string | Informational; the macro does not need them |
+
+The four offset fields are for the report-offset measurement ([sprint2.md](sprint2.md), item 5) and stay inside the JSON: the broadcast extras below are unchanged. They are optional on every reader: `HazardEvent.from_dict()` / `HazardEvent.fromJson()`, and with them the app's TCP server, accept an event without them, as an older Pi sends it, and ignore keys they do not know. `schema` stays 1.
 
 ### hazard_type values
 
@@ -157,9 +164,37 @@ For the Pi variant the phone app runs a TCP server on port **8765**. The Pi conn
 
 For a label with a floor the higher of the floor and the general 0.40 applies, so a floor can only raise the bar. The defaults are the same in `wazeomatic/report_manager.py` and the app's `ReportManager.kt`.
 
-The pipeline's global cooldown used to be 5 s. The macro files at most one report per minute in total, so a second hazard type that qualified inside that minute was broadcast and then dropped by the macro without a trace. The global cooldown is now 60 s, the same as the macro's guard: such a hazard is not sent, and it is counted instead (`held_back` in the `run_video` stats, `heldBack` in the app), once per hazard type per cooldown window.
+The pipeline's global cooldown used to be 5 s. The macro files at most one report per minute in total, so a second hazard type that qualified inside that minute was broadcast and then dropped by the macro without a trace. The global cooldown is now 60 s, the same as the macro's guard: such a hazard is not sent, and it is counted instead (held back for `cooldown`, see below), once per hazard type per cooldown window.
 
 Both sides guard independently, so a fault on one side cannot cause a burst of reports.
+
+## Loss accounting
+
+Every hazard that qualifies in the report manager (enough hits in the window, its own 60 s per-type cooldown over) ends as exactly one of these, and is counted under that name on both pipelines:
+
+| Outcome | Reason | When |
+|---|---|---|
+| `broadcast` | - | Handed to the macro: the intent was sent (app), or every sink took it (desktop). A dry run counts here too; the drive log's start line says whether the run was a dry run |
+| `held_back` | `cooldown` | Another hazard type was sent less than 60 s ago (the global cooldown); counted once per hazard type per cooldown window |
+| `held_back` | `waze` | The Waze reader saw the same hazard on the Waze screen nearby; the drive log line carries the Waze alert |
+| `held_back` | `send_error` | `sendBroadcast` threw (app), or a sink returned failure or raised (desktop: a TCP sink with no connection, an `adb` broadcast that failed, an HTTP error) |
+
+So `qualified = broadcast + held back`, reason by reason. A reason added later (a new hold point in the report manager) is counted and logged under its own name the same way. Events that come over TCP from the Pi skip the phone's report manager and are counted when the app's reporter takes them. The app shows the counts in its status line ("qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)"); the desktop has them as `qualified`, `broadcast` and `held_back_by_reason` in the `run_video` stats; and both write them, one line per hazard, to the drive log (below).
+
+What the counts cannot see, because Android gives the sender no word on delivery: a broadcast nobody receives (MacroDroid killed, its accessibility service off, a wrong target package) and the macro's own constraints (Waze not in the foreground, the one-report-per-minute guard). These count as `broadcast`; the macro's log and the screen recording tell them apart from a report that reached the confirm sheet.
+
+### Drive log
+
+One file per run, named by its start time, `drive_<yyyyMMdd_HHmmss>.jsonl`: in the app's external files dir (`/sdcard/Android/data/com.wazeomatic.detector/files/`, next to `events.jsonl`; no permission needed), or where `run_video --drive-log PATH` says (a directory gets a new file). One JSON object per line:
+
+```json
+{"record":"start","log":1,"ts":1764331503.0,"source":"camera","dry_run":true,"target_package":null,"gps_speed":true,"waze_reader":false}
+{"record":"event","t":5123.4,"outcome":"broadcast","reason":null,"event":{...the event JSON...}}
+{"record":"event","t":5161.0,"outcome":"held_back","reason":"waze","event":{...},"waze":{...the Waze alert...}}
+{"record":"summary","ts":1764332710.5,"ended":"stopped","frames":7012,"qualified":2,"broadcast":1,"held_back_by_reason":{"cooldown":0,"waze":1,"send_error":0},"travelled_m":18234.1,"speed_known_s":1150.2,"frame_time_s":1201.7}
+```
+
+`t` is the frame time (the camera's or the clip's clock, the same clock as `since_first_seen_s`); `ts` and the event's `ts` are Unix seconds. The summary is written when the run stops (`ended`: `stopped`, `restarted` or `time_limit` in the app, `completed`, `interrupted` or `error` on the desktop); `travelled_m` and `speed_known_s` cover the frames with a known speed out of `frame_time_s`. No positions are written. `python tools/drive_report.py <file or folder>` (a folder: its `drive_*.jsonl`) prints one row per hazard (time, hazard type, first sighting to event, speed, distance, outcome) and the totals, and exits 1 when the summary does not agree with the lines.
 
 ## Troubleshooting
 

@@ -8,6 +8,9 @@
   which lets the desktop simulator drive MacroDroid or the mock Waze app with no
   detector app installed.
 * ``HttpSink`` - MacroDroid webhook fallback (needs internet) or any local HTTP endpoint.
+
+``send`` returns False when the event did not get through (no TCP connection, adb or HTTP error); the pipeline then
+counts it as held back for ``send_error`` (drive_log.py). None or True is success.
 """
 from __future__ import annotations
 
@@ -26,9 +29,10 @@ from .schema import INTENT_ACTION, HazardEvent
 
 
 class StdoutSink:
-    def send(self, ev: HazardEvent) -> None:
+    def send(self, ev: HazardEvent) -> bool:
         sys.stdout.write(ev.to_json() + "\n")
         sys.stdout.flush()
+        return True
 
     def close(self) -> None:
         pass
@@ -40,9 +44,10 @@ class JsonlSink:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._f = self.path.open("a", encoding="utf-8")
 
-    def send(self, ev: HazardEvent) -> None:
+    def send(self, ev: HazardEvent) -> bool:
         self._f.write(ev.to_json() + "\n")
         self._f.flush()
+        return True
 
     def close(self) -> None:
         self._f.close()
@@ -71,19 +76,21 @@ class TcpSink:
             self._next_try = time.time() + self.retry_s
             return False
 
-    def send(self, ev: HazardEvent) -> None:
+    def send(self, ev: HazardEvent) -> bool:
         if not self._connect():
             self.dropped += 1
-            return
+            return False
         try:
             assert self._sock is not None
             self._sock.sendall((ev.to_json() + "\n").encode("utf-8"))
             self.sent += 1
+            return True
         except OSError as e:
             print(f"[tcp] send failed: {e}", file=sys.stderr)
             self.dropped += 1
             self.close()
             self._next_try = time.time() + self.retry_s
+            return False
 
     def close(self) -> None:
         if self._sock is not None:
@@ -120,14 +127,16 @@ class AdbBroadcastSink:
         cmd += ["--es", "dry_run", "true" if self.dry_run else "false"]
         return cmd
 
-    def send(self, ev: HazardEvent) -> None:
+    def send(self, ev: HazardEvent) -> bool:
         cmd = self.command(ev)
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
             if r.returncode != 0:
                 print(f"[adb] broadcast failed: {r.stderr.strip() or r.stdout.strip()}", file=sys.stderr)
+            return r.returncode == 0
         except (OSError, subprocess.TimeoutExpired) as e:
             print(f"[adb] {shlex.join(cmd)} -> {e}", file=sys.stderr)
+            return False
 
     def close(self) -> None:
         pass
@@ -139,7 +148,7 @@ class HttpSink:
     def __init__(self, url: str, method: str = "POST", timeout: float = 5.0):
         self.url, self.method, self.timeout = url, method.upper(), timeout
 
-    def send(self, ev: HazardEvent) -> None:
+    def send(self, ev: HazardEvent) -> bool:
         try:
             if self.method == "GET":
                 q = urllib.parse.urlencode(ev.intent_extras())
@@ -149,8 +158,10 @@ class HttpSink:
                 req = urllib.request.Request(self.url, data=ev.to_json().encode("utf-8"), method="POST",
                                              headers={"Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=self.timeout).read()
+            return True
         except Exception as e:  # noqa: BLE001 - never let a sink kill the pipeline
             print(f"[http] {self.url}: {e}", file=sys.stderr)
+            return False
 
     def close(self) -> None:
         pass

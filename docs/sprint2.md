@@ -66,14 +66,47 @@ and how well it is measured is in [waze-coverage.md](waze-coverage.md).
 
 ## What the report offset is made of
 
-Nobody has measured it; these are the parts, from the code, so that item 5 has something to check
-against. The camera is sampled at up to 6 frames a second on the phone, so three hits inside a
-ten-frame window take between about 0.5 s and 1.7 s. The macro then taps the report button, the
-category and the subtype with waits of about a second each. Waze pins the report at the position of
-the phone when the sheet sends, which in a live run is after its own countdown of a few seconds.
+Nobody has measured it on a drive yet. These are the parts, and what the app now records of each, so
+that item 5 can be read off the drive of item 4.
+
+1. **First sighting to event, in the app.** Every event carries `since_first_seen_s`: the frame time
+   from the first hit of the run of hits that qualified to the frame where it qualified. A run starts
+   again after a whole window (10 frames) without a hit; with spatial tracking it is the reporting
+   tracklet's own first hit. At up to 6 frames a second on the phone, three hits take two to nine
+   frame intervals, 0.33 s to 1.5 s, and longer when sparse hits keep a run alive without three of
+   them falling in one window. Police needs two hits. A hazard that qualified during the global
+   cooldown is held back and reported, if it is still in view, when the minute is over; its
+   `since_first_seen_s` then includes the wait (`tools/drive_report.py` marks such a broadcast "late").
+2. **Speed and distance in that time.** `speed_mps` is our speed at the event: GPS (`speed_source`
+   `gps`) with the `use_gps_speed` setting on and a fix under 5 s old, otherwise the camera's road
+   fit (`camera`), made about once a second by the police motion check (and by the shoulder rule when
+   it is on); it reads about 0.87 of the true speed and is not made while the car stands. A sample
+   counts for 3 s. `travelled_m` is that speed integrated over the frame intervals from the first hit
+   to the event, and null when the speed was unknown for any interval in between. No positions are
+   recorded; `lat` and `lon` stay empty.
+3. **Event to confirm sheet, in the macro.** The macro taps the report button, the category and the
+   subtype with waits of about a second each. The app cannot see this part; the event's `ts` (phone
+   clock) lines the drive log up with the macro's log and the screen recording of item 4.
+4. **Confirm sheet to pin, in Waze.** Waze pins the report at the position of the phone when the sheet
+   sends, which in a live run is after its own countdown of a few seconds. Dry runs stop before it, so
+   this part stays an estimate.
+
 At 100 km/h every second is 28 m, so the pin is plausibly 100 m or more past where the hazard was
-first seen, plus however far ahead it was. The event JSON has `lat` and `lon` fields that are not
-filled in; filling them at first detection is the obvious first step if the offset matters.
+first seen, plus however far ahead it was. Each run of the app writes a drive log
+(`drive_<start time>.jsonl` in the app's files folder, format in
+[pipeline-to-macro.md](pipeline-to-macro.md#drive-log)); `python tools/drive_report.py <log>` gives the
+table item 5 needs (time, hazard type, first sighting to event, speed, distance, outcome) and the
+totals item 9 needs (qualified = broadcast + held back by reason). The desktop pipeline writes the same
+log with `run_video --drive-log`.
+
+Desktop check on `assets/videos/uk_dashcam_006_1080p.mp4` (3 min, every third frame, the default
+hazard, COCO, vehicle and weather models, `--drive-side left --clip-clock`, no GPS): one hazard qualified (a cone, Construction, at 1:15.7) and was
+broadcast, 0.2 s after its first hit (three hits in a row at 10 frames a second); no speed at the
+event, because without GPS the camera's road fit covered only 27 s of the 180 s (15 %). The fit gave
+18 samples in the 3 minutes, none between 41 s and 110 s or after 112 s (it is skipped while the ego
+state reads stationary and whenever the fit fails its checks), and neighbouring samples disagree
+(58.6, 45.1, 25.0 and 69.7 km/h within 2 s). A drive for item 5 should therefore run with
+`use_gps_speed` on; the camera speed is a fallback, not a measurement.
 
 ## Risks
 
