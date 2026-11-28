@@ -65,9 +65,11 @@ def phone():
 
     def on_event(ev):
         with lock:
+            srv.events.append(ev)
             return admit_event(rm, ev, tally)
     srv = RecordingListener(0, on_event, token="pi-secret-1", host="127.0.0.1")
     srv.tally = tally
+    srv.events = []
     srv.start()
     assert srv.wait_listening() > 0
     yield srv, rm
@@ -113,7 +115,7 @@ def test_lines_on_the_wire_are_what_the_app_parses(phone):
     getters = kotlin_from_json_getters()
     # the fields the app reads; a new one on either side must be added to both (and here)
     assert set(getters) == {"hazard_type", "confidence", "source", "ts", "frame_index", "bbox", "label", "lat",
-                            "lon", "schema"}
+                            "lon", "since_first_seen_s", "speed_mps", "speed_source", "travelled_m", "schema"}
     kt_schema = int(re.search(r"SCHEMA_VERSION\s*=\s*(\d+)", SCHEMA_KT.read_text(encoding="utf-8")).group(1))
     hazard_types = kotlin_hazard_types()
     assert srv.lines
@@ -139,6 +141,18 @@ def test_lines_on_the_wire_are_what_the_app_parses(phone):
             else:
                 raise AssertionError(f"Schema.kt reads {key} with get{getter}: teach this test that type")
         assert isinstance(o["bbox"], list) and isinstance(o["frame_index"], int)
+
+
+def test_the_pis_report_offset_reaches_the_phone(phone):
+    srv, _ = phone
+    run_pi(srv.local_port, "pi-secret-1", frames=6)
+    assert srv.events and len(srv.events) == len(srv.lines)
+    offset = ("since_first_seen_s", "speed_mps", "speed_source", "travelled_m")
+    for line, ev in zip(srv.lines, srv.events):
+        o = json.loads(line)
+        # the Pi times its own sightings; the phone keeps them as sent (its drive log shows the Pi's offset)
+        assert o["since_first_seen_s"] is not None
+        assert tuple(getattr(ev, k) for k in offset) == tuple(o.get(k) for k in offset)
 
 
 def test_token_field_name_matches_the_app():

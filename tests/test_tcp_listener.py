@@ -354,11 +354,17 @@ def test_line_reader_splits_lines_and_keeps_the_last_one():
 
 def test_event_from_json_reads_what_the_app_reads():
     ev = HazardEvent(hazard_type="POLICE", confidence=0.91, source="pi", ts=12.5, frame_index=3,
-                     bbox=(0.1, 0.2, 0.3, 0.4), label="police_vehicle", lat=38.9, lon=-95.2)
+                     bbox=(0.1, 0.2, 0.3, 0.4), label="police_vehicle", lat=38.9, lon=-95.2,
+                     since_first_seen_s=1.25, speed_mps=13.4, speed_source="gps", travelled_m=16.8)
     assert event_from_json(ev.to_json()) == ev
     bare = event_from_json('{"hazard_type": "CRASH"}')
     assert (bare.confidence, bare.source, bare.frame_index, bare.bbox) == (1.0, "pi", None, None)
+    # a sender from before the report offset: the four fields are simply absent
+    old = event_from_json('{"hazard_type":"POLICE","confidence":0.9,"source":"pi","ts":5.0,"frame_index":3,'
+                          '"bbox":null,"label":"police_vehicle","lat":null,"lon":null,"schema":1}')
+    assert (old.frame_index, old.label) == (3, "police_vehicle")
+    assert (old.since_first_seen_s, old.speed_mps, old.speed_source, old.travelled_m) == (None, None, None, None)
     for bad in ['[1]', '{"hazard_type": 5}', '{"hazard_type": "POLICE", "bbox": [1, 2]}',
-                '{"hazard_type": "POLICE", "confidence": "high"}']:
+                '{"hazard_type": "POLICE", "confidence": "high"}', '{"hazard_type": "POLICE", "speed_mps": "fast"}']:
         with pytest.raises(ValueError):
             event_from_json(bad)

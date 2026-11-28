@@ -55,8 +55,9 @@ def is_local_peer(addr: Optional[str]) -> bool:
 
 
 def event_from_json(line: str, default_source: str = "pi") -> HazardEvent:
-    """One event line as the app reads it (HazardEvent.fromJson in Schema.kt): the same fields and defaults.
-    Raises ValueError for anything the app answers with "error ..."."""
+    """One event line as the app reads it (HazardEvent.fromJson in Schema.kt): the same fields and defaults, the
+    report offset fields included (an older sender without them gives None). Raises ValueError for anything the
+    app answers with "error ..."."""
     try:
         o = json.loads(line)
     except json.JSONDecodeError as e:
@@ -89,6 +90,10 @@ def event_from_json(line: str, default_source: str = "pi") -> HazardEvent:
             label=str(o["label"]) if has("label") else None,
             lat=float(o["lat"]) if has("lat") else None,
             lon=float(o["lon"]) if has("lon") else None,
+            since_first_seen_s=float(o["since_first_seen_s"]) if has("since_first_seen_s") else None,
+            speed_mps=float(o["speed_mps"]) if has("speed_mps") else None,
+            speed_source=str(o["speed_source"]) if has("speed_source") else None,
+            travelled_m=float(o["travelled_m"]) if has("travelled_m") else None,
             schema=int(o["schema"]) if has("schema") else SCHEMA_VERSION,
         )
     except (TypeError, ValueError) as e:

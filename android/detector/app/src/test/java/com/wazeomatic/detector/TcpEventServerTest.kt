@@ -305,6 +305,21 @@ class TcpEventServerTest {
     }
 
     @Test
+    fun theReportOffsetOfAPiEventReachesThePhone() {
+        val s = server()
+        val c = Client(s.localPort)
+        val pi = HazardEvent("POLICE", 0.9, source = "pi", ts = 5.0, frameIndex = 3, label = "police_vehicle",
+            sinceFirstSeenS = 1.25, speedMps = 13.4, speedSource = "gps", travelledM = 16.8)
+        assertEquals("ok sent", c.ask(pi.toJson()))
+        // a sender from before the report offset: the four fields are simply absent
+        assertEquals("ok sent", c.ask("{\"hazard_type\":\"CRASH\",\"source\":\"pi\",\"ts\":6.0}"))
+        assertEquals(2, got.size)
+        assertEquals(pi, got[0])
+        val old = got[1]
+        assertNull(old.sinceFirstSeenS); assertNull(old.speedMps); assertNull(old.speedSource); assertNull(old.travelledM)
+    }
+
+    @Test
     fun localPeers() {
         fun local(a: String) = TcpEventServer.isLocalPeer(InetAddress.getByName(a))
         for (a in listOf("127.0.0.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "192.168.43.1", "169.254.7.7",
