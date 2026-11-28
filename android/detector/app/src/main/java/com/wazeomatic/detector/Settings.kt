@@ -1,7 +1,9 @@
 package com.wazeomatic.detector
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
+import android.util.Log
 
 /**
  * User settings, stored in SharedPreferences. Launch extras (am start --es/--ez/--ef/--ei)
@@ -162,6 +164,7 @@ data class Settings(
             .putString("drive_side", driveSide)
             .putBoolean("use_gps_speed", useGpsSpeed)
             .putString("camera_geometry", cameraGeometry)
+            .putInt(VERSION_KEY, SETTINGS_VERSION)
             .apply()
     }
 
@@ -268,12 +271,44 @@ data class Settings(
                 if (kv.size == 2 && kv[0].isNotEmpty() && kv[1] in Schema.HAZARD_TYPES) kv[0] to kv[1] else null
             }.toMap()
 
+        /**
+         * Schema of the stored settings, kept under [VERSION_KEY]. Raise it, with a step in [migrate], when a changed
+         * default must reach installs that already stored the old value. Builds before the key count as version 0.
+         */
+        const val SETTINGS_VERSION = 1
+        const val VERSION_KEY = "settings_version"
+
+        /**
+         * The keys of [stored] to remove from settings written at schema [storedVersion], so each falls back to the
+         * current default. To version 1: the TCP listener is off by default now, while older builds stored every
+         * key (tcp = true among them) as soon as the settings screen opened.
+         */
+        fun migrate(stored: Map<String, *>, storedVersion: Int): Set<String> {
+            val drop = mutableSetOf<String>()
+            if (storedVersion < 1) drop += "tcp"
+            return drop.filterTo(mutableSetOf()) { it in stored }
+        }
+
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        /** The preferences, brought up to [SETTINGS_VERSION] first (see [migrate]). */
+        private fun migrated(ctx: Context): SharedPreferences {
+            val p = prefs(ctx)
+            val v = p.getInt(VERSION_KEY, 0)
+            if (v < SETTINGS_VERSION) {
+                val drop = migrate(p.all, v)
+                val e = p.edit()
+                drop.forEach { e.remove(it) }
+                e.putInt(VERSION_KEY, SETTINGS_VERSION).apply()
+                if (drop.isNotEmpty()) Log.i("Settings", "settings v$v to v$SETTINGS_VERSION: $drop back to the default")
+            }
+            return p
+        }
 
         fun reset(ctx: Context) = prefs(ctx).edit().clear().apply()
 
         fun load(ctx: Context): Settings {
-            val p = prefs(ctx)
+            val p = migrated(ctx)
             val d = Settings()
             return Settings(
                 source = p.getString("source", d.source) ?: d.source,

@@ -315,7 +315,8 @@ The listener is a door into the phone's report path, so the defaults are cautiou
 here plainly.
 
 - **Off by default.** The TCP listener setting starts off. Only the TCP events only source, or the switch,
-  opens the port.
+  opens the port. Older builds had it on and stored that, so an upgrade from one switches the listener off
+  once; switch it on again if the Pi feeds the Camera or Video source.
 - **Local peers only.** The app serves only loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7),
   link-local and site-local addresses. On mobile data the phone can have a public address, IPv6 especially,
   and anything outside those ranges gets `error not local`.
