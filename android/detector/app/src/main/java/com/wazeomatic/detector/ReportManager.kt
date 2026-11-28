@@ -71,6 +71,19 @@ val SCENE_COOLDOWNS: Map<String, Double> = mapOf(
     "HAZARD_ON_ROAD_TRAFFIC_LIGHT" to 600.0,
 )
 
+/** What [ReportManager.admit] decided about an event from another pipeline; TcpEventServer answers "ok <outcome>".
+ *  Same words as ADMIT_* in report_manager.py. */
+object Admit {
+    /** Send it: it took this minute's report. */
+    const val SENT = "sent"
+    /** The same hazard type was reported (or confirmed) within its cooldown. */
+    const val COOLDOWN = "cooldown"
+    /** Another report holds the global cooldown; counted in heldBack. */
+    const val HELD_BACK = "held_back"
+    /** Waze already shows it nearby; counted in alreadyReported. */
+    const val CONFIRMED = "confirmed"
+}
+
 /** A hazard that qualified while Waze already showed the same report nearby: counted, not sent. */
 data class Confirmation(
     val hazardType: String,
@@ -110,8 +123,10 @@ class ReportManager(
     val source: String = "phone",
     /** Read-only view of the Waze screen: a hazard Waze already shows nearby is a confirmation, not a new report. */
     private val waze: WazeAlerts? = null,
-    /** Holds types back while it says so (light_guard.py / [LightGuard]); a held type is counted once per its cooldown. */
-    private val guard: ReportGuard? = null,
+    /** Holds types back while it says so (light_guard.py / [LightGuard]); a held type is counted once per its cooldown.
+     *  Only [update] asks it: events from TCP ([admit]) come from another camera, with its own light. A Pipeline
+     *  sets its guard here when it is handed a manager without one. */
+    @Volatile var guard: ReportGuard? = null,
     // last, so tests can pass the clock as a trailing lambda
     private val clock: () -> Double = ::nowSeconds,
 ) {
@@ -289,6 +304,41 @@ class ReportManager(
      *  next to its own counter, so the log and the counters agree. */
     private fun hold(reason: String, ev: HazardEvent, waze: WazeAlert? = null) {
         heldNow.add(HeldBack(ev, reason, waze))
+    }
+
+    /**
+     * An event another pipeline already trusts (the Pi over TCP, after its own persistence rule) against this
+     * manager's budget: the per-type cooldown, the Waze check and the global cooldown of [update], in that order,
+     * on this manager's clock (the sender's ts is not used for timing), with a hazard held back here counted in
+     * [heldBack] once per type per window like one of our own. Returns [Admit.SENT] when the caller should send
+     * [ev]; then the event holds the type's and the global cooldown, so the phone's own detections and the Pi's
+     * share one report a minute. A held-back event is not kept for later: the sender has already spent its own
+     * cooldown on it. Twin of ReportManager.admit in report_manager.py.
+     */
+    fun admit(ev: HazardEvent): String {
+        val now = clock()
+        val hazard = ev.hazardType
+        val tr = tracks.getOrPut(hazard) { Track() }
+        if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) return Admit.COOLDOWN
+        val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
+        if (cover != null) {
+            alreadyReported++
+            confirmationList.add(Confirmation(hazard, ev.confidence, ev.label ?: "", now, frame, cover))
+            tr.lastEmittedTs = now
+            tr.hits.clear()
+            tr.tracklets.clear()
+            return Admit.CONFIRMED
+        }
+        if (now - lastGlobalTs < cfg.globalCooldownS) {
+            if (held.add(hazard)) heldBack++
+            return Admit.HELD_BACK
+        }
+        tr.lastEmittedTs = now
+        lastGlobalTs = now
+        held.clear()
+        tr.hits.clear()
+        tr.tracklets.clear()
+        return Admit.SENT
     }
 
     fun hazardFor(d: Detection): String? {

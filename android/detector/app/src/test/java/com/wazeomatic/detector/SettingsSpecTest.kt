@@ -113,6 +113,11 @@ class SettingsSpecTest {
         assertNull(port.validate("8765"))
         assertNotNull(port.validate("80"))
         assertNotNull(port.validate("abc"))
+        val token = specs.first { it.key == "tcp_token" } as SettingSpec.Text
+        assertNull(token.validate(""))
+        assertNull(token.validate("pi-hotspot-2026"))
+        assertNotNull(token.validate("short"))
+        assertNotNull(token.validate("has a space"))
         val floors = specs.first { it.key == "report_class_conf" } as SettingSpec.Text
         assertNull(floors.validate(Settings().reportClassConf))
         assertNull(floors.validate(""))

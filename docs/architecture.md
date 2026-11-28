@@ -88,7 +88,7 @@ Files: [01_component.mmd](diagrams/01_component.mmd), [02_sequence.mmd](diagrams
 
 | Component | Where | Responsibility |
 |-----------|-------|----------------|
-| Frame source | `android/detector`, `wazeomatic/run_video.py` | Camera frames, an MP4 file, or the emulator webcam. Samples frames at the rate inference can keep up with. |
+| Frame source | `android/detector`, `wazeomatic/run_video.py`, `wazeomatic/sources.py` | Camera frames, an MP4 file, or the emulator webcam; on the Pi the camera module (picamera2) or a USB camera (V4L2). Samples frames at the rate inference can keep up with; a live camera always hands over its newest frame. |
 | Preprocessor | `wazeomatic/detector.py` (`letterbox`, `to_input_tensor`), Kotlin mirror in the app | Aspect-preserving resize and pad to the model's input size (grey 114), BGR to RGB, scale to [0, 1], NCHW float32. The size is read from each model's input shape: 640 px for the hazard model, 416 px for the COCO model. |
 | Detectors | `OnnxDetector` | Two YOLO11n ONNX models: the fine-tuned seven-class hazard model (pothole, cone, construction_sign, delineator, barricade, worker, debris) and stock COCO (vehicles, people, animals). Decodes `[1, 4+nc, N]` output, per-class NMS, returns normalised boxes. The two models run side by side on their own threads. |
 | Two-pass zoom | `ZoomDetector` in `wazeomatic/detector.py`, `ZoomCrop.kt` | Runs the hazard model a second time on a crop of the road ahead (default `0.25,0.35,0.75,0.75` as frame fractions), maps the boxes back and merges both passes with per-class NMS. On by default in `run_video.py` and the app. The COCO model is not zoomed unless `--zoom-coco` / `zoom_coco` is set. |
@@ -101,7 +101,8 @@ Files: [01_component.mmd](diagrams/01_component.mmd), [02_sequence.mmd](diagrams
 | Waze reader | `wazeomatic/waze_reader.py` (adb, desktop), `WazeWatcherService.kt` (accessibility, phone) | Reads Waze's alert cards, never taps. An event Waze already shows nearby is logged as a confirmation instead of being sent. |
 | Report Manager | `wazeomatic/report_manager.py`, Kotlin mirror | Turns per-frame detections into rare events. See below. |
 | Hazard schema | `wazeomatic/schema.py` | Hazard keys, Waze menu mapping, model-class mapping, event JSON and Intent extras. Single source of truth. |
-| Sinks | detector app, `run_video --sink` | Broadcast Intent (phone), TCP (Pi to phone), stdout, JSON lines file, adb and HTTP (desktop testing). |
+| Sinks | detector app, `run_video --sink` | Broadcast Intent (phone), TCP (Pi to phone, waits for the app's answer), stdout, JSON lines file, adb and HTTP (desktop testing). |
+| TCP listener | `TcpEventServer.kt` in the app, `wazeomatic/tcp_listener.py` (the same for a desktop) | Takes JSON-lines events from the Pi on port 8765: optional shared token, local peers only, line, client and idle limits. Every event goes through the phone's Report Manager (`admit`), so the Pi and the phone's own camera share one budget; each line gets an `ok <outcome>` or `error <reason>` answer. Off by default ([raspberry-pi.md](raspberry-pi.md)). |
 | MacroDroid macro | phone, see [macro guide](../android_setup/macro_setup_guide.md) | Receives the event, checks Waze is in the foreground and the one-per-minute guard, taps the report menu. |
 | Mock Waze | `android/mockwaze` | Look-alike of the 2024 Waze report flow (same labels, tile order, layout and auto-send timing), logs which report was "sent". Used for automated runs. |
 
@@ -187,7 +188,7 @@ The full class diagram (frame sources, the pipeline loop and each sink) is in [0
 5. **Cooldown:** after an event, that hazard type is muted for 60 s, and no event of any type is sent for 60 s. The global cooldown matches the macro's one-report-per-minute guard. A hazard that qualifies while another report's cooldown is running is held back for `cooldown` instead of being sent and dropped by the macro; one that the Waze reader already sees on the Waze screen is held back for `waze`. When the minute is up, the type reported longest ago goes first, so a work zone that qualifies all along does not take every minute from a pothole or a police car that shows up later.
    Every event carries its report offset: the frame time from the first hit of the run that qualified (`since_first_seen_s`), our speed at the event (`speed_mps`, from GPS or the camera's road fit) and the distance driven in between (`travelled_m`), from the `Odometer` (`wazeomatic/odometer.py`, `Odometer.kt`). No positions are recorded.
 6. **Heuristic (experimental):** a vehicle in the right-hand shoulder region whose box grows by 1.35x across the window counts as stopped.
-7. The resulting `HazardEvent` is delivered as a broadcast Intent (or JSON over TCP from the Pi, which the phone app turns into the same broadcast). Each qualified hazard, sent or held back, is one line of the run's drive log (`wazeomatic/drive_log.py`, `DriveLog.kt`); a broadcast that could not be sent is held back for `send_error`. So qualified = broadcast + held back, reason by reason: the app's status line and the `run_video` stats show these counts ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)).
+7. The resulting `HazardEvent` is delivered as a broadcast Intent. From the Pi it goes as JSON over TCP; the phone app puts it through its own Report Manager (the same cooldowns, on the phone's clock) and turns the ones it admits into the same broadcast. Each qualified hazard, sent or held back, from the camera or over TCP, is one line of the run's drive log (`wazeomatic/drive_log.py`, `DriveLog.kt`); a broadcast that could not be sent is held back for `send_error`. So qualified = broadcast + held back, reason by reason: the app's status line and the `run_video` stats show these counts ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)).
 8. The macro maps `hazard_type` to taps in Waze. It has its own one-report-per-minute guard and a Waze-foreground check.
 
 Spatial tracking (hits must come from boxes that overlap frame to frame) is implemented in the Report Manager but off by default (`track_iou` 0).
@@ -196,16 +197,16 @@ The contract between steps 7 and 8 is specified in [pipeline-to-macro.md](pipeli
 
 ## Deployment variants
 
-| | Phone only (sprint 1 target) | Pi camera + phone (later) |
+| | Phone only (sprint 1 target) | Pi camera + phone (built, not yet run on a Pi) |
 |---|---|---|
-| Camera | Phone rear camera in a windscreen mount | Pi camera module on the Pi |
-| Inference | Detector app, ONNX Runtime Android, XNNPACK CPU provider | Python `wazeomatic` package with ONNX Runtime CPU on the Pi |
-| Model | fp32 ONNX: hazard model at 640 px, COCO model at 416 px | The same ONNX files |
-| Delivery | In-process to broadcast | NDJSON over TCP port 8765 on the local network or phone hotspot; phone app re-broadcasts |
+| Camera | Phone rear camera in a windscreen mount | Pi camera module (picamera2) or a USB camera (V4L2) on the Pi |
+| Inference | Detector app, ONNX Runtime Android, XNNPACK CPU provider | Python `wazeomatic` package (`run_video --picamera`) with ONNX Runtime CPU on the Pi, as a systemd service ([tools/pi/](../tools/pi/)) |
+| Model | The open-shape int8 copies when they exist (`hazard_yolo11n_dyn.qdq.onnx`, `coco_yolo11n_dyn.qat.qdq.onnx`), else fp32; 640 px hazard, 416 px COCO, at the frame's aspect | The same files, with `--rect` |
+| Delivery | In-process to broadcast | NDJSON over TCP port 8765 on the phone's hotspot (or a shared Wi-Fi), optional token; the phone app answers each line, puts the event through its own Report Manager and broadcasts what it admits |
 | Waze UI | MacroDroid on the same phone | MacroDroid on the phone (unchanged) |
-| Main limit | Thermal and battery while also running Waze | CPU latency on the Pi |
+| Main limit | Thermal and battery while also running Waze | CPU latency on the Pi (not measured yet) |
 
-The same fp32 640 px hazard ONNX file runs everywhere, so the desktop numbers, emulator runs and on-device runs all test the same model and the same post-processing. An int8 copy and smaller input sizes are not exported for the seven-class model; the int8 and 320/416 px hazard files in `models/` are older four-class models kept for comparison ([models/README.md](../models/README.md)).
+The phone, the desktop and the Pi run the same model files and the same post-processing, so the desktop numbers, emulator runs and on-device runs all test the same thing. The Android build bundles the int8 open-shape detectors when they exist (`build.gradle.kts`); the desktop runs them with `--hazard-model ... --coco-model ... --rect`, and the Pi's service does the same. The `hazard_yolo11n_320`, `_416`, `_640`, `_640b` and `_640c` files and their `.int8` copies are older four-class models kept for comparison ([models/README.md](../models/README.md#retired-files)). Setting up the Pi: [raspberry-pi.md](raspberry-pi.md).
 
 ## Safety design
 

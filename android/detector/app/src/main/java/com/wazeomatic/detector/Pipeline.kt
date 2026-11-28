@@ -17,7 +17,11 @@ import java.util.concurrent.Executors
  * optional assets; without them that part is off and [modelStatus] says so.
  * process() must only be called from one thread at a time (the frame source's thread).
  */
-class Pipeline(ctx: Context, private val settings: Settings, private val reporter: Reporter) : Closeable {
+class Pipeline(
+    ctx: Context, private val settings: Settings, private val reporter: Reporter,
+    /** The ReportManager to start with; DetectorService passes the one its TCP listener already uses. */
+    initialReports: ReportManager? = null,
+) : Closeable {
     val detectors: List<OnnxDetector>
     /** Hazard models that are fused into one result (hazard.onnx [+ hazard2.onnx]). */
     val hazardMembers: List<OnnxDetector>
@@ -44,7 +48,11 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     }
 
     // guarded by itself: frames and the debug injection can arrive on different threads
-    @Volatile private var reportManager = newReportManager()
+    // a manager handed in (DetectorService's, which TCP events already use) takes this pipeline's light guard: it
+    // holds the camera's own hazards in the dark, never the events admitted from TCP (ReportManager.admit)
+    @Volatile private var reportManager = (initialReports ?: newReportManager()).also { if (it.guard == null) it.guard = lightGuard }
+    /** The ReportManager in use (inject(reset = true) replaces it); events from TCP are admitted through it too. */
+    val reports: ReportManager get() = reportManager
     /** Events not sent because Waze already showed the same report nearby. */
     val alreadyReported: Int get() = reportManager.alreadyReported
     /** Qualified and not sent, by reason ("cooldown", "waze", "dark"); see ReportManager.heldBackByReason. */
@@ -309,10 +317,7 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     /** "Dark: pothole, ... reports paused" for the status line while the light guard holds reports back, else null. */
     fun lightStatus(): String? = lightGuard?.status()
 
-    private fun newReportManager() = ReportManager(
-        settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null,
-        guard = lightGuard,
-    )
+    private fun newReportManager() = newReportManager(settings, lightGuard)
 
     /**
      * One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat, and what
@@ -381,6 +386,12 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         private const val TAG = "Wazeomatic"
         const val PERF_TAG = "WazeomaticPerf"
         const val VEHICLE_TAG = "WazeomaticVehicle"
+
+        /** The phone's ReportManager for [settings]: the pipeline's, and the one TCP events go through. */
+        fun newReportManager(settings: Settings, guard: ReportGuard? = null) = ReportManager(
+            settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null,
+            guard = guard,
+        )
 
         /**
          * The bundled asset, or in a debug build <external files>/models/<name> when that exists, so a model can be

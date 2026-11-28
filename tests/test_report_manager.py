@@ -1,5 +1,7 @@
-from wazeomatic.report_manager import DEFAULT_LABEL_FLOORS, ReportConfig, ReportManager
-from wazeomatic.schema import Detection
+from wazeomatic.report_manager import (ADMIT_CONFIRMED, ADMIT_COOLDOWN, ADMIT_HELD_BACK, ADMIT_SENT,
+                                       DEFAULT_LABEL_FLOORS, ReportConfig, ReportManager)
+from wazeomatic.schema import Detection, HazardEvent
+from wazeomatic.waze_reader import WazeAlert, WazeAlerts, WazeScreen
 
 
 class FakeClock:
@@ -201,3 +203,70 @@ def test_police_needs_two_hits_by_default():
     assert rm.update([cop, cone]) == []
     out = rm.update([cop, cone])
     assert [e.hazard_type for e in out] == ["POLICE"]          # the cone still needs its third hit
+
+
+# ---------------------------------------------------------------- admit: events from the Pi (ReportManagerTest.kt)
+
+def pi_event(hazard, ts=5.0):
+    return HazardEvent(hazard_type=hazard, confidence=0.8, source="pi", ts=ts, label="cone")
+
+
+def test_admit_sends_then_shares_the_global_cooldown_with_the_phone():
+    rm, clock = make(min_hits=1)
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_SENT
+    # the phone's own pothole now waits for the same minute, and is counted once
+    for _ in range(3):
+        assert rm.update([det(conf=0.7)]) == []
+    assert rm.held_back == 1
+    clock.advance(61)
+    assert len(rm.update([det(conf=0.7)])) == 1
+
+
+def test_admit_is_held_back_by_the_phones_report_and_counted_once():
+    rm, clock = make(min_hits=1)
+    assert len(rm.update([det(conf=0.7)])) == 1
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_HELD_BACK
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_HELD_BACK
+    assert rm.held_back == 1
+    # a held-back event is not queued: after the window the Pi's next one goes out
+    clock.advance(61)
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_SENT
+    assert rm.held_back == 1
+
+
+def test_admit_keeps_the_per_type_cooldown_on_this_clock():
+    rm, clock = make(global_cooldown_s=0.0)
+    assert rm.admit(pi_event("POLICE", ts=0.0)) == ADMIT_SENT
+    clock.advance(30)
+    # the sender's ts does not move the cooldown, the phone's clock does
+    assert rm.admit(pi_event("POLICE", ts=1e9)) == ADMIT_COOLDOWN
+    assert rm.held_back == 0
+    clock.advance(31)
+    assert rm.admit(pi_event("POLICE")) == ADMIT_SENT
+    # and the phone's own police detections respect the Pi's report
+    police = Detection("police_vehicle", 0.9, (0.6, 0.5, 0.1, 0.1), model="vehicle")
+    for _ in range(5):
+        assert rm.update([police]) == []
+    assert rm.admit(pi_event("HAZARD_SHOULDER_ANIMALS")) == ADMIT_SENT
+
+
+def test_admit_turns_a_known_report_into_a_confirmation_without_spending_the_minute():
+    clock = FakeClock(0.0)
+    w = WazeAlerts(clock=clock)
+    w.update(WazeScreen(package="com.waze", alerts=[WazeAlert("POLICE", "Police · 0.2 mi", 320)]))
+    rm = ReportManager(ReportConfig(), source="phone", clock=clock, waze=w)
+    assert rm.admit(pi_event("POLICE")) == ADMIT_CONFIRMED
+    assert rm.already_reported == 1
+    assert rm.confirmations[0]["hazard_type"] == "POLICE" and rm.confirmations[0]["waze"]["hazard_type"] == "POLICE"
+    assert rm.admit(pi_event("POLICE")) == ADMIT_COOLDOWN
+    assert rm.already_reported == 1
+    assert rm.admit(pi_event("HAZARD_ON_ROAD_CONSTRUCTION")) == ADMIT_SENT
+
+
+def test_admit_words_match_the_app():
+    from pathlib import Path
+    kt = (Path(__file__).resolve().parents[1] / "android/detector/app/src/main/java/com/wazeomatic/detector/"
+          "ReportManager.kt").read_text(encoding="utf-8")
+    for name, word in [("SENT", ADMIT_SENT), ("COOLDOWN", ADMIT_COOLDOWN), ("HELD_BACK", ADMIT_HELD_BACK),
+                       ("CONFIRMED", ADMIT_CONFIRMED)]:
+        assert f'const val {name} = "{word}"' in kt

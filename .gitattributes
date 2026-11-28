@@ -8,3 +8,5 @@
 *.ps1 text eol=crlf
 gradlew text eol=lf
 *.sh text eol=lf
+*.service text eol=lf
+*.env.example text eol=lf

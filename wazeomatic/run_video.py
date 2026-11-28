@@ -1,11 +1,14 @@
-"""Desktop simulator: run the full detection pipeline on a video (or webcam).
+"""Desktop simulator: run the full detection pipeline on a video (or webcam), and the Raspberry Pi's pipeline.
 
 Examples
     python -m wazeomatic.run_video assets/videos/dashcam_urban_1080p.mp4
     python -m wazeomatic.run_video clip.mp4 --camera-sim --show --record runs/sim/out.mp4
     python -m wazeomatic.run_video clip.mp4 --sink tcp:192.168.1.20:8765        # to the phone app
     python -m wazeomatic.run_video clip.mp4 --sink adb                          # straight to emulator (dry_run=true)
-    python -m wazeomatic.run_video 0 --camera                                    # webcam / Pi camera
+    python -m wazeomatic.run_video 0 --camera                                    # webcam
+    python -m wazeomatic.run_video /dev/video0 --camera --camera-fourcc MJPG     # USB camera on the Pi (V4L2)
+    python -m wazeomatic.run_video --picamera --step 1 --event-source pi --sink tcp:gateway \
+        --tcp-token "$WAZEOMATIC_TCP_TOKEN"                                      # Pi camera module to the phone
     python -m wazeomatic.run_video clip.mp4 --ensemble-model models/hazard_yolo11n_416.onnx --zoom-crop \
         --track-iou 0.3 --class-conf cone=0.5                                    # fused + tracked
 """
@@ -13,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -25,16 +30,28 @@ from .light_guard import add_light_guard_args, light_guard_from_args
 from .pipeline import Pipeline
 from .report_manager import ReportConfig, ReportManager, default_label_floor_spec
 from .schema import load_class_to_hazard
-from .sinks import AdbBroadcastSink, build_sinks
-from .sources import CameraSim, CameraSource, Prefetch, VideoSource
+from .sinks import AdbBroadcastSink, TcpSink, build_sinks
+from .sources import CameraSim, CameraSource, PiCameraSource, Prefetch, SourceError, VideoSource
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def parse_res(s: str) -> tuple[int, int]:
+    w, h = (int(v) for v in s.lower().split("x"))
+    return w, h
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("source", help="video path, or camera index with --camera")
-    ap.add_argument("--camera", action="store_true")
+    ap.add_argument("source", nargs="?",
+                    help="video path; with --camera a camera index or a device such as /dev/video0")
+    ap.add_argument("--camera", action="store_true", help="SOURCE is a camera (OpenCV: webcam, USB camera)")
+    ap.add_argument("--picamera", action="store_true",
+                    help="the Raspberry Pi camera module through picamera2 (no SOURCE)")
+    ap.add_argument("--camera-res", default="1280x720", help="capture size asked of a camera")
+    ap.add_argument("--camera-fps", type=float, default=0.0, help="frame rate asked of a camera (0 = its default)")
+    ap.add_argument("--camera-fourcc", default="",
+                    help="pixel format asked of an OpenCV camera, e.g. MJPG (most USB cameras need it for 720p30)")
     add_detector_args(ap)
     add_scene_args(ap)
     ap.add_argument("--classes", default=str(ROOT / "configs" / "classes.yaml"))
@@ -65,7 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--event-source", default="sim", choices=["sim", "pi", "phone"])
     # sinks
     ap.add_argument("--sink", action="append", default=[],
-                    help="stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http:<url> (repeatable)")
+                    help="stdout | jsonl:<path> | tcp:<host>[:port] | adb[:<serial>] | http:<url> (repeatable); "
+                         "tcp host 'gateway' is this machine's default gateway (the phone, on its hotspot)")
+    ap.add_argument("--tcp-token", default=os.environ.get("WAZEOMATIC_TCP_TOKEN", ""),
+                    help="token for tcp sinks, the app's tcp_token setting (default $WAZEOMATIC_TCP_TOKEN)")
     ap.add_argument("--adb", default="adb")
     ap.add_argument("--adb-package", help="explicit target package for the broadcast, e.g. com.arlosoft.macrodroid")
     ap.add_argument("--adb-live", action="store_true",
@@ -96,6 +116,41 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def open_source(args, sim: CameraSim | None):
+    """The frame source the arguments name, and whether it is live (a camera: no end, frames go stale)."""
+    if args.picamera:
+        w, h = parse_res(args.camera_res)
+        src = PiCameraSource(width=w, height=h, fps=args.camera_fps, step=args.step, sim=sim,
+                             max_frames=args.max_frames)
+        print(f"[info] Pi camera: {w}x{h}, inferring every {args.step}", file=sys.stderr)
+        return src, True
+    if args.camera:
+        w, h = parse_res(args.camera_res)
+        src = CameraSource(args.source, width=w, height=h, step=args.step, sim=sim, max_frames=args.max_frames,
+                           fps=args.camera_fps, fourcc=args.camera_fourcc)
+        print(f"[info] camera {src.index}: {src.width}x{src.height} @ {src.fps:.1f} fps, inferring every "
+              f"{args.step}", file=sys.stderr)
+        return src, True
+    src = VideoSource(args.source, step=args.step, loop=args.loop, start_s=args.start,
+                      max_frames=args.max_frames, sim=sim)
+    print(f"[info] {args.source}: {src.width}x{src.height} @ {src.fps:.1f} fps, "
+          f"{src.frame_count} frames, inferring every {args.step} -> {src.effective_fps:.1f}/s",
+          file=sys.stderr)
+    return src, False
+
+
+def _source_name(args) -> str:
+    """The drive log's source: "picamera", "camera:0" or "video:<file name>"."""
+    if args.picamera:
+        return "picamera"
+    return ("camera:" if args.camera else "video:") + Path(args.source).name
+
+
+def _stop_on_sigterm(signum, frame):
+    # systemd stops the service with SIGTERM: end the run like Ctrl+C, so the camera is released
+    raise KeyboardInterrupt
+
+
 def _clip_clock(source, box: dict):
     """Passes the frames on and sets ``box["t"]`` to each frame's time first (--clip-clock)."""
     for fr in source:
@@ -104,7 +159,12 @@ def _clip_clock(source, box: dict):
 
 
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.picamera and (args.camera or args.source):
+        parser.error("--picamera takes no SOURCE and no --camera")
+    if not args.picamera and not args.source:
+        parser.error("a SOURCE is needed (a video path, or a camera with --camera), or --picamera")
 
     class_to_hazard = load_class_to_hazard(args.classes)
 
@@ -143,30 +203,31 @@ def main(argv=None) -> int:
     hood = None if args.no_auto_hood else HoodEstimator(min_frac=args.hood_frac)
     if args.adb_live and args.adb_dry_run:
         raise SystemExit("--adb-live and --adb-dry-run contradict each other")
-    sinks = build_sinks(args.sink or ["stdout"], adb=args.adb, package=args.adb_package, dry_run=not args.adb_live)
+    sinks = build_sinks(args.sink or ["stdout"], adb=args.adb, package=args.adb_package, dry_run=not args.adb_live,
+                        tcp_token=args.tcp_token)
 
     sim = None
     if args.camera_sim:
-        w, h = (int(v) for v in args.sim_res.lower().split("x"))
+        w, h = parse_res(args.sim_res)
         sim = CameraSim(width=w, height=h)
-    if args.camera:
-        source = CameraSource(int(args.source), step=args.step, sim=sim, max_frames=args.max_frames)
-    else:
-        source = VideoSource(args.source, step=args.step, loop=args.loop, start_s=args.start,
-                             max_frames=args.max_frames, sim=sim)
-        print(f"[info] {args.source}: {source.width}x{source.height} @ {source.fps:.1f} fps, "
-              f"{source.frame_count} frames, inferring every {args.step} -> {source.effective_fps:.1f}/s",
-              file=sys.stderr)
+    try:
+        source, live = open_source(args, sim)
+    except (SourceError, FileNotFoundError) as e:
+        print(f"[error] {e}", file=sys.stderr)
+        return 1
     for d in detectors:
         print(f"[info] model {d.name}: input {d.size}, {len(d.labels)} classes", file=sys.stderr)
     if args.prefetch > 0:
-        source = Prefetch(source, depth=args.prefetch)
+        # a camera keeps running while a frame is inferred: hand the pipeline the newest frame, not a queued one
+        source = Prefetch(source, depth=args.prefetch, latest=live)
+    if live:
+        signal.signal(signal.SIGTERM, _stop_on_sigterm)
 
     # dry_run is the flag the adb broadcasts carry; other sinks have none (the phone app applies its own to TCP events)
     adb_dry_run = (not args.adb_live) if any(isinstance(s, AdbBroadcastSink) for s in sinks) else None
     drive_log = None
     if args.drive_log:
-        drive_log = DriveLog(args.drive_log, source=("camera:" if args.camera else "video:") + Path(args.source).name,
+        drive_log = DriveLog(args.drive_log, source=_source_name(args),
                              dry_run=adb_dry_run, gps_speed=False, waze_reader=waze is not None,
                              target_package=args.adb_package)
         print(f"[info] drive log: {drive_log.path}", file=sys.stderr)
@@ -181,6 +242,11 @@ def main(argv=None) -> int:
         print("[confirmed] " + json.dumps(c), file=sys.stderr)
     source.release()
     summary = stats.summary()
+    if live and isinstance(source, Prefetch):
+        summary["stale_frames_dropped"] = source.dropped
+    tcp = [s.summary() for s in sinks if isinstance(s, TcpSink)]
+    if tcp:
+        summary["tcp"] = tcp
     print("[events] " + (pipe.tally.status_text(bool(adb_dry_run)) or "none qualified"), file=sys.stderr)
     print("[stats] " + json.dumps(summary), file=sys.stderr)
     if args.stats_json:

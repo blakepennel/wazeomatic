@@ -40,6 +40,13 @@ DEFAULT_LABEL_FLOORS: dict[str, float] = {"pothole": 0.55, "police_vehicle": 0.8
 # Argoverse clips with no false report on the other 154, where three hits found 5 (docs/waze-coverage.md)
 DEFAULT_MIN_HITS_BY_HAZARD: dict[str, int] = {"POLICE": 2}
 
+# what ReportManager.admit decided about an event from another pipeline (the Pi over TCP); the phone app's
+# TcpEventServer answers the sender with "ok <outcome>". Same words as Admit in ReportManager.kt
+ADMIT_SENT = "sent"              # send it: it took this minute's report
+ADMIT_COOLDOWN = "cooldown"      # the same hazard type was reported (or confirmed) within its cooldown
+ADMIT_HELD_BACK = "held_back"    # another report holds the global cooldown; counted in held_back
+ADMIT_CONFIRMED = "confirmed"    # Waze already shows it nearby; counted in already_reported
+
 
 def _scene_cooldowns() -> dict[str, float]:
     from .scene import SCENE_COOLDOWNS   # scene imports cv2; keep it out of the module import path
@@ -306,6 +313,42 @@ class ReportManager:
         """Records one qualified hazard that is not sent, for the drive log (``last_held_back``). Every hold point
         calls it next to its own counter, so the log and the counters agree."""
         self.last_held_back.append(HeldBack(ev, reason, waze))
+
+    def admit(self, ev: HazardEvent) -> str:
+        """An event another pipeline already trusts (the Pi over TCP, after its own persistence rule) against this
+        manager's budget: the per-type cooldown, the Waze check and the global cooldown of ``update``, in that
+        order, on this manager's clock (the sender's ``ts`` is not used for timing), with a hazard held back here
+        counted in ``held_back`` once per type per window like one of our own. Returns ``ADMIT_SENT`` when the
+        caller should send ``ev``; then the event holds the type's and the global cooldown, so the phone's own
+        detections and the Pi's share one report a minute. A held-back event is not kept for later: the sender
+        has already spent its own cooldown on it. Twin of ``ReportManager.admit`` in the app."""
+        now = self.clock()
+        hazard = ev.hazard_type
+        tr = self._tracks[hazard]
+        if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
+            return ADMIT_COOLDOWN
+        cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
+                 if self.waze is not None else None)
+        if cover is not None:
+            self.already_reported += 1
+            self.confirmations.append({"hazard_type": hazard, "confidence": round(ev.confidence, 3),
+                                       "label": ev.label or "", "ts": now, "frame_index": self._frame,
+                                       "waze": cover.to_dict()})
+            tr.last_emitted_ts = now
+            tr.hits.clear()
+            tr.tracklets.clear()
+            return ADMIT_CONFIRMED
+        if now - self._last_global_ts < self.cfg.global_cooldown_s:
+            if hazard not in self._held:
+                self._held.add(hazard)
+                self.held_back += 1
+            return ADMIT_HELD_BACK
+        tr.last_emitted_ts = now
+        self._last_global_ts = now
+        self._held.clear()
+        tr.hits.clear()
+        tr.tracklets.clear()
+        return ADMIT_SENT
 
     # ------------------------------------------------------------ spatial tracking
     def _min_conf(self, label: str) -> float:

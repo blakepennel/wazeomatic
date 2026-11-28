@@ -39,6 +39,9 @@ class DetectorService : LifecycleService() {
     private var camera: CameraSource? = null
     private var video: VideoSource? = null
     private var tcp: TcpEventServer? = null
+    /** The ReportManager made before the pipeline exists: TCP events use it while the models load and with the tcp
+     *  source; the pipeline starts with the same one, so the phone and the Pi share one report a minute. */
+    @Volatile private var reports: ReportManager? = null
     private var reporter: Reporter? = null
     /** This run's drive log (DriveLog.kt): every qualified hazard, broadcast or held back; its tally feeds the status line. */
     @Volatile private var driveLog: DriveLog? = null
@@ -54,6 +57,8 @@ class DetectorService : LifecycleService() {
     private var sceneNote: String? = null
     /** "Dark: pothole, ... reports paused" while the light guard holds reports back (LightGuard). */
     private var lightNote: String? = null
+    /** "tcp: could not listen on 8765 (...)" when the TCP port did not open. */
+    private var tcpError: String? = null
     /** GPS speed into the ego-motion estimate (setting use_gps_speed, camera source only). */
     private var locationListener: LocationListener? = null
     private var batteryNote: String? = null
@@ -202,7 +207,7 @@ class DetectorService : LifecycleService() {
     private fun publishStatus() {
         val notif: String?
         synchronized(statusLock) {
-            PipelineBus.postStatus(listOfNotNull(statusMain, frameWarning, stallNote, lightNote, wazeNote, sceneNote, batteryNote).joinToString(" | "))
+            PipelineBus.postStatus(listOfNotNull(statusMain, tcpError, frameWarning, stallNote, lightNote, wazeNote, sceneNote, batteryNote).joinToString(" | "))
             val t = notificationText()
             notif = if (t != lastNotifText) t else null
             if (notif != null) lastNotifText = t
@@ -299,11 +304,19 @@ class DetectorService : LifecycleService() {
         Log.i(TAG, "drive log: ${log.file}")
         val rep = Reporter(this, s.dryRun, s.targetPackage, log)
         reporter = rep
-        if (s.tcpEnabled) {
-            tcp = TcpEventServer(s.tcpPort) { ev -> rep.report(ev) }.also { it.start() }
+        val rm = Pipeline.newReportManager(s)
+        reports = rm
+        // the tcp source listens whatever the tcp switch says (the switch adds the listener to camera and video)
+        val listen = s.tcpEnabled || s.source == "tcp"
+        val tcpNote = if (s.tcpToken.isEmpty()) "tcp:${s.tcpPort} no token" else "tcp:${s.tcpPort} token"
+        if (listen) {
+            tcp = TcpEventServer(s.tcpPort, token = s.tcpToken, onError = { msg ->
+                synchronized(statusLock) { tcpError = "tcp: $msg" }
+                publishStatus()
+            }) { ev -> forward(ev, rep) }.also { it.start() }
         }
         if (s.source == "tcp") {
-            setStatus("tcp only, listening on ${s.tcpPort}")
+            setStatus("tcp only, listening on ${s.tcpPort}" + if (s.tcpToken.isEmpty()) ", no token" else ", token required")
             return
         }
         setStatus("loading models...")
@@ -312,7 +325,7 @@ class DetectorService : LifecycleService() {
         worker = ht
         Handler(ht.looper).post {
             val p = try {
-                Pipeline(this, s, rep)
+                Pipeline(this, s, rep, rm)
             } catch (e: Throwable) {
                 Log.e(TAG, "pipeline init failed", e)
                 setStatus("init failed: ${e.message}")
@@ -324,7 +337,7 @@ class DetectorService : LifecycleService() {
                 useGps -> " | gps speed"
                 else -> " | gps speed: no location permission"
             }
-            val base = p.modelStatus + (if (s.tcpEnabled) " | tcp:${s.tcpPort}" else "") + gpsNote
+            val base = p.modelStatus + (if (listen) " | $tcpNote" else "") + gpsNote
             setStatus(base)
             when (s.source) {
                 "video" -> {
@@ -363,6 +376,19 @@ class DetectorService : LifecycleService() {
     }
 
     /**
+     * One event from the TCP listener through the phone's ReportManager (the pipeline's once it runs, which
+     * starts as [reports]): the same cooldowns, Waze check and held-back count as the phone's own events, so
+     * the Pi cannot add reports on top of the phone's one a minute. Returns the outcome for the sender's reply.
+     */
+    private fun forward(ev: HazardEvent, rep: Reporter): String {
+        val rm = pipeline?.reports ?: reports ?: throw IllegalStateException("detector not running")
+        val outcome = synchronized(rm) { rm.admit(ev) }
+        Log.i(TAG, "tcp event ${ev.hazardType} from ${ev.source}: $outcome")
+        if (outcome == Admit.SENT) rep.report(ev)
+        return outcome
+    }
+
+    /**
      * Safe to call more than once; every stop path (restart, timeout, destroy) goes through here. [ended] goes into
      * the drive log's summary line.
      */
@@ -384,8 +410,9 @@ class DetectorService : LifecycleService() {
             Log.i(TAG, "drive log closed ($ended): ${log.tally.statusText(log.dryRun == true) ?: "nothing qualified"}")
         }
         driveLog = null
+        reports = null
         reporter = null
-        synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null; lightNote = null }
+        synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null; lightNote = null; tcpError = null }
         releaseWakeLock()
     }
 

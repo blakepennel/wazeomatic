@@ -1,0 +1,361 @@
+"""The phone app's TCP listener (TcpEventServer.kt) for a desktop or laptop.
+
+It checks and answers every line exactly as the app does: token, line cap, client cap, idle timeout,
+local peers only. Each event goes through a ReportManager's ``admit`` like the app's own, so the replies
+show what the phone would have reported. Use it to try a Pi, or ``run_video --sink tcp:...``, without
+the phone. It only prints; nothing is broadcast or sent anywhere.
+
+    python -m wazeomatic.tcp_listener --port 8765 --token pi-secret-1
+
+Twin of TcpEventServer.kt: same defaults, same replies ("ok <outcome>" / "error <reason>").
+"""
+from __future__ import annotations
+
+import argparse
+import hmac
+import ipaddress
+import json
+import os
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Optional
+
+from .schema import HAZARD_TYPES, SCHEMA_VERSION, HazardEvent
+
+TOKEN_FIELD = "token"          # the JSON field that carries the shared token (TcpSink adds it)
+MAX_LINE_BYTES = 4096          # an event line is about 300 bytes
+MAX_CLIENTS = 4                # the Pi and a laptop, with room for a reconnect while a dead connection still counts
+IDLE_TIMEOUT_S = 300.0         # a connection with no line for this long is closed (clears half-open sockets)
+
+# Java's InetAddress isLoopbackAddress / isSiteLocalAddress / isLinkLocalAddress, plus IPv6 unique-local
+_LOCAL_NETS = [ipaddress.ip_network(n) for n in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+    "::1/128", "fe80::/10", "fec0::/10", "fc00::/7")]
+
+
+def is_local_peer(addr: Optional[str]) -> bool:
+    """Loopback, private IPv4, link-local, IPv6 unique-local (fc00::/7) or site-local. Twin of isLocalPeer."""
+    if not addr:
+        return False
+    try:
+        a = ipaddress.ip_address(str(addr).split("%")[0])
+    except ValueError:
+        return False
+    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped is not None:
+        a = a.ipv4_mapped
+    return any(a in n for n in _LOCAL_NETS)
+
+
+def event_from_json(line: str, default_source: str = "pi") -> HazardEvent:
+    """One event line as the app reads it (HazardEvent.fromJson in Schema.kt): the same fields and defaults.
+    Raises ValueError for anything the app answers with "error ..."."""
+    try:
+        o = json.loads(line)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"not JSON: {e}") from None
+    if not isinstance(o, dict):
+        raise ValueError("not a JSON object")
+    t = o.get("hazard_type")
+    if not isinstance(t, str):
+        raise ValueError("hazard_type missing")
+    if t not in HAZARD_TYPES:
+        raise ValueError(f"unknown hazard_type {t}")
+
+    def has(k: str) -> bool:
+        return o.get(k) is not None
+
+    bbox = None
+    if has("bbox"):
+        b = o["bbox"]
+        if not isinstance(b, list) or len(b) < 4:
+            raise ValueError("bbox is not four numbers")
+        bbox = (float(b[0]), float(b[1]), float(b[2]), float(b[3]))
+    try:
+        return HazardEvent(
+            hazard_type=t,
+            confidence=float(o["confidence"]) if has("confidence") else 1.0,
+            source=str(o["source"]) if has("source") else default_source,
+            ts=float(o["ts"]) if has("ts") else time.time(),
+            frame_index=int(o["frame_index"]) if has("frame_index") else None,
+            bbox=bbox,
+            label=str(o["label"]) if has("label") else None,
+            lat=float(o["lat"]) if has("lat") else None,
+            lon=float(o["lon"]) if has("lon") else None,
+            schema=int(o["schema"]) if has("schema") else SCHEMA_VERSION,
+        )
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"bad field: {e}") from None
+
+
+def _one_line(msg: object) -> str:
+    return (str(msg) or "bad line").replace("\r", " ").replace("\n", " ")[:200]
+
+
+def _log(msg: str) -> None:
+    print(f"[tcp] {msg}", file=sys.stderr, flush=True)
+
+
+class LineTooLong(OSError):
+    pass
+
+
+class _LineReader:
+    """One line of at most ``max_bytes`` without its line break; a last line without one counts; None at the end."""
+
+    def __init__(self, sock: socket.socket, max_bytes: int):
+        self.sock, self.max = sock, max_bytes
+        self.buf = b""
+
+    def read_line(self) -> Optional[str]:
+        while b"\n" not in self.buf:
+            if len(self.buf) > self.max:
+                raise LineTooLong("line too long")
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                if not self.buf:
+                    return None
+                line, self.buf = self.buf, b""
+                return self._text(line)
+            self.buf += chunk
+        line, _, self.buf = self.buf.partition(b"\n")
+        return self._text(line)
+
+    def _text(self, line: bytes) -> str:
+        if len(line) > self.max:
+            raise LineTooLong("line too long")
+        return line.decode("utf-8", "replace").rstrip("\r")
+
+
+class TcpEventListener:
+    """Newline JSON events in, one reply line per line out. See TcpEventServer.kt for the threat notes."""
+
+    def __init__(self, port: int, on_event: Callable[[HazardEvent], str], token: str = "",
+                 max_clients: int = MAX_CLIENTS, max_line_bytes: int = MAX_LINE_BYTES,
+                 idle_timeout_s: float = IDLE_TIMEOUT_S, local_only: bool = True, host: str = "0.0.0.0",
+                 on_error: Callable[[str], None] = lambda msg: None):
+        self.port, self.on_event, self.token = port, on_event, token
+        self.max_clients, self.max_line_bytes, self.idle_timeout_s = max_clients, max_line_bytes, idle_timeout_s
+        self.local_only, self.host, self.on_error = local_only, host, on_error
+        self.local_port = -1
+        self._server: Optional[socket.socket] = None
+        self._stopped = False
+        self._clients: set[socket.socket] = set()
+        self._lock = threading.Lock()
+        self._listening = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._accepted = 0
+        self._rejected = 0
+
+    @property
+    def accepted(self) -> int:
+        """Lines answered "ok ..." since start."""
+        return self._accepted
+
+    @property
+    def rejected(self) -> int:
+        """Lines and connections answered "error ..."."""
+        return self._rejected
+
+    def _count(self, ok: bool) -> None:
+        with self._lock:
+            if ok:
+                self._accepted += 1
+            else:
+                self._rejected += 1
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._accept_loop, name="tcp-accept", daemon=True)
+        self._thread.start()
+
+    def wait_listening(self, timeout: float = 2.0) -> int:
+        """Waits until the port is open (or failed to open); returns ``local_port``."""
+        self._listening.wait(timeout)
+        return self.local_port
+
+    def _accept_loop(self) -> None:
+        try:
+            # create_server sets SO_REUSEADDR on POSIX only: on Windows it would let another program share the port
+            ss = socket.create_server((self.host, self.port))
+        except OSError as e:
+            _log(f"cannot listen on port {self.port}: {e}")
+            try:
+                self.on_error(f"could not listen on {self.port} ({_one_line(e)})")
+            finally:
+                self._listening.set()
+            return
+        ss.settimeout(0.25)        # accept() wakes up to see stop()
+        self._server = ss
+        self.local_port = ss.getsockname()[1]
+        self._listening.set()
+        _log(f"listener on port {self.local_port}" + (" (no token)" if not self.token else " (token required)"))
+        try:
+            while not self._stopped:
+                try:
+                    conn, peer = ss.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                self._welcome(conn, peer)
+        finally:
+            ss.close()
+
+    def _welcome(self, conn: socket.socket, peer) -> None:
+        if self.local_only and not is_local_peer(peer[0]):
+            _log(f"refused {peer[0]}, not a local network address")
+            self._refuse(conn, "error not local")
+            return
+        with self._lock:
+            full = len(self._clients) >= self.max_clients
+            if not full:
+                self._clients.add(conn)
+        if full:
+            _log(f"refused {peer[0]}, already {self.max_clients} connections")
+            self._refuse(conn, "error busy")
+            return
+        threading.Thread(target=self._handle, args=(conn, peer), name="tcp-client", daemon=True).start()
+
+    def _refuse(self, conn: socket.socket, reply: str) -> None:
+        self._count(False)
+        try:
+            conn.settimeout(1.0)
+            conn.sendall((reply + "\n").encode("utf-8"))
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    def _handle(self, conn: socket.socket, peer) -> None:
+        try:
+            conn.settimeout(self.idle_timeout_s)
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            lines = _LineReader(conn, self.max_line_bytes)
+            while not self._stopped:
+                try:
+                    line = lines.read_line()
+                except LineTooLong:
+                    self._count(False)
+                    _log(f"line over {self.max_line_bytes} bytes from {peer[0]}, closing")
+                    self._send(conn, "error line too long")
+                    break
+                if line is None:
+                    break
+                text = line.strip()
+                if not text:
+                    continue
+                reply, close = self.answer(text)
+                ok = reply.startswith("ok")
+                self._count(ok)
+                if not ok:
+                    _log(f"{reply} ({len(text)} chars from {peer[0]})")   # not the line: it may carry the token
+                self._send(conn, reply)
+                if close:
+                    break
+        except socket.timeout:
+            _log(f"client {peer[0]} sent nothing for {self.idle_timeout_s:g} s, closing")
+        except OSError:
+            pass        # the peer went away or stop() closed the socket
+        finally:
+            with self._lock:
+                self._clients.discard(conn)
+            conn.close()
+
+    def answer(self, line: str) -> tuple[str, bool]:
+        """The reply to one line and whether the connection ends after it. Token first (an unknown sender
+        learns nothing else), then the event itself, then ``on_event``."""
+        try:
+            o = json.loads(line)
+            if not isinstance(o, dict):
+                raise ValueError("not a JSON object")
+        except ValueError as e:
+            return ("error token", True) if self.token else (f"error {_one_line(e)}", False)
+        if self.token:
+            given = o.get(TOKEN_FIELD)
+            # org.json's optString turns a number into its text; do the same
+            given = "" if given is None else given if isinstance(given, str) else json.dumps(given)
+            if not hmac.compare_digest(given.encode("utf-8"), self.token.encode("utf-8")):
+                return "error token", True
+        try:
+            ev = event_from_json(line)
+        except ValueError as e:
+            return f"error {_one_line(e)}", False
+        try:
+            return f"ok {self.on_event(ev)}", False
+        except Exception as e:  # noqa: BLE001 - the sender gets the reason, the listener keeps going
+            return f"error {_one_line(str(e) or 'internal')}", False
+
+    @staticmethod
+    def _send(conn: socket.socket, reply: str) -> None:
+        try:
+            conn.sendall((reply + "\n").encode("utf-8"))
+        except OSError:
+            pass
+
+    def stop(self) -> None:
+        """Safe to call more than once and before the port is open."""
+        self._stopped = True
+        with self._lock:
+            open_ = list(self._clients)
+            self._clients.clear()
+        for c in open_:
+            try:
+                c.shutdown(socket.SHUT_RDWR)       # wakes a blocked recv() on Linux as well
+            except OSError:
+                pass
+            c.close()
+        if self._thread is not None:
+            self._thread.join(2.0)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    from .report_manager import ReportConfig, ReportManager
+
+    ap = argparse.ArgumentParser(description="The app's TCP listener on this machine: answers like the phone, "
+                                             "prints what it would report, sends nothing.")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default all IPv4 interfaces)")
+    ap.add_argument("--token", default=os.environ.get("WAZEOMATIC_TCP_TOKEN", ""),
+                    help="lines must carry this token (default $WAZEOMATIC_TCP_TOKEN, empty = none)")
+    ap.add_argument("--any-peer", action="store_true",
+                    help="also serve addresses outside the local network (the app never does)")
+    ap.add_argument("--jsonl", type=Path, help="also append every event and its outcome here")
+    args = ap.parse_args(argv)
+
+    rm = ReportManager(ReportConfig(), source="phone")
+    lock = threading.Lock()
+    out = args.jsonl.open("a", encoding="utf-8") if args.jsonl else None
+
+    def on_event(ev: HazardEvent) -> str:
+        with lock:
+            outcome = rm.admit(ev)
+            print(f"{outcome:<9} {ev.hazard_type} from {ev.source} conf {ev.confidence:.2f}", flush=True)
+            if out is not None:
+                out.write(json.dumps({"outcome": outcome, "event": ev.to_dict()}) + "\n")
+                out.flush()
+        return outcome
+
+    srv = TcpEventListener(args.port, on_event, token=args.token, local_only=not args.any_peer, host=args.host)
+    srv.start()
+    if srv.wait_listening() < 0:
+        return 1
+    print(f"listening on {args.host}:{srv.local_port}, " + ("token required" if args.token else "no token")
+          + "; Ctrl+C to stop", file=sys.stderr)
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.stop()
+        if out is not None:
+            out.close()
+    print(f"{srv.accepted} accepted, {srv.rejected} refused; held back {rm.held_back}, "
+          f"confirmed by Waze {rm.already_reported}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
