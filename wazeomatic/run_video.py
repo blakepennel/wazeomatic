@@ -18,12 +18,13 @@ from pathlib import Path
 
 
 from .build import DetectorSpec, add_detector_args, add_scene_args, build_detectors, build_second_stage
+from .drive_log import DriveLog
 from .fusion import parse_class_thresholds
 from .hood import HoodEstimator
 from .pipeline import Pipeline
 from .report_manager import ReportConfig, ReportManager, default_label_floor_spec
 from .schema import load_class_to_hazard
-from .sinks import build_sinks
+from .sinks import AdbBroadcastSink, build_sinks
 from .sources import CameraSim, CameraSource, Prefetch, VideoSource
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +84,21 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--record", help="write annotated video here")
     ap.add_argument("--stats-json", help="write run statistics here")
+    ap.add_argument("--drive-log", metavar="PATH",
+                    help="append the drive log here: one JSON line per qualified hazard (broadcast, or held back "
+                         "with the reason) and a summary, as the phone app writes it (wazeomatic/drive_log.py, "
+                         "tools/drive_report.py); a directory gets a new drive_<start time>.jsonl")
+    ap.add_argument("--clip-clock", action="store_true",
+                    help="run the report manager on the frame time instead of the wall clock, as "
+                         "tools/eval_events.py does: cooldowns and event ts in clip seconds, whatever the speed")
     return ap
+
+
+def _clip_clock(source, box: dict):
+    """Passes the frames on and sets ``box["t"]`` to each frame's time first (--clip-clock)."""
+    for fr in source:
+        box["t"] = fr.ts
+        yield fr
 
 
 def main(argv=None) -> int:
@@ -115,7 +130,9 @@ def main(argv=None) -> int:
         reader = AdbWazeReader(waze, serial=args.waze_reader or None, adb=args.adb, interval_s=args.waze_interval,
                                on_new=lambda a: print("[waze] " + json.dumps(a.to_dict()), file=sys.stderr),
                                on_unknown=lambda t: print("[waze unknown] " + json.dumps(t), file=sys.stderr)).start()
-    manager = ReportManager(cfg, source=args.event_source, waze=waze)
+    clip_t = {"t": 0.0}
+    manager = ReportManager(cfg, source=args.event_source, waze=waze,
+                            clock=(lambda: clip_t["t"]) if args.clip_clock else None)
     vehicle_clf, weather_clf, scene = build_second_stage(args)
     for name, part in (("vehicle classifier", vehicle_clf), ("weather classifier", weather_clf)):
         if part is not None:
@@ -142,16 +159,25 @@ def main(argv=None) -> int:
     if args.prefetch > 0:
         source = Prefetch(source, depth=args.prefetch)
 
+    # dry_run is the flag the adb broadcasts carry; other sinks have none (the phone app applies its own to TCP events)
+    adb_dry_run = (not args.adb_live) if any(isinstance(s, AdbBroadcastSink) for s in sinks) else None
+    drive_log = None
+    if args.drive_log:
+        drive_log = DriveLog(args.drive_log, source=("camera:" if args.camera else "video:") + Path(args.source).name,
+                             dry_run=adb_dry_run, gps_speed=False, waze_reader=waze is not None,
+                             target_package=args.adb_package)
+        print(f"[info] drive log: {drive_log.path}", file=sys.stderr)
     pipe = Pipeline(detectors, manager, sinks, show=args.show, record_path=args.record,
                     record_fps=source.effective_fps, parallel=not args.no_parallel, hood=hood,
-                    vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene)
-    stats = pipe.run(source)
+                    vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene, drive_log=drive_log)
+    stats = pipe.run(_clip_clock(source, clip_t) if args.clip_clock else source)
     if reader is not None:
         reader.stop()
     for c in manager.confirmations:
         print("[confirmed] " + json.dumps(c), file=sys.stderr)
     source.release()
     summary = stats.summary()
+    print("[events] " + (pipe.tally.status_text(bool(adb_dry_run)) or "none qualified"), file=sys.stderr)
     print("[stats] " + json.dumps(summary), file=sys.stderr)
     if args.stats_json:
         Path(args.stats_json).parent.mkdir(parents=True, exist_ok=True)

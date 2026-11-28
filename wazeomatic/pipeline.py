@@ -10,7 +10,9 @@ import cv2
 import numpy as np
 
 from .detector import OnnxDetector
+from .drive_log import BROADCAST, HELD_BACK, REASONS, DriveLog, DriveTally
 from .hood import HoodEstimator
+from .odometer import Odometer
 from .report_manager import ReportManager
 from .schema import Detection, HazardEvent
 from .sources import Frame
@@ -73,6 +75,10 @@ class PipelineStats:
     held_back: int = 0                # hazards that qualified during another report's cooldown
     already_reported: int = 0         # hazards Waze already showed nearby (confirmations, nothing sent)
     error: str = ""                   # what stopped the run when ended == "error"
+    # loss accounting (drive_log.DriveTally): qualified = broadcast + every held_back_by_reason count
+    qualified: int = 0
+    broadcast: int = 0
+    held_back_by_reason: dict = field(default_factory=lambda: {r: 0 for r in REASONS})
 
     def summary(self) -> dict:
         ms = sorted(self.infer_ms)
@@ -88,10 +94,12 @@ class PipelineStats:
             "frames": self.frames,
             "detections": self.detections,
             "events": self.events,
+            "qualified": self.qualified,
+            "broadcast": self.broadcast,
             "held_back": self.held_back,
             "already_reported": self.already_reported,
             # everything that qualified and was not sent, by reason (the phone's status line shows the same)
-            "held_back_by_reason": {"cooldown": self.held_back, "waze": self.already_reported},
+            "held_back_by_reason": dict(self.held_back_by_reason),
             "infer_ms_mean": round(sum(ms) / len(ms), 2) if ms else 0.0,
             "infer_ms_p50": round(pct(ms, 0.5), 2),
             "infer_ms_p90": round(pct(ms, 0.9), 2),
@@ -106,7 +114,7 @@ class Pipeline:
     def __init__(self, detectors: Sequence[OnnxDetector], manager: ReportManager, sinks: Sequence,
                  show: bool = False, record_path: Optional[str | Path] = None, record_fps: float = 10.0,
                  on_frame=None, parallel: bool = True, hood: Optional[HoodEstimator] = None,
-                 vehicle_classifier=None, scene_classifier=None, scene=None):
+                 vehicle_classifier=None, scene_classifier=None, scene=None, drive_log: Optional[DriveLog] = None):
         self.detectors = list(detectors)
         # second stage and scene layer (classifiers.py, scene.py); each is optional
         self.vehicle_classifier = vehicle_classifier
@@ -129,6 +137,11 @@ class Pipeline:
         self.on_frame = on_frame
         self.stats = PipelineStats()
         self.recent_events: list[tuple[float, HazardEvent]] = []
+        # our speed and distance for the report offset of each event, on the frame clock
+        self.odometer = Odometer()
+        # every qualified hazard as broadcast or held back (and a JSON line in the drive log when there is one)
+        self.drive_log = drive_log
+        self.tally = drive_log.tally if drive_log is not None else DriveTally()
 
     def process(self, frame: Frame) -> tuple[list[Detection], list[HazardEvent]]:
         t0 = time.perf_counter()
@@ -157,16 +170,29 @@ class Pipeline:
             self.scene_classifier.set_hood_frac(self.manager.hood_frac)
         # the persistence window counts the frames that ran the detectors, as the app does: frame.index counts decoded
         # frames, so with --step 5 a window of 10 held only two inference frames and min_hits 3 could never be met
-        events = self.manager.update(dets)
+        ego = self.odometer.update(frame.ts, *self._speed_inputs(frame.ts))
+        events = self.manager.update(dets, ego=ego)
         self.stats.latency_ms.append((time.perf_counter() - t0) * 1000.0)
+        for h in self.manager.last_held_back:
+            self._record(h.event, HELD_BACK, h.reason, ego.t, h.waze)
         for ev in events:
+            failed = []
             for s in self.sinks:
-                s.send(ev)
+                try:
+                    ok = s.send(ev)
+                except Exception:
+                    self._record(ev, HELD_BACK, "send_error", ego.t)
+                    raise
+                if ok is False:              # a sink that reports failure (tcp not connected, adb error, http)
+                    failed.append(type(s).__name__)
+            self._record(ev, HELD_BACK if failed else BROADCAST, "send_error" if failed else None, ego.t)
         self.stats.frames += 1
         self.stats.detections += len(dets)
         self.stats.events += len(events)
         self.stats.held_back = self.manager.held_back
         self.stats.already_reported = self.manager.already_reported
+        self.stats.qualified, self.stats.broadcast = self.tally.qualified, self.tally.broadcast
+        self.stats.held_back_by_reason = dict(self.tally.held_back_by_reason)
         self.stats.infer_ms.append(ms)
         now = time.time()
         self.recent_events += [(now, e) for e in events]
@@ -194,6 +220,22 @@ class Pipeline:
                 self.on_frame(vis, dets, events)
         return dets, events
 
+    def _speed_inputs(self, t: float) -> tuple:
+        """(fresh GPS speed or None, the camera speed samples) for the odometer; nothing without the scene layer."""
+        sc = self.scene
+        if sc is None:
+            return None, ()
+        motion, shoulder = getattr(sc, "motion", None), getattr(sc, "shoulder", None)
+        return sc.ego.gps_speed(t), (motion.speed if motion is not None else None,
+                                     shoulder.speed if shoulder is not None else None)
+
+    def _record(self, ev: HazardEvent, outcome: str, reason: Optional[str] = None, t: Optional[float] = None,
+                waze: Optional[dict] = None) -> None:
+        if self.drive_log is not None:
+            self.drive_log.event(ev, outcome, reason, t, waze)
+        else:
+            self.tally.add(outcome, reason)
+
     def run(self, source: Iterable[Frame]) -> PipelineStats:
         try:
             for frame in source:
@@ -206,6 +248,12 @@ class Pipeline:
             self.stats.ended = "error"
             self.stats.error = f"{type(e).__name__}: {e}"
         finally:
+            # a sink that raised mid-frame was still counted (send_error) before the stats of that frame were set
+            self.stats.qualified, self.stats.broadcast = self.tally.qualified, self.tally.broadcast
+            self.stats.held_back_by_reason = dict(self.tally.held_back_by_reason)
+            if self.drive_log is not None:
+                self.drive_log.summary(self.stats.ended, self.stats.frames, self.odometer)
+                self.drive_log.close()
             self.close()
         return self.stats
 

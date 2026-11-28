@@ -40,6 +40,8 @@ class DetectorService : LifecycleService() {
     private var video: VideoSource? = null
     private var tcp: TcpEventServer? = null
     private var reporter: Reporter? = null
+    /** This run's drive log (DriveLog.kt): every qualified hazard, broadcast or held back; its tally feeds the status line. */
+    @Volatile private var driveLog: DriveLog? = null
     private var worker: HandlerThread? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -115,7 +117,7 @@ class DetectorService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        stopPipeline()
+        stopPipeline("restarted")
         startPipeline(s, camOk, useGps)
         return START_NOT_STICKY
     }
@@ -210,18 +212,15 @@ class DetectorService : LifecycleService() {
     }
 
     /**
-     * "Waze ahead: Police 483 m | held back 1 (cooldown), 2 (on Waze)", null when there is nothing to say.
-     * The held-back part shows with the reader off too: the cooldown count does not depend on it.
+     * "Waze ahead: Police 483 m | qualified 4 = broadcast 2 (dry run) + held back 2 (cooldown 1, on Waze 1)", null
+     * when there is nothing to say. The counts are the drive log's (DriveTally): every hazard that qualified, as
+     * broadcast to the macro or held back by reason, TCP events included; they show with the reader off too.
      */
     private fun wazeStatus(): String? {
-        val held = pipeline?.heldBackByReason ?: emptyMap()
-        val parts = listOfNotNull(
-            (held["cooldown"] ?: 0).takeIf { it > 0 }?.let { "$it (cooldown)" },
-            (held["waze"] ?: 0).takeIf { it > 0 }?.let { "$it (on Waze)" },
-        )
+        val log = driveLog
         return listOfNotNull(
             if (wazeReaderOn) WazeAlerts.shared.summary().ifEmpty { null } else null,
-            if (parts.isNotEmpty()) "held back " + parts.joinToString(", ") else null,
+            log?.tally?.statusText(log.dryRun == true),
         ).joinToString(" | ").ifEmpty { null }
     }
 
@@ -286,7 +285,13 @@ class DetectorService : LifecycleService() {
             Log.i(TAG, "debug build: $ACTION_INJECT accepted")
         }
         mainHandler.postDelayed(heartbeat, HEARTBEAT_MS)
-        val rep = Reporter(this, s.dryRun, s.targetPackage)
+        // one drive log per run, in the app's own external files dir (no permission), next to events.jsonl
+        val log = DriveLog(DriveLog.newFile(getExternalFilesDir(null) ?: filesDir, nowSeconds()),
+            source = if (s.source == "video") "video:" + File(s.video).name else s.source, dryRun = s.dryRun,
+            gpsSpeed = useGps, wazeReader = s.wazeReader, targetPackage = s.targetPackage)
+        driveLog = log
+        Log.i(TAG, "drive log: ${log.file}")
+        val rep = Reporter(this, s.dryRun, s.targetPackage, log)
         reporter = rep
         if (s.tcpEnabled) {
             tcp = TcpEventServer(s.tcpPort) { ev -> rep.report(ev) }.also { it.start() }
@@ -351,8 +356,11 @@ class DetectorService : LifecycleService() {
         }
     }
 
-    /** Safe to call more than once; every stop path (restart, timeout, destroy) goes through here. */
-    private fun stopPipeline() {
+    /**
+     * Safe to call more than once; every stop path (restart, timeout, destroy) goes through here. [ended] goes into
+     * the drive log's summary line.
+     */
+    private fun stopPipeline(ended: String = "stopped") {
         mainHandler.removeCallbacks(heartbeat)
         watchFrames(false)
         worker?.quitSafely()
@@ -362,7 +370,14 @@ class DetectorService : LifecycleService() {
         camera?.stop(); camera = null
         video?.stop(); video = null
         tcp?.stop(); tcp = null
-        pipeline?.close(); pipeline = null
+        val p = pipeline
+        p?.close(); pipeline = null
+        driveLog?.let { log ->
+            log.summary(ended, p?.framesFed ?: 0, p?.odometer)
+            log.close()
+            Log.i(TAG, "drive log closed ($ended): ${log.tally.statusText(log.dryRun == true) ?: "nothing qualified"}")
+        }
+        driveLog = null
         reporter = null
         synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null }
         releaseWakeLock()
@@ -379,7 +394,7 @@ class DetectorService : LifecycleService() {
         stopReason = "stopped: Android's time limit for a background video/tcp run was reached (about 6 h a day), press Start to run again"
         PipelineBus.running = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopPipeline()
+        stopPipeline("time_limit")
         PipelineBus.postStatus(stopReason!!)
         stopSelf()
     }

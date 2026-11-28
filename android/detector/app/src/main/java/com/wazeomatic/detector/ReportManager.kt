@@ -91,6 +91,10 @@ data class Confirmation(
         "}"
 }
 
+/** A hazard that qualified and was not sent ([ReportManager.lastHeldBack]): the event it would have been, and why.
+ *  [waze]: the Waze alert that already showed it (reason "waze"). Twin of report_manager.HeldBack. */
+data class HeldBack(val event: HazardEvent, val reason: String, val waze: WazeAlert? = null)
+
 class ReportManager(
     val cfg: ReportConfig = ReportConfig(),
     val source: String = "phone",
@@ -101,7 +105,7 @@ class ReportManager(
 ) {
     private class Hit(val frame: Int, val conf: Float, val bbox: BBox, val label: String)
 
-    private class Tracklet(var bbox: BBox) {
+    private class Tracklet(var bbox: BBox, val first: EgoReading?) {
         val hits = ArrayDeque<Hit>()
     }
 
@@ -109,6 +113,7 @@ class ReportManager(
         val hits = ArrayDeque<Hit>()
         var lastEmittedTs = -1e9
         val tracklets = ArrayList<Tracklet>()
+        var first: EgoReading? = null     // where the current run of hits began
     }
 
     private val tracks = LinkedHashMap<String, Track>()
@@ -131,6 +136,10 @@ class ReportManager(
     /** Everything that qualified and was not sent, by reason: the global cooldown, or Waze already had it. */
     val heldBackByReason: Map<String, Int> get() = mapOf("cooldown" to heldBack, "waze" to alreadyReported)
 
+    /** What the last [update] held back, one record per count above (the drive log writes them out). */
+    val lastHeldBack: List<HeldBack> get() = heldNow
+    private var heldNow = ArrayList<HeldBack>()
+
     /** Active hood zone: the configured minimum or a larger value learnt by [HoodEstimator]. */
     val hoodFrac: Float get() = maxOf(cfg.hoodFrac, hoodFracDynamic)
 
@@ -138,15 +147,21 @@ class ReportManager(
         hoodFracDynamic = frac
     }
 
-    /** Feed one inference frame; returns zero or more events to report. */
+    /**
+     * Feed one inference frame; returns zero or more events to report. [ego]: our motion at this frame ([Odometer])
+     * for the report-offset fields; without it the offset is timed on the clock alone.
+     */
     fun update(
         detections: Iterable<Detection>,
         frameIndex: Int? = null,
         lat: Double? = null,
         lon: Double? = null,
+        ego: EgoReading? = null,
     ): List<HazardEvent> {
         frame = frameIndex ?: (frame + 1)
         val now = clock()
+        val egoNow = ego ?: EgoReading(t = now)
+        heldNow = ArrayList()
         val best = LinkedHashMap<String, Detection>()
         val accepted = LinkedHashMap<String, ArrayList<Detection>>()
         val all = detections.toList()
@@ -167,18 +182,21 @@ class ReportManager(
         }
         // one hit per hazard per frame, then trim the window
         for ((hazard, d) in best) {
-            tracks.getOrPut(hazard) { Track() }.hits.addLast(Hit(frame, d.confidence, d.bbox, d.label))
+            val tr = tracks.getOrPut(hazard) { Track() }
+            // a new run of hits: the first sighting for the report offset
+            if (tr.hits.isEmpty() || tr.hits.last().frame <= frame - cfg.window) tr.first = egoNow
+            tr.hits.addLast(Hit(frame, d.confidence, d.bbox, d.label))
         }
         for (tr in tracks.values) {
             while (tr.hits.isNotEmpty() && tr.hits.first().frame <= frame - cfg.window) tr.hits.removeFirst()
         }
-        if (cfg.trackIou > 0f) updateTracklets(accepted)
+        if (cfg.trackIou > 0f) updateTracklets(accepted, egoNow)
 
         val events = ArrayList<HazardEvent>()
         // the type reported longest ago goes first when the global cooldown frees, so a work zone that keeps
         // qualifying does not hold back a police car every minute (sortedBy is stable: ties keep first-seen order)
         for ((hazard, tr) in tracks.entries.sortedBy { it.value.lastEmittedTs }) {
-            val hits = qualifyingHits(tr, cfg.minHitsByHazard[hazard] ?: cfg.minHits) ?: continue
+            val (hits, first) = qualifyingHits(tr, cfg.minHitsByHazard[hazard] ?: cfg.minHits) ?: continue
             if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) continue
             val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
             if (cover != null) {
@@ -187,29 +205,20 @@ class ReportManager(
                 val top = hits.maxByOrNull { it.conf } ?: continue
                 alreadyReported++
                 confirmationList.add(Confirmation(hazard, top.conf.toString().toDouble(), top.label, now, frame, cover))
+                hold("waze", event(hazard, hits, first, now, egoNow, lat, lon) ?: continue, cover)
                 tr.lastEmittedTs = now
                 tr.hits.clear()
                 tr.tracklets.clear()
                 continue
             }
             if (now - lastGlobalTs < cfg.globalCooldownS) {
-                if (held.add(hazard)) heldBack++
+                if (held.add(hazard)) {
+                    heldBack++
+                    event(hazard, hits, first, now, egoNow, lat, lon)?.let { hold("cooldown", it) }
+                }
                 continue
             }
-            val top = hits.maxByOrNull { it.conf } ?: continue
-            events.add(
-                HazardEvent(
-                    hazardType = hazard,
-                    confidence = top.conf.toString().toDouble(),
-                    source = source,
-                    ts = now,
-                    frameIndex = frame,
-                    bbox = top.bbox,
-                    label = top.label,
-                    lat = lat,
-                    lon = lon,
-                )
-            )
+            events.add(event(hazard, hits, first, now, egoNow, lat, lon) ?: continue)
             tr.lastEmittedTs = now
             lastGlobalTs = now
             held.clear()
@@ -217,6 +226,34 @@ class ReportManager(
             tr.tracklets.clear()
         }
         return events
+    }
+
+    /** The event these hits make: the most confident hit, with the report offset from [first] to [ego]. */
+    private fun event(hazard: String, hits: Collection<Hit>, first: EgoReading?, now: Double, ego: EgoReading,
+                      lat: Double?, lon: Double?): HazardEvent? {
+        val top = hits.maxByOrNull { it.conf } ?: return null
+        val off = ReportOffset.of(first ?: ego, ego)
+        return HazardEvent(
+            hazardType = hazard,
+            confidence = top.conf.toString().toDouble(),
+            source = source,
+            ts = now,
+            frameIndex = frame,
+            bbox = top.bbox,
+            label = top.label,
+            lat = lat,
+            lon = lon,
+            sinceFirstSeenS = off.sinceFirstSeenS,
+            speedMps = off.speedMps,
+            speedSource = off.speedSource,
+            travelledM = off.travelledM,
+        )
+    }
+
+    /** Records one qualified hazard that is not sent, for the drive log ([lastHeldBack]). Every hold point calls it
+     *  next to its own counter, so the log and the counters agree. */
+    private fun hold(reason: String, ev: HazardEvent, waze: WazeAlert? = null) {
+        heldNow.add(HeldBack(ev, reason, waze))
     }
 
     fun hazardFor(d: Detection): String? {
@@ -255,7 +292,7 @@ class ReportManager(
     // ------------------------------------------------------------------ spatial tracking
 
     /** Greedy association of this frame's accepted boxes to per-hazard tracklets. */
-    private fun updateTracklets(accepted: Map<String, List<Detection>>) {
+    private fun updateTracklets(accepted: Map<String, List<Detection>>, ego: EgoReading? = null) {
         for ((hazard, dets) in accepted) {
             val tr = tracks.getOrPut(hazard) { Track() }
             val used = HashSet<Int>()
@@ -269,7 +306,7 @@ class ReportManager(
                 }
                 val hit = Hit(frame, d.confidence, d.bbox, d.label)
                 if (bestI < 0) {
-                    tr.tracklets.add(Tracklet(d.bbox).also { it.hits.addLast(hit) })
+                    tr.tracklets.add(Tracklet(d.bbox, ego).also { it.hits.addLast(hit) })
                     used.add(tr.tracklets.size - 1)
                 } else {
                     val tl = tr.tracklets[bestI]
@@ -287,12 +324,13 @@ class ReportManager(
         }
     }
 
-    /** The hits that justify a report now (at least [need] in the window), or null. */
-    private fun qualifyingHits(tr: Track, need: Int): Collection<Hit>? {
-        if (cfg.trackIou <= 0f) return if (tr.hits.size >= need) tr.hits else null
+    /** (The hits that justify a report now, at least [need] in the window; where their run began), or null. */
+    private fun qualifyingHits(tr: Track, need: Int): Pair<Collection<Hit>, EgoReading?>? {
+        if (cfg.trackIou <= 0f) return if (tr.hits.size >= need) Pair(tr.hits, tr.first) else null
         val ready = tr.tracklets.filter { it.hits.size >= need }
         if (ready.isEmpty()) return null
-        return ready.maxByOrNull { tl -> tl.hits.maxOf { it.conf } }!!.hits
+        val tl = ready.maxByOrNull { tl -> tl.hits.maxOf { it.conf } }!!
+        return Pair(tl.hits, tl.first)
     }
 
     private fun associated(a: BBox, b: BBox): Boolean {
