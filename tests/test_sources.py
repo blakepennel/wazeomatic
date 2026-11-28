@@ -210,6 +210,69 @@ def test_camera_rides_out_dropped_frames_but_not_a_dead_device(capture):
         list(dead)
 
 
+# ---------------------------------------------------------------- video files, looped
+
+class FakeVideo:
+    """cv2.VideoCapture over ``n`` numbered frames at ``fps``: grab / retrieve and the position properties."""
+
+    def __init__(self, path, n=10, fps=10.0):
+        self.n, self.fps, self.pos = n, fps, 0
+
+    def isOpened(self):
+        return True
+
+    def get(self, prop):
+        return {cv2.CAP_PROP_FPS: self.fps, cv2.CAP_PROP_FRAME_COUNT: self.n, cv2.CAP_PROP_FRAME_WIDTH: 4,
+                cv2.CAP_PROP_FRAME_HEIGHT: 2, cv2.CAP_PROP_POS_FRAMES: self.pos}.get(prop, 0)
+
+    def set(self, prop, value):
+        if prop == cv2.CAP_PROP_POS_FRAMES:
+            self.pos = int(value)
+        elif prop == cv2.CAP_PROP_POS_MSEC:
+            self.pos = int(round(value / 1000.0 * self.fps))
+        return True
+
+    def grab(self):
+        if self.pos >= self.n:
+            return False
+        self.pos += 1
+        return True
+
+    def retrieve(self):
+        return True, np.full((2, 4, 3), self.pos - 1, np.uint8)
+
+    def release(self):
+        pass
+
+
+def _video(monkeypatch, n=10, fps=10.0, **kw):
+    monkeypatch.setattr(sources.cv2, "VideoCapture", lambda path: FakeVideo(path, n, fps))
+    return sources.VideoSource("clip.mp4", **kw)
+
+
+def test_looped_video_time_keeps_running(monkeypatch):
+    # the phone's VideoSource adds the played loops to the clip time (loopOffsetUs): a time-gated rule or a scene
+    # window that saw the clock jump back to 0 would freeze, or keep its history forever
+    frames = list(_video(monkeypatch, step=3, loop=True, max_frames=10))
+    assert [f.index for f in frames] == [0, 3, 6, 9, 0, 3, 6, 9, 0, 3]
+    assert [round(f.ts, 6) for f in frames] == [0.0, 0.3, 0.6, 0.9, 1.0, 1.3, 1.6, 1.9, 2.0, 2.3]
+    assert int(frames[4].image[0, 0, 0]) == 0                   # the second pass starts over at frame 0
+    # once through, without loop, the clip time is the file's
+    once = list(_video(monkeypatch, step=3))
+    assert [round(f.ts, 6) for f in once] == [0.0, 0.3, 0.6, 0.9]
+
+
+def test_looped_video_with_a_start_offset_and_a_time_scale(monkeypatch):
+    frames = list(_video(monkeypatch, step=1, loop=True, start_s=0.5, max_frames=8, time_scale=2.0))
+    assert [f.index for f in frames] == [5, 6, 7, 8, 9, 5, 6, 7]
+    # each pass picks up one frame (0.1 s of clip, 0.05 s scaled) after the last one
+    assert [round(f.ts, 6) for f in frames] == [0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]
+
+
+def test_looped_video_without_frames_ends(monkeypatch):
+    assert list(_video(monkeypatch, n=0, loop=True)) == []
+
+
 # ---------------------------------------------------------------- Prefetch for live sources
 
 class FastSource:

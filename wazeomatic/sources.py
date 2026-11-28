@@ -19,7 +19,7 @@ import numpy as np
 class Frame:
     image: np.ndarray      # BGR uint8
     index: int             # index in the source (decoded frame number)
-    ts: float              # seconds since source start
+    ts: float              # seconds since source start (a looping video keeps counting)
 
 
 @dataclass
@@ -93,10 +93,18 @@ class VideoSource:
 
     def __iter__(self) -> Iterator[Frame]:
         emitted = 0
+        # with loop, the frames of the passes already played: time keeps running across loops (the phone's
+        # VideoSource loopOffsetUs), so the time-gated rules and the scene windows never see it jump back
+        offset = 0
+        end: Optional[int] = None
         while True:
             if self.start_s:
                 self.cap.set(cv2.CAP_PROP_POS_MSEC, self.start_s * 1000.0)
             idx = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES) or 0)
+            if end is not None:
+                if end <= idx:
+                    return          # the last pass gave no frame (empty or unreadable clip): do not spin
+                offset += end - idx  # the first frame of this pass comes one frame after the last one
             while True:
                 ok = self.cap.grab()
                 if not ok:
@@ -109,13 +117,14 @@ class VideoSource:
                         break
                     if self.sim is not None:
                         img = self.sim(img)
-                    yield Frame(img, idx, idx / self.fps / self.time_scale)
+                    yield Frame(img, idx, (offset + idx) / self.fps / self.time_scale)
                     emitted += 1
                     if self.max_frames and emitted >= self.max_frames:
                         return
                 idx += 1
             if not self.loop:
                 return
+            end = idx
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
     def _check_complete(self, idx: int) -> None:

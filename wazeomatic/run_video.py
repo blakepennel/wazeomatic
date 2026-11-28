@@ -59,7 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--step", type=int, default=3, help="use every Nth frame (30 fps / 3 = 10 inferences/s)")
     ap.add_argument("--start", type=float, default=0.0, help="start offset in seconds")
     ap.add_argument("--max-frames", type=int)
-    ap.add_argument("--loop", action="store_true")
+    ap.add_argument("--loop", action="store_true",
+                    help="start the video again at its end; frame time keeps counting across loops, as on the phone")
     ap.add_argument("--camera-sim", action="store_true", help="degrade frames like a phone camera")
     ap.add_argument("--sim-res", default="1280x720")
     # report manager
