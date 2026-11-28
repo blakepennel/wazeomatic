@@ -25,10 +25,9 @@ The team set four goals for sprint 1:
 | 4 | ONNX detector (desktop) | `wazeomatic/detector.py` | done |
 | 4 | Dataset merge, training, export, quantisation, benchmarks | `tools/` | done; merged dataset `wazeomatic_hazards_v3` = 45,855 train / 14,597 val files, 6 classes (the first build had 5,322 / 2,259 images and 4 classes) |
 | 4 | Measured latency and accuracy | [model-research.md](model-research.md#measured-results) | desktop latency and validation mAP recorded; Pixel 9 Pro numbers pending a phone session |
-| extra | Desktop simulator with camera degradation | `wazeomatic/run_video.py`, [simulation.md](simulation.md) | done; 62 unit tests in `tests/` |
-| extra | Detector app (camera / video / TCP sources, ONNX Runtime XNNPACK, foreground service, broadcast) | `android/detector/` | builds; 54 JVM unit tests in `app/src/test`; video mode verified on the emulator |
+| extra | Desktop simulator with camera degradation | `wazeomatic/run_video.py`, [simulation.md](simulation.md) | done; 62 unit tests in `tests/` at the end of sprint 1 (268 on 2026-11-28) |
+| extra | Detector app (camera / video / TCP sources, ONNX Runtime XNNPACK, foreground service, broadcast) | `android/detector/` | builds; 54 JVM unit tests in `app/src/test` at the end of sprint 1 (232 on 2026-11-28); video mode verified on the emulator |
 | extra | Mock Waze app and emulator suite (Pixel 9 Pro AVD, API 35) | `android/mockwaze/`, [tools/emulator/](../tools/emulator/README.md) | done; the end-to-end suite ([tools/emulator/README.md](../tools/emulator/README.md)) covers Stage A (mock macro: send once, 60 s rate limit, dry-run cancel, unknown type ignored) and Stage B (detector app in video mode -> broadcast -> mock Waze report with matching hazard type) |
-
 | extra | Model fusion (weighted boxes fusion across hazard models, parallel members), spatial tracking and per-label report floors, prefetching source | `wazeomatic/fusion.py`, `build.py`, `report_manager.py`; `BoxFusion.kt`, `ReportManager.kt` in the app; [model-research.md](model-research.md#ensembling-zoom-and-tracking-pipeline-pass-2026-11-06) | done; scored with `tools/eval_events.py`, same flags as `run_video.py`; fusion and tracking are available but off by default; shipped operating point: one hazard model (v3 nano), zoom pass on, report floor 0.40 with a pothole floor of 0.45 |
 | extra | Mock Waze matched to the 2024 Waze report flow (tile size, spacing, colours, auto-send countdown measured from reference screenshots) | `android/mockwaze/` | done; emulator suite re-run against it |
 

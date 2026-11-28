@@ -1,6 +1,6 @@
 # Architecture
 
-Diagram sources live in [diagrams/](diagrams/). The `.mmd` files are current and are repeated below so GitHub renders them. The `.png`/`.svg` files are rendered from the `.mmd` sources with mermaid-cli (`npx -p @mermaid-js/mermaid-cli mmdc -i 01_component.mmd -o 01_component.png -b white -s 2`); re-render after editing a source.
+Diagram sources live in [diagrams/](diagrams/). The `.mmd` files are the sources: the component diagram is repeated below in full and the class diagram in a short form, so GitHub renders them. The `.png`/`.svg` files are renders of the sources made with mermaid-cli (`npx -p @mermaid-js/mermaid-cli mmdc -i 01_component.mmd -o 01_component.png -b white -s 2`) and are behind them: they predate the 2026-11-28 edits (the Pi camera built, seven hazard classes, the light guard, the drive log, the JSON lines and HTTP sinks). Re-render after editing a source.
 
 ## Components
 
@@ -10,7 +10,7 @@ flowchart LR
         direction TB
         Cam["«component»<br/>Phone camera (CameraX)"]
         Vid["«component»<br/>Test video / emulator webcam"]
-        PiCam["«component»<br/>Pi camera (later)"]
+        PiCam["«component»<br/>Pi camera or USB camera<br/>(built, not yet run on a Pi)"]
     end
 
     subgraph Pipeline["Detection pipeline (phone app, desktop sim or Pi)"]
@@ -24,6 +24,8 @@ flowchart LR
         Wx["«component»<br/>Weather + road-surface classifiers<br/>whole frame / road patch, 2 Hz"]
         Scene["«component»<br/>Scene analyzer<br/>ego motion, flashing lights, traffic,<br/>crash, blocked lanes, dark signals, weather"]
         RM["«component»<br/>Report Manager<br/>persistence, cooldowns, already-in-Waze check"]
+        Light["«component»<br/>Light guard<br/>dark picture: holds back<br/>5 types not trusted at night"]
+        Log["«component»<br/>Drive log<br/>one line per qualified hazard:<br/>broadcast or held back, and why"]
         Prep --> Hazard
         Prep --> Coco
         Prep --> Wx
@@ -39,6 +41,8 @@ flowchart LR
         Wx --> Scene
         Scene -->|scene_* labels| RM
         Hood -->|hood zone| RM
+        Light -->|dark| RM
+        RM --> Log
     end
 
     Reader["«component»<br/>Waze reader, read only<br/>accessibility service / uiautomator<br/>alert cards ahead"]
@@ -63,6 +67,8 @@ flowchart LR
     PiCam -. Pi variant .-> Prep
     Cam --> Hood
     Vid --> Hood
+    Cam --> Light
+    Vid --> Light
     RM -->|HazardEvent| Bcast
     RM -. Pi variant .-> Tcp
     Tcp -->|forwarded by phone app| Bcast
@@ -78,7 +84,7 @@ flowchart LR
     classDef optional fill:#f7f7f7,stroke:#8a8a8a,color:#333333,stroke-dasharray: 4 3;
     classDef transport fill:#f5f0e6,stroke:#92754f,color:#453623;
     classDef external fill:#e9f5ef,stroke:#36755b,color:#173e2c;
-    class Cam,Vid,PiCam,Prep,Hazard,Coco,Hood,Veh,Wx,Scene,RM,Reader,Macro component;
+    class Cam,Vid,PiCam,Prep,Hazard,Coco,Hood,Veh,Wx,Scene,RM,Light,Log,Reader,Macro component;
     class Fuse optional;
     class Bcast,Tcp,Hook transport;
     class Waze,Mock external;
@@ -100,6 +106,7 @@ Files: [01_component.mmd](diagrams/01_component.mmd), [02_sequence.mmd](diagrams
 | Light guard | `wazeomatic/light_guard.py`, `LightGuard.kt` | Median luma of a grid over the upper part of the frame, smoothed, with hysteresis: a dark state that switches once at dusk or in a long tunnel, not on every frame. While it is on, the Report Manager holds back the types not trusted in the dark (Pothole, Crash, Broken traffic light, Traffic, Car on shoulder) and counts them under `dark`; the status line says which. Setting `light_guard`, `--no-light-guard` ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)). |
 | Waze reader | `wazeomatic/waze_reader.py` (adb, desktop), `WazeWatcherService.kt` (accessibility, phone) | Reads Waze's alert cards, never taps. An event Waze already shows nearby is logged as a confirmation instead of being sent. |
 | Report Manager | `wazeomatic/report_manager.py`, Kotlin mirror | Turns per-frame detections into rare events. See below. |
+| Drive log | `wazeomatic/drive_log.py`, `DriveLog.kt`, `tools/drive_report.py` | One JSON line per qualified hazard, broadcast or held back with the reason, and a summary when the run stops; the report tool turns it into the table for a drive ([dry-run-drive.md](dry-run-drive.md)). |
 | Hazard schema | `wazeomatic/schema.py` | Hazard keys, Waze menu mapping, model-class mapping, event JSON and Intent extras. Single source of truth. |
 | Sinks | detector app, `run_video --sink` | Broadcast Intent (phone), TCP (Pi to phone, waits for the app's answer), stdout, JSON lines file, adb and HTTP (desktop testing). |
 | TCP listener | `TcpEventServer.kt` in the app, `wazeomatic/tcp_listener.py` (the same for a desktop) | Takes JSON-lines events from the Pi on port 8765: optional shared token, local peers only, line, client and idle limits. Every event goes through the phone's Report Manager (`admit`), so the Pi and the phone's own camera share one budget; each line gets an `ok <outcome>` or `error <reason>` answer. Off by default ([raspberry-pi.md](raspberry-pi.md)). |
@@ -187,7 +194,7 @@ The full class diagram (frame sources, the pipeline loop and each sink) is in [0
 4. **Persistence:** a hazard type needs at least 3 hits within the last 10 inference frames (Police 2, above its 0.85 floor: docs/waze-coverage.md). A hit needs confidence >= 0.40; a per-label floor can raise that (potholes need 0.55). The higher of the two applies, so a label floor never lowers the bar.
 5. **Cooldown:** after an event, that hazard type is muted for 60 s, and no event of any type is sent for 60 s. The global cooldown matches the macro's one-report-per-minute guard. A hazard that qualifies while another report's cooldown is running is held back for `cooldown` instead of being sent and dropped by the macro; one that the Waze reader already sees on the Waze screen is held back for `waze`. When the minute is up, the type reported longest ago goes first, so a work zone that qualifies all along does not take every minute from a pothole or a police car that shows up later.
    Every event carries its report offset: the frame time from the first hit of the run that qualified (`since_first_seen_s`), our speed at the event (`speed_mps`, from GPS or the camera's road fit) and the distance driven in between (`travelled_m`), from the `Odometer` (`wazeomatic/odometer.py`, `Odometer.kt`). No positions are recorded.
-6. **Heuristic (experimental):** a vehicle in the right-hand shoulder region whose box grows by 1.35x across the window counts as stopped.
+6. **Light guard:** while the upper part of the picture stays dark, Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are held back for `dark` (`wazeomatic/light_guard.py`, `LightGuard.kt`; on by default, `light_guard` / `--no-light-guard`). The other types are not held, and events that come over TCP never are.
 7. The resulting `HazardEvent` is delivered as a broadcast Intent. From the Pi it goes as JSON over TCP; the phone app puts it through its own Report Manager (the same cooldowns, on the phone's clock) and turns the ones it admits into the same broadcast. Each qualified hazard, sent or held back, from the camera or over TCP, is one line of the run's drive log (`wazeomatic/drive_log.py`, `DriveLog.kt`); a broadcast that could not be sent is held back for `send_error`. So qualified = broadcast + held back, reason by reason: the app's status line and the `run_video` stats show these counts ([pipeline-to-macro.md](pipeline-to-macro.md#loss-accounting)).
 8. The macro maps `hazard_type` to taps in Waze. It has its own one-report-per-minute guard and a Waze-foreground check.
 

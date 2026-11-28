@@ -39,14 +39,15 @@ to remove the reason to touch the phone, not to add a screen to watch.
 
 Other drivers slow down, change lane or lose trust in the pin. The pipeline is built to make wrong
 reports rare (three detections in ten frames, per-class confidence floors, a learnt dashboard zone,
-one report a minute at most), and the measured false-report rate is zero events in twelve minutes
-of real footage ([model-research.md](model-research.md)). That measurement has limits that a user
-must know:
+one report a minute at most). On twelve minutes of real footage the clip check finds one false
+report, a Construction report for a round no-stopping sign
+([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)). That measurement has limits that a
+user must know:
 
 | Limit | State |
 |---|---|
 | Light and weather | All measured video is daylight or overcast daylight. Night, rain and fog are measured on dashcam stills only, frame by frame ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)): at night Pothole fires on lane paint in the headlights, and Crash, Broken traffic light, Traffic and Car on shoulder have never been measured, so the light guard holds those five back in the dark and the status line says so. Rain raises Pothole by day as well and is not held. Event-level false reports at night or in rain, glare and wiper smear are **unmeasured**. Do not run live outside daylight. |
-| Where the pin lands | Waze pins a report at the phone's position when the sheet sends, not where the hazard was first seen. With the persistence window, the macro's taps and Waze's own countdown that is several seconds of travel. The offset is **unmeasured**; see the sprint 2 plan. |
+| Where the pin lands | Waze pins a report at the phone's position when the sheet sends, not where the hazard was first seen. With the persistence window, the macro's taps and Waze's own countdown that is several seconds of travel. The offset is **unmeasured**; the app now records the parts it can see, and the dry-run drive ([dry-run-drive.md](dry-run-drive.md)) is where it gets measured. |
 | Place | The pipeline has no notion of place. A cone in a car park is still a cone. |
 | Retraction | There is no way to withdraw a report from the pipeline. Waze's own countdown on the confirm sheet is the last chance to cancel. |
 | Footage volume | Twelve minutes from three cars is a small sample for a claim about false reports. |

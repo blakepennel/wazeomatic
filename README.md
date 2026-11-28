@@ -1,11 +1,11 @@
 <a name="top"></a>
 [![Wazeomatic: road hazards reported to Waze by your dashcam phone](docs/banner.svg)](#top)
-[![model](https://img.shields.io/badge/model-YOLO11n_%C2%B7_6_classes-B45309)](#numbers)
+[![model](https://img.shields.io/badge/model-YOLO11n_%C2%B7_7_classes-B45309)](#numbers)
 [![CI](https://github.com/blakepennel/wazeomatic/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/blakepennel/wazeomatic/actions/workflows/ci.yml)
 [![runtime](https://img.shields.io/badge/runtime-ONNX_Runtime-005CED)](#phone)
 [![python](https://img.shields.io/badge/python-3.10%2B-3776AB)](#desktop-simulator)
 [![android](https://img.shields.io/badge/android-Kotlin_%C2%B7_API_29%2B-3DDC84)](#phone)
-[![tests](https://img.shields.io/badge/tests-154_unit_%C2%B7_21_end--to--end-2EA043)](#development)
+[![tests](https://img.shields.io/badge/tests-549_unit_%C2%B7_29_end--to--end-2EA043)](#development)
 [![real Waze](https://img.shields.io/badge/real_Waze-dry_run_only-D73A49)](#safety)
 [![cloud](https://img.shields.io/badge/cloud-none-2EA043)](#safety)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -47,9 +47,9 @@ that into the report:
 - **It wants proof.** A hazard has to be seen in 3 of the last 10 inference frames above a per-class confidence
   floor before it becomes an event, and at most one report goes out per minute, the same limit the macro
   enforces. A hazard that qualifies while another report holds that minute is counted as held back, not lost
-  without trace: the status line reads "qualified 5 = broadcast 3 + held back 2 (cooldown 1, on Waze 1)", and
-  each run leaves a drive log with one line per hazard, its outcome and how long and how far it took from the
-  first sighting (`tools/drive_report.py`).
+  without trace: the status line reads "qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze
+  1)", and each run leaves a drive log with one line per hazard, its outcome and how long and how far it took
+  from the first sighting (`tools/drive_report.py`).
 - **The report is a broadcast.** The app sends `com.wazeomatic.HAZARD_DETECTED` with the Waze category and
   subtype as extras. A MacroDroid macro picks it up and presses the same tiles a person would.
 - **The desktop runs the same pipeline.** Box fusion, zoom, hood zone and the report manager exist once in Python
@@ -109,7 +109,7 @@ flowchart LR
     subgraph desk["Desktop"]
         SIM[run_video.py<br/><sub>the same pipeline in Python</sub>]
         EV[eval_events.py<br/><sub>box AP · event F1 · false reports on real clips</sub>]
-        EMU[Pixel 9 Pro emulator<br/><sub>mock Waze · 21 checks</sub>]
+        EMU[Pixel 9 Pro emulator<br/><sub>mock Waze · 29 checks</sub>]
     end
     CAM --> DET --> HOOD --> RM --> BC --> MD --> WZ
     DET --> CLS --> SCN --> RM
@@ -193,7 +193,7 @@ All of them, and the event harness, are described in [docs/simulation.md](docs/s
 
 ```powershell
 cd android/detector
-.\gradlew.bat assembleDebug                            # bundles models/hazard_yolo11n.onnx and the COCO model
+.\gradlew.bat assembleDebug                            # bundles the hazard, COCO and classifier models from models/
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
@@ -220,7 +220,7 @@ python tools/emulator/run_e2e.py --install --video-seconds 60
 ```
 
 Boots the emulator, installs both apps, rehearses the macro's taps, replays a clip through the detector and checks
-that every mock report traces back to a detector event: 21 checks. A check that could not run is a SKIP, and a
+that every mock report traces back to a detector event: 29 checks. A check that could not run is a SKIP, and a
 run with a SKIP is INCOMPLETE rather than green. Setup, environment variables and the option that requires a
 real hazard class to cross the broadcast are in [tools/emulator/README.md](tools/emulator/README.md).
 
@@ -277,21 +277,22 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 | `wazeomatic/` | Desktop pipeline: schema, ONNX detectors, box fusion, hood estimator, report manager, video runner |
 | `android/detector/` | Phone app: CameraX, video or TCP source; the same pipeline in Kotlin; broadcast sender |
 | `android/mockwaze/` | Mock Waze with the 2024 report flow and an auto-macro service, for tests only |
-| `tools/` | Dataset fetchers and builder, training, ONNX export and quantisation, benchmarks, event-level evaluation, macro self-test |
+| `tools/` | Dataset fetchers and builder, training, ONNX export and quantisation, benchmarks, event-level evaluation, macro self-test, drive log report |
+| `tools/pi/` | systemd unit and environment file for the Raspberry Pi camera |
 | `tools/emulator/` | Pixel 9 Pro emulator scripts and the end-to-end suite |
 | `configs/` | Class schema and the mapping to Waze report types |
 | `android_setup/` | MacroDroid macro guide |
 | `models/`, `assets/videos/` | Exported models and test clips, not committed (see their READMEs) |
 | `tests/` | Python unit tests; the Android tests live under each app |
-| `docs/` | Architecture, model research, pipeline-to-macro contract, simulation, sprint status, user stories |
+| `docs/` | Architecture, model research, Waze coverage, pipeline-to-macro contract, simulation, Raspberry Pi, the dry-run drive runbook, sprint status, user stories |
 
 ## Development
 
 ```powershell
 pip install -r requirements.txt -c constraints.txt
-python -m pytest -q tests                                          # 62 tests
-python -m unittest discover -s tools/emulator -p "test_*.py"       # 38 tests of the suite's own logic
-cd android/detector; .\gradlew.bat testDebugUnitTest               # 54 tests, the Kotlin twins of the Python ones
+python -m pytest -q tests                                          # 268 tests
+python -m unittest discover -s tools/emulator -p "test_*.py"       # 49 tests of the suite's own logic
+cd android/detector; .\gradlew.bat testDebugUnitTest               # 232 tests, the Kotlin twins of the Python ones
 ```
 
 The same three run in CI on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)), on Linux and
@@ -305,10 +306,11 @@ on a developer machine. Everything a model decision rests on is a run folder und
 | --- | --- |
 | [architecture.md](docs/architecture.md) | Components, data flow, phone vs Pi deployment, safety design |
 | [model-research.md](docs/model-research.md) | Models, datasets and licences, class schema, every measured result |
-| [pipeline-to-macro.md](docs/pipeline-to-macro.md) | Event JSON, Intent contract, MacroDroid setup, fallbacks |
+| [waze-coverage.md](docs/waze-coverage.md) | Every Waze report type: what fires it, its thresholds, how well it is measured |
+| [pipeline-to-macro.md](docs/pipeline-to-macro.md) | Event JSON, Intent contract, MacroDroid setup, fallbacks, loss accounting, drive log |
 | [simulation.md](docs/simulation.md) | Desktop simulator flags, emulator suite, dry-run testing |
 | [dry-run-drive.md](docs/dry-run-drive.md) | Runbook for the dry-run drive: before, during and after, and how to fill in the sprint 2 items |
-| [raspberry-pi.md](docs/raspberry-pi.md) | The Pi camera path: hardware, install, models, hotspot, token, systemd service |
+| [raspberry-pi.md](docs/raspberry-pi.md) | The Pi camera path: hardware, install, models, hotspot, token, systemd service (not yet run on a Pi) |
 | [sprint1.md](docs/sprint1.md) | Sprint 1 goals and what was delivered |
 | [sprint2.md](docs/sprint2.md) | Sprint 2 goal, backlog with acceptance criteria, risks |
 | [responsible-use.md](docs/responsible-use.md) | Dry-run rules, the Waze terms, what a wrong report costs, known limits |

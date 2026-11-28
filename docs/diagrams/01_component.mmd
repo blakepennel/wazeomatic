@@ -3,13 +3,13 @@ flowchart LR
         direction TB
         Cam["«component»<br/>Phone camera (CameraX)"]
         Vid["«component»<br/>Test video / emulator webcam"]
-        PiCam["«component»<br/>Pi camera (later)"]
+        PiCam["«component»<br/>Pi camera or USB camera<br/>(built, not yet run on a Pi)"]
     end
 
     subgraph Pipeline["Detection pipeline (phone app, desktop sim or Pi)"]
         direction TB
         Prep["«component»<br/>Letterbox preprocessor<br/>to each model's input size"]
-        Hazard["«component»<br/>Hazard model, YOLO11n ONNX<br/>640 px, six classes<br/>full frame + zoom crop of the road ahead"]
+        Hazard["«component»<br/>Hazard model, YOLO11n ONNX<br/>640 px, seven classes<br/>full frame + zoom crop of the road ahead"]
         Fuse["«optional»<br/>Weighted Boxes Fusion<br/>only with a second hazard model"]
         Coco["«component»<br/>COCO model, YOLO11n ONNX<br/>416 px, full frame"]
         Hood["«component»<br/>Hood zone estimator<br/>learnt dashboard band, min 10 %"]
@@ -17,6 +17,8 @@ flowchart LR
         Wx["«component»<br/>Weather + road-surface classifiers<br/>whole frame / road patch, 2 Hz"]
         Scene["«component»<br/>Scene analyzer<br/>ego motion, flashing lights, traffic,<br/>crash, blocked lanes, dark signals, weather"]
         RM["«component»<br/>Report Manager<br/>persistence, cooldowns, already-in-Waze check"]
+        Light["«component»<br/>Light guard<br/>dark picture: holds back<br/>5 types not trusted at night"]
+        Log["«component»<br/>Drive log<br/>one line per qualified hazard:<br/>broadcast or held back, and why"]
         Prep --> Hazard
         Prep --> Coco
         Prep --> Wx
@@ -32,6 +34,8 @@ flowchart LR
         Wx --> Scene
         Scene -->|scene_* labels| RM
         Hood -->|hood zone| RM
+        Light -->|dark| RM
+        RM --> Log
     end
 
     Reader["«component»<br/>Waze reader, read only<br/>accessibility service / uiautomator<br/>alert cards ahead"]
@@ -56,6 +60,8 @@ flowchart LR
     PiCam -. Pi variant .-> Prep
     Cam --> Hood
     Vid --> Hood
+    Cam --> Light
+    Vid --> Light
     RM -->|HazardEvent| Bcast
     RM -. Pi variant .-> Tcp
     Tcp -->|forwarded by phone app| Bcast
@@ -71,7 +77,7 @@ flowchart LR
     classDef optional fill:#f7f7f7,stroke:#8a8a8a,color:#333333,stroke-dasharray: 4 3;
     classDef transport fill:#f5f0e6,stroke:#92754f,color:#453623;
     classDef external fill:#e9f5ef,stroke:#36755b,color:#173e2c;
-    class Cam,Vid,PiCam,Prep,Hazard,Coco,Hood,Veh,Wx,Scene,RM,Reader,Macro component;
+    class Cam,Vid,PiCam,Prep,Hazard,Coco,Hood,Veh,Wx,Scene,RM,Light,Log,Reader,Macro component;
     class Fuse optional;
     class Bcast,Tcp,Hook transport;
     class Waze,Mock external;

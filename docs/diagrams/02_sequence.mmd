@@ -32,3 +32,4 @@ sequenceDiagram
     else otherwise
         RM->>RM: keep counting (per-type 60 s, global 60 s cooldown)<br/>qualified during another report's cooldown: counted as held back
     end
+    Note over RM,App: every qualified hazard, broadcast or held back (cooldown, waze, dark, send_error),<br/>is one line of the run's drive log

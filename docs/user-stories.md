@@ -16,7 +16,7 @@ Points use the Fibonacci scale (1, 2, 3, 5, 8, 13, 21) and are estimated relativ
 | US8 | Developer | As a developer, I want an emulator setup with a mock Waze app that runs the whole chain and checks which report was made, so that end-to-end tests are repeatable and safe. | 8 | 1–2 |
 | US9 | Developer | As a developer, I want a hazard model trained from merged open datasets and exported to ONNX with benchmarks, so that we can pick a model size that fits the phone. | 13 | 1–2 |
 | US10 | Pi user | As a driver with a Raspberry Pi camera, I want the Pi to send detections to my phone over Wi-Fi, so that the phone camera is free and the view is better. | 8 | 3 |
-| US11 | Driver | As a driver, I want police sightings reported, so that the app covers Waze's most used category. | 21 | deferred |
+| US11 | Driver | As a driver, I want police sightings reported, so that the app covers Waze's most used category. | 21 | 2 |
 
 ## Estimation rationale
 
@@ -30,7 +30,7 @@ Points use the Fibonacci scale (1, 2, 3, 5, 8, 13, 21) and are estimated relativ
 - **US8 (8):** compared to ref 11 (Excel macro over variable-size exports, 8) and ref 4 (MCP server, 8): automation that has to cope with timing and UI variation, plus a second Android app to build.
 - **US9 (13):** compared to ref 16 (backend with data processing and testing, 13) and below ref 5 (NL2SQL research, 21): dataset conversion, training and evaluation are substantial, but the model and tooling are standard, not novel research.
 - **US10 (8):** compared to ref 4 (MCP server, 8) and ref 8 (Turing machine, 8): reuses the Python pipeline and the existing broadcast path; the new work is networking and running on unfamiliar hardware.
-- **US11 (21):** compared to ref 5 (NL2SQL research, 21) and ref 7 (VM pipeline, 21): no usable dataset exists, so it needs data collection and labelling before any modelling, with an uncertain outcome.
+- **US11 (21):** compared to ref 5 (NL2SQL research, 21) and ref 7 (VM pipeline, 21): no usable dataset exists, so it needs data collection and labelling before any modelling, with an uncertain outcome. It was first deferred, then built in sprint 2 as a vehicle classifier on the COCO car, truck and bus boxes plus a standing-still check ([waze-coverage.md](waze-coverage.md#police-and-crash)); the check on our own footage is [sprint 2](sprint2.md#backlog) item 17.
 
 ## Reference stories
 

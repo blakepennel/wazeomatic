@@ -11,8 +11,8 @@ Needs JDK 17+ and the Android SDK (platform 35, build-tools 35.0.0).
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\OpenLogic\jdk-21.0.7.6-hotspot'
-$env:ANDROID_HOME = 'F:\dev\android-sdk'
-$env:GRADLE_USER_HOME = 'F:\dev\gradle\home'
+$env:ANDROID_HOME = '<path to the Android SDK>'
+$env:GRADLE_USER_HOME = '<a Gradle home with room for the cache>'   # optional
 cd android\detector
 .\gradlew.bat assembleDebug          # -> app\build\outputs\apk\debug\app-debug.apk
 .\gradlew.bat testDebugUnitTest      # JVM tests: decoder/NMS port + ReportManager
@@ -25,8 +25,8 @@ cd android\detector
 
 | repo file | asset |
 |-----------|-------|
-| `hazard_yolo11n.onnx` + `hazard_yolo11n.labels.txt` | `hazard.onnx` + `hazard_labels.txt` |
-| `coco_yolo11n.onnx` + `coco_yolo11n.labels.txt` | `coco.onnx` + `coco_labels.txt` |
+| `hazard_yolo11n_dyn.qdq.onnx` (int8), else `hazard_yolo11n_dyn.onnx`, else `hazard_yolo11n.onnx`, each with its `.labels.txt` | `hazard.onnx` + `hazard_labels.txt` |
+| `coco_yolo11n_dyn.qat.qdq.onnx` (int8), else `coco_yolo11n_dyn.onnx`, else `coco_yolo11n.onnx`, each with its `.labels.txt` | `coco.onnx` + `coco_labels.txt` |
 | `vehicle_cls.onnx` + `vehicle_cls.labels.txt` (optional) | `vehicle_cls.onnx` + `vehicle_cls_labels.txt` |
 | `vehicle_cls2.onnx` + `vehicle_cls2.labels.txt` (optional, averaged with the first) | `vehicle_cls2.onnx` + `vehicle_cls2_labels.txt` |
 | `weather_cls.onnx` + `weather_cls.labels.txt` (optional) | `weather_cls.onnx` + `weather_cls_labels.txt` |
@@ -234,7 +234,8 @@ the debug build (`adb install -r app/build/outputs/apk/release/app-release.apk`)
 
 The build bundles `models/hazard_yolo11n_dyn.qdq.onnx` (int8, from `tools/quantize_onnx.py --static`, see
 [models/README.md](../../models/README.md)) when it exists, else the float `hazard_yolo11n_dyn.onnx`. The COCO
-model stays float.
+model goes int8 only as `coco_yolo11n_dyn.qat.qdq.onnx` (quantization-aware tuned, `tools/qat_onnx.py`), else it
+stays float; plain post-training int8 COCO is not bundled.
 
 Debug builds load a model from `<external files>/models/<asset name>` instead of the bundled one when that file
 exists, so a model can be tried without a rebuild:

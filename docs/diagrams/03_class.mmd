@@ -7,6 +7,7 @@ classDiagram
     }
     class CameraSource
     class VideoSource
+    class PiCameraSource
     class OnnxDetector {
         +labels: List~String~
         +size: Int
@@ -39,6 +40,19 @@ classDiagram
         +process(frame) List~HazardEvent~
         +run(source) PipelineStats
     }
+    class LightGuard {
+        +update(ts, frame) Boolean
+        +held_reason(hazard_type) String
+        +status() String
+    }
+    class Odometer {
+        +update(t, gps_mps, camera) EgoReading
+    }
+    class DriveLog {
+        +tally: DriveTally
+        +event(event, outcome, reason)
+        +summary(ended, frames, odometer)
+    }
     class ReportConfig {
         +window = 10
         +min_hits = 3
@@ -51,9 +65,11 @@ classDiagram
         +road_top = 0.35
     }
     class ReportManager {
-        +held_back: Int
+        +held_back_by_reason: Map
+        +last_held_back: List~HeldBack~
         +set_hood_frac(frac)
-        +update(detections, frame_index) List~HazardEvent~
+        +update(detections, frame_index, ego) List~HazardEvent~
+        +admit(event) String
     }
     class HazardType {
         +key: String
@@ -65,17 +81,22 @@ classDiagram
         +confidence: Float
         +source: String
         +ts: Float
+        +since_first_seen_s: Float
+        +speed_mps: Float
+        +travelled_m: Float
         +schema: Int
         +to_json() String
         +intent_extras() Map
     }
     class EventSink {
         <<interface>>
-        +send(event) void
+        +send(event) Boolean
     }
     class BroadcastSink
     class TcpSink
     class StdoutSink
+    class JsonlSink
+    class HttpSink
     class AdbBroadcastSink {
         +dry_run = true
     }
@@ -87,21 +108,29 @@ classDiagram
 
     CameraSource ..|> FrameSource
     VideoSource ..|> FrameSource
+    PiCameraSource ..|> FrameSource
     Pipeline --> FrameSource : reads
     Pipeline --> OnnxDetector : runs
     Pipeline --> HoodEstimator
     Pipeline --> ReportManager
+    Pipeline --> LightGuard
+    Pipeline --> Odometer : speed, distance
+    Pipeline --> DriveLog : one line per qualified hazard
     Pipeline --> EventSink : sends
     ZoomDetector --> OnnxDetector : full frame + crop
     EnsembleDetector --> ZoomDetector : optional second hazard model
     OnnxDetector ..> Detection : creates
     HoodEstimator ..> ReportManager : hood zone
     ReportManager --> ReportConfig
+    ReportManager --> LightGuard : dark holds
+    DriveLog ..> HazardEvent : outcome, reason
     ReportManager --> Detection : consumes
     ReportManager ..> HazardEvent : creates
     HazardEvent --> HazardType : maps to
     BroadcastSink ..|> EventSink
     TcpSink ..|> EventSink
     StdoutSink ..|> EventSink
+    JsonlSink ..|> EventSink
+    HttpSink ..|> EventSink
     AdbBroadcastSink ..|> EventSink
     BroadcastSink ..> MacroDroidMacro : Intent

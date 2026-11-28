@@ -1,6 +1,6 @@
 # Model research
 
-Goal: a detector that runs on a Pixel 9 Pro alongside Waze, uses well under 1 GB of memory, and reaches at least a few inferences per second on road hazards. The same model should also run on a desktop for simulation and on a Raspberry Pi later.
+Goal: a detector that runs on a Pixel 9 Pro alongside Waze, uses well under 1 GB of memory, and reaches at least a few inferences per second on road hazards. The same model should also run on a desktop for simulation and on a Raspberry Pi ([raspberry-pi.md](raspberry-pi.md#status): the code path is built and checked on a desktop, not yet on a Pi).
 
 ## Decision
 
@@ -9,7 +9,7 @@ Goal: a detector that runs on a Pixel 9 Pro alongside Waze, uses well under 1 GB
 - **Input size:** 640 px for the hazard model, 416 px for the COCO model. The hazard model also runs on a zoom crop of the road ahead (two-pass zoom). Static shape export, opset 17, no NMS in the graph (NMS is done in our code).
 - **Precision:** fp32. The seven-class model has no int8 copy and no 320 or 416 px export; the int8 and smaller files measured below belong to the earlier four-class models and the stock COCO model.
 
-The sections under "Measured results" are a dated record of how this was reached, starting from a 416 px four-class model. The current defaults are summarised at the [end of this page](#current-defaults-2026-11-09).
+The sections under "Measured results" are a dated record of how this was reached, starting from a 416 px four-class model. The current defaults are summarised at the [end of this page](#current-defaults-2026-11-28).
 
 ## Candidate models
 
@@ -108,7 +108,7 @@ The acceptance line written in sprint 1 for sprint 2 was: pothole and cone mAP50
 
 ## Measured results
 
-The subsections below are in the order the work happened and are kept as a dated record. "Shipped", "default" and the thresholds named in each one are those of that date; where they differ from today, the [current defaults](#current-defaults-2026-11-09) at the end apply.
+The subsections below are in the order the work happened and are kept as a dated record. "Shipped", "default" and the thresholds named in each one are those of that date; where they differ from today, the [current defaults](#current-defaults-2026-11-28) at the end apply.
 
 Desktop numbers: AMD Ryzen 7 9800X3D, onnxruntime CPU provider, 4 intra-op threads (phone-like). Emulator and Pixel numbers come from the detector app's latency readout.
 
@@ -578,14 +578,14 @@ and the trouser legs of a man crossing (0.59). A debris box now has to reach bel
 the camera geometry less 0.15; 0.35 by default) and must not lie mostly inside a person or vehicle box;
 replayed, that cost 2 of 73 Object events on Lost and Found.
 
-### Current defaults (2026-11-14)
+### Current defaults (2026-11-28)
 
 The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`Settings.kt`, `ReportManager.kt`) unless stated:
 
 | Setting | Value |
 |---|---|
-| Hazard model | v4 nano, `models/hazard_yolo11n.onnx` (a copy of `hazard_yolo11n_v4.onnx`), seven classes, 640 px, fp32 |
-| COCO model | stock YOLO11n, `models/coco_yolo11n.onnx`, 416 px |
+| Hazard model | v4 nano, seven classes, 640 px. Desktop: `models/hazard_yolo11n.onnx` (a copy of `hazard_yolo11n_v4.onnx`), fp32. Phone build: the open-shape int8 copy `hazard_yolo11n_dyn.qdq.onnx` when it exists, run at the frame's aspect (640x384 for 16:9), else the fp32 files |
+| COCO model | stock YOLO11n, 416 px. Desktop: `models/coco_yolo11n.onnx`, fp32. Phone build: the quantization-aware int8 `coco_yolo11n_dyn.qat.qdq.onnx` when it exists, else the fp32 files |
 | Zoom pass | on, crop `0.25,0.35,0.75,0.75`, hazard model only (`--zoom-coco` / `zoom_coco` adds the COCO model) |
 | Fusion | off: one hazard model ships. A second one (`--ensemble-model`, `-PhazardModel2=hazard_yolo11s_v3.onnx`) is fused with Weighted Boxes Fusion |
 | Hood zone | learnt from the picture, minimum 10 % of the frame height |
@@ -594,5 +594,8 @@ The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`
 | Persistence | 3 hits in 10 inference frames (Police 2) |
 | Cooldowns | 60 s per hazard type and 60 s between any two events |
 | Spatial tracking | off (`track_iou` 0) |
+| Light guard | on: Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are held back while the smoothed median luma of the upper picture stays below 40 for 3 s, until it stays above 55 for 3 s (`light_guard`, `--no-light-guard`) |
+| Waze reader | phone: on (`waze_reader`; needs the accessibility service); desktop: off unless `--waze-reader`. A Waze alert counts for 1200 m and 120 s (`waze_skip_m`, `waze_skip_s`) |
+| Phone only | at most 6 frames a second (`max_fps`), dry run on, GPS speed off (`use_gps_speed`), TCP listener off (`tcp`) |
 
 Two things changed after the 2026-11-06 pass. The global cooldown went from 5 s to 60 s so that it matches the macro's one report per minute; a hazard that qualifies during another report's cooldown is counted as held back instead of being sent and dropped by the macro ([pipeline-to-macro.md](pipeline-to-macro.md#cooldown-responsibilities)). And the pothole floor is now the default of the command-line tools as well as of the app (`--report-class-conf` defaulted to `pothole=0.45`; 0.55 since 2026-11-22), so `run_video.py` and `tools/eval_events.py` run the shipped operating point without extra flags. The tables above were measured before these changes; the event tables use single-hazard synthetic clips and name their floors explicitly.
