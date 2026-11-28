@@ -93,6 +93,7 @@ def eval_crops(args) -> dict:
 def eval_clips(args) -> tuple[dict, int]:
     from wazeomatic.build import DetectorSpec, add_detector_args, add_scene_args, build_detectors, build_second_stage
     from wazeomatic.hood import HoodEstimator
+    from wazeomatic.light_guard import add_light_guard_args, light_guard_from_args
     from wazeomatic.pipeline import Pipeline
     from wazeomatic.report_manager import ReportConfig, ReportManager
     from wazeomatic.schema import load_class_to_hazard
@@ -101,6 +102,7 @@ def eval_clips(args) -> tuple[dict, int]:
     ap = argparse.ArgumentParser()
     add_detector_args(ap)
     add_scene_args(ap)
+    add_light_guard_args(ap)
     dargs = ap.parse_args(([] if args.hazard else ["--no-hazard"]) +
                           (["--vehicle-model", args.model] if args.model else []) + args.extra)
     spec = DetectorSpec.from_args(dargs)
@@ -114,7 +116,9 @@ def eval_clips(args) -> tuple[dict, int]:
     for clip in clips:
         dets = build_detectors(spec)
         vehicle, weather, scene = build_second_stage(dargs)
-        mgr = ReportManager(ReportConfig(class_to_hazard=load_class_to_hazard(), global_cooldown_s=0.0))
+        # the dark-state guard of run_video.py and the app (off with --no-light-guard after the flags)
+        guard = light_guard_from_args(dargs)
+        mgr = ReportManager(ReportConfig(class_to_hazard=load_class_to_hazard(), global_cooldown_s=0.0), guard=guard)
         stats = {"police_max": 0.0, "light_frames": 0, "police_frames": 0, "police_85": {}}
 
         def on_frame(_vis, ds, _evs):
@@ -141,7 +145,7 @@ def eval_clips(args) -> tuple[dict, int]:
             continue
         # the learnt hood zone, as in run_video.py and the app: without it a dashboard vent can pass as a pothole
         pipe = Pipeline(dets, mgr, [], on_frame=on_frame, vehicle_classifier=vehicle, scene_classifier=weather,
-                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac))
+                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac), light_guard=guard)
         events = []
         mgr_update = mgr.update
 
@@ -162,6 +166,7 @@ def eval_clips(args) -> tuple[dict, int]:
         results[clip.name] = {"seconds": round(st.frames * step / max(1.0, src.fps), 1), "events": types,
                               "police_max": round(stats["police_max"], 3), "police_frames": stats["police_frames"],
                               "police_85": stats["police_85"], "light_frames": stats["light_frames"],
+                              "dark_frames": st.dark_frames, "held_back_by_reason": mgr.held_back_by_reason,
                               "ended": st.ended}
         print(clip.name, json.dumps(results[clip.name]), flush=True)
     n = len([r for r in results.values() if "error" not in r])

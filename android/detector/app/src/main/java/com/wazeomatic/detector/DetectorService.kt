@@ -45,13 +45,15 @@ class DetectorService : LifecycleService() {
     private var worker: HandlerThread? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
-    // status line = main text | frame warning | stalled Ns | Waze reader | scene | battery state (guarded by statusLock)
+    // status line = main text | frame warning | stalled Ns | dark | Waze reader | scene | battery state (guarded by statusLock)
     private val statusLock = Any()
     private var statusMain = ""
     private var frameWarning: String? = null
     private var stallNote: String? = null
     private var wazeNote: String? = null
     private var sceneNote: String? = null
+    /** "Dark: pothole, ... reports paused" while the light guard holds reports back (LightGuard). */
+    private var lightNote: String? = null
     /** GPS speed into the ego-motion estimate (setting use_gps_speed, camera source only). */
     private var locationListener: LocationListener? = null
     private var batteryNote: String? = null
@@ -69,14 +71,17 @@ class DetectorService : LifecycleService() {
                 RunHealth.stallNote(SystemClock.elapsedRealtime(), maxOf(since, PipelineBus.lastFrameAtMs))
             val waze = wazeStatus()
             val scene = pipeline?.sceneStatus()
+            val light = pipeline?.lightStatus()
             val changed = synchronized(statusLock) {
                 val was = stallNote
                 stallNote = note
                 if (was == null && note != null) Log.w(TAG, "no frame processed for ${RunHealth.STALL_AFTER_MS / 1000} s")
                 if (was != null && note == null) Log.i(TAG, "frames are arriving again (was $was)")
-                val wazeChanged = waze != wazeNote || scene != sceneNote
+                if (light != lightNote) Log.i(TAG, light ?: "light again: paused reports resume")
+                val wazeChanged = waze != wazeNote || scene != sceneNote || light != lightNote
                 wazeNote = waze
                 sceneNote = scene
+                lightNote = light
                 was != note || wazeChanged
             }
             if (changed) publishStatus()
@@ -186,7 +191,7 @@ class DetectorService : LifecycleService() {
 
     /** Caller holds statusLock. */
     private fun notificationText(): String =
-        listOfNotNull(notifBase, frameWarning?.let { "portrait frames" }, stallNote, batteryNote).joinToString(" | ")
+        listOfNotNull(notifBase, frameWarning?.let { "portrait frames" }, stallNote, lightNote, batteryNote).joinToString(" | ")
 
     private fun setStatus(main: String) {
         synchronized(statusLock) { statusMain = main }
@@ -197,7 +202,7 @@ class DetectorService : LifecycleService() {
     private fun publishStatus() {
         val notif: String?
         synchronized(statusLock) {
-            PipelineBus.postStatus(listOfNotNull(statusMain, frameWarning, stallNote, wazeNote, sceneNote, batteryNote).joinToString(" | "))
+            PipelineBus.postStatus(listOfNotNull(statusMain, frameWarning, stallNote, lightNote, wazeNote, sceneNote, batteryNote).joinToString(" | "))
             val t = notificationText()
             notif = if (t != lastNotifText) t else null
             if (notif != null) lastNotifText = t
@@ -212,9 +217,10 @@ class DetectorService : LifecycleService() {
     }
 
     /**
-     * "Waze ahead: Police 483 m | qualified 4 = broadcast 2 (dry run) + held back 2 (cooldown 1, on Waze 1)", null
+     * "Waze ahead: Police 483 m | qualified 4 = broadcast 2 (dry run) + held back 2 (cooldown 1, dark 1)", null
      * when there is nothing to say. The counts are the drive log's (DriveTally): every hazard that qualified, as
-     * broadcast to the macro or held back by reason, TCP events included; they show with the reader off too.
+     * broadcast to the macro or held back by reason (cooldown, on Waze, dark, send error), TCP events included;
+     * they show with the reader off too.
      */
     private fun wazeStatus(): String? {
         val log = driveLog
@@ -379,7 +385,7 @@ class DetectorService : LifecycleService() {
         }
         driveLog = null
         reporter = null
-        synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null }
+        synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null; lightNote = null }
         releaseWakeLock()
     }
 

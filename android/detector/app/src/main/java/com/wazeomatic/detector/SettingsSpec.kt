@@ -136,6 +136,8 @@ object SettingsSpec {
             SettingSpec.Range("waze_skip_s", "Waze alert memory",
                 "An alert Waze showed at most this long ago counts as already reported.", 10f, 600f, 10f,
                 unit = " s", dependsOn = "waze_reader"),
+            SettingSpec.Toggle("light_guard", "Pause in the dark",
+                "No pothole, crash, broken signal, traffic or car on shoulder report while it is dark. Potholes fire on lane paint in the headlights, and the others have not been measured at night."),
             SettingSpec.Text("target_package", "Receiving app", "Package that gets the report broadcast (the macro app). Empty = any app that listens.",
                 hint = "empty = any receiver"),
             SettingSpec.Toggle("tcp", "TCP listener", "Accept events from the Pi or the desktop simulator."),

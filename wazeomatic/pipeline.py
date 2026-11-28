@@ -74,6 +74,7 @@ class PipelineStats:
     ended: str = "running"            # completed | interrupted | error
     held_back: int = 0                # hazards that qualified during another report's cooldown
     already_reported: int = 0         # hazards Waze already showed nearby (confirmations, nothing sent)
+    dark_frames: int = 0              # frames the light guard was in its dark state
     error: str = ""                   # what stopped the run when ended == "error"
     # loss accounting (drive_log.DriveTally): qualified = broadcast + every held_back_by_reason count
     qualified: int = 0
@@ -100,6 +101,7 @@ class PipelineStats:
             "already_reported": self.already_reported,
             # everything that qualified and was not sent, by reason (the phone's status line shows the same)
             "held_back_by_reason": dict(self.held_back_by_reason),
+            "dark_frames": self.dark_frames,
             "infer_ms_mean": round(sum(ms) / len(ms), 2) if ms else 0.0,
             "infer_ms_p50": round(pct(ms, 0.5), 2),
             "infer_ms_p90": round(pct(ms, 0.9), 2),
@@ -114,8 +116,13 @@ class Pipeline:
     def __init__(self, detectors: Sequence[OnnxDetector], manager: ReportManager, sinks: Sequence,
                  show: bool = False, record_path: Optional[str | Path] = None, record_fps: float = 10.0,
                  on_frame=None, parallel: bool = True, hood: Optional[HoodEstimator] = None,
-                 vehicle_classifier=None, scene_classifier=None, scene=None, drive_log: Optional[DriveLog] = None):
+                 vehicle_classifier=None, scene_classifier=None, scene=None, light_guard=None,
+                 drive_log: Optional[DriveLog] = None):
         self.detectors = list(detectors)
+        # dark state from the frames' light level (light_guard.py); the manager asks it which types to hold back
+        self.light_guard = light_guard
+        if light_guard is not None and getattr(manager, "guard", None) is None:
+            manager.guard = light_guard
         # second stage and scene layer (classifiers.py, scene.py); each is optional
         self.vehicle_classifier = vehicle_classifier
         self.scene_classifier = scene_classifier
@@ -142,6 +149,10 @@ class Pipeline:
         # every qualified hazard as broadcast or held back (and a JSON line in the drive log when there is one)
         self.drive_log = drive_log
         self.tally = drive_log.tally if drive_log is not None else DriveTally()
+        # the guard's reasons ("dark") are listed with 0 from the start, as ReportManager.held_back_by_reason does
+        for r in getattr(getattr(manager, "guard", None), "reasons", ()):
+            self.tally.declare(r)
+        self.stats.held_back_by_reason = dict(self.tally.held_back_by_reason)
 
     def process(self, frame: Frame) -> tuple[list[Detection], list[HazardEvent]]:
         t0 = time.perf_counter()
@@ -168,6 +179,8 @@ class Pipeline:
             self.manager.set_hood_frac(self.hood.update(frame.image))
         if self.scene_classifier is not None and hasattr(self.scene_classifier, "set_hood_frac"):
             self.scene_classifier.set_hood_frac(self.manager.hood_frac)
+        if self.light_guard is not None:
+            self.stats.dark_frames += self.light_guard.update(frame.ts, frame.image)
         # the persistence window counts the frames that ran the detectors, as the app does: frame.index counts decoded
         # frames, so with --step 5 a window of 10 held only two inference frames and min_hits 3 could never be met
         ego = self.odometer.update(frame.ts, *self._speed_inputs(frame.ts))
@@ -201,6 +214,8 @@ class Pipeline:
             info = f"frame {frame.index}  t={frame.ts:6.1f}s  infer {ms:5.1f} ms  dets {len(dets)}"
             if self.scene is not None:
                 info += f"  ego {self.scene.state.get('ego', '?')}"
+            if self.light_guard is not None and self.light_guard.status():
+                info += "  " + self.light_guard.status()
             waze = getattr(self.manager, "waze", None)
             if waze is not None and waze.summary():
                 info += "  " + waze.summary()

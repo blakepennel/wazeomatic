@@ -10,7 +10,8 @@ import java.util.Locale
 // Loss accounting and the drive log; twin of wazeomatic/drive_log.py (same records, same keys). Every hazard that
 // qualifies in the ReportManager ends as exactly one of: "broadcast" (handed to the macro, dry run or not), or
 // "held_back" with a reason: "cooldown" (another report held the global cooldown), "waze" (Waze already showed it
-// nearby) or "send_error" (sendBroadcast threw). So qualified = broadcast + held back, reason by reason. Events
+// nearby), "dark" (the light guard held the type back, once per type cooldown; LightGuard.kt) or "send_error"
+// (sendBroadcast threw). So qualified = broadcast + held back, reason by reason. Events
 // that arrive over TCP skip the ReportManager and count as qualified when the Reporter takes them.
 //
 // One file per run in the app's external files dir (no permission needed), drive_<start time>.jsonl:
@@ -30,6 +31,12 @@ class DriveTally {
 
     val heldBackByReason: Map<String, Int> @Synchronized get() = LinkedHashMap(byReason)
     val heldBack: Int @Synchronized get() = byReason.values.sum()
+
+    /** Lists [reason] with 0 until it is counted (a guard's reasons while the guard is on). */
+    @Synchronized
+    fun declare(reason: String) {
+        if (reason !in byReason) byReason[reason] = 0
+    }
 
     @Synchronized
     fun add(outcome: String, reason: String? = null) {

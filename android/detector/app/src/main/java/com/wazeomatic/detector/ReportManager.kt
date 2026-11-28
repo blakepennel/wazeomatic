@@ -95,11 +95,23 @@ data class Confirmation(
  *  [waze]: the Waze alert that already showed it (reason "waze"). Twin of report_manager.HeldBack. */
 data class HeldBack(val event: HazardEvent, val reason: String, val waze: WazeAlert? = null)
 
+/**
+ * Holds hazard types back for as long as it says so ([LightGuard]: in the dark). [reasons] are the names it can
+ * give, shown in [ReportManager.heldBackByReason] with 0 while nothing is held.
+ */
+interface ReportGuard {
+    val reasons: List<String>
+    /** The reason [hazardType] is held back now, or null when it may be reported. */
+    fun heldReason(hazardType: String): String?
+}
+
 class ReportManager(
     val cfg: ReportConfig = ReportConfig(),
     val source: String = "phone",
     /** Read-only view of the Waze screen: a hazard Waze already shows nearby is a confirmation, not a new report. */
     private val waze: WazeAlerts? = null,
+    /** Holds types back while it says so (light_guard.py / [LightGuard]); a held type is counted once per its cooldown. */
+    private val guard: ReportGuard? = null,
     // last, so tests can pass the clock as a trailing lambda
     private val clock: () -> Double = ::nowSeconds,
 ) {
@@ -133,8 +145,16 @@ class ReportManager(
     private val confirmationList = ArrayList<Confirmation>()
     val confirmations: List<Confirmation> get() = confirmationList
 
-    /** Everything that qualified and was not sent, by reason: the global cooldown, or Waze already had it. */
-    val heldBackByReason: Map<String, Int> get() = mapOf("cooldown" to heldBack, "waze" to alreadyReported)
+    private val guarded = LinkedHashMap<String, Int>()
+    private val guardedAt = HashMap<String, Double>()
+
+    /** Everything that qualified and was not sent, by reason: the global cooldown, Waze already had it, or the
+     *  guard held the type back (its reasons, e.g. "dark", show with 0 while it holds nothing). */
+    val heldBackByReason: Map<String, Int>
+        get() = linkedMapOf("cooldown" to heldBack, "waze" to alreadyReported).apply {
+            guard?.reasons?.forEach { put(it, 0) }
+            synchronized(guarded) { putAll(guarded) }
+        }
 
     /** What the last [update] held back, one record per count above (the drive log writes them out). */
     val lastHeldBack: List<HeldBack> get() = heldNow
@@ -197,7 +217,22 @@ class ReportManager(
         // qualifying does not hold back a police car every minute (sortedBy is stable: ties keep first-seen order)
         for ((hazard, tr) in tracks.entries.sortedBy { it.value.lastEmittedTs }) {
             val (hits, first) = qualifyingHits(tr, cfg.minHitsByHazard[hazard] ?: cfg.minHits) ?: continue
-            if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) continue
+            val cooldown = cfg.cooldownByHazard[hazard] ?: cfg.cooldownS
+            if (now - tr.lastEmittedTs < cooldown) continue
+            val reason = guard?.heldReason(hazard)
+            if (reason != null) {
+                // not trusted in this light: no report and no Waze confirmation; counted once per type cooldown
+                // (and only that one is a qualified hazard in the drive log). The hits go too, so evidence
+                // gathered in the dark does not report the moment it lifts
+                if (now - (guardedAt[hazard] ?: -1e9) >= cooldown) {
+                    guardedAt[hazard] = now
+                    synchronized(guarded) { guarded[reason] = (guarded[reason] ?: 0) + 1 }
+                    event(hazard, hits, first, now, egoNow, lat, lon)?.let { hold(reason, it) }
+                }
+                tr.hits.clear()
+                tr.tracklets.clear()
+                continue
+            }
             val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
             if (cover != null) {
                 // Waze already shows it: count the agreement, mute the type for a cooldown, send nothing.

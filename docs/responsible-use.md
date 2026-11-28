@@ -45,7 +45,7 @@ must know:
 
 | Limit | State |
 |---|---|
-| Light and weather | All measured footage is daylight or overcast daylight. Night, rain, wet roads, glare and wiper smear are **unmeasured**. Do not run live outside daylight. |
+| Light and weather | All measured video is daylight or overcast daylight. Night, rain and fog are measured on dashcam stills only, frame by frame ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)): at night Pothole fires on lane paint in the headlights, and Crash, Broken traffic light, Traffic and Car on shoulder have never been measured, so the light guard holds those five back in the dark and the status line says so. Rain raises Pothole by day as well and is not held. Event-level false reports at night or in rain, glare and wiper smear are **unmeasured**. Do not run live outside daylight. |
 | Where the pin lands | Waze pins a report at the phone's position when the sheet sends, not where the hazard was first seen. With the persistence window, the macro's taps and Waze's own countdown that is several seconds of travel. The offset is **unmeasured**; see the sprint 2 plan. |
 | Place | The pipeline has no notion of place. A cone in a car park is still a cone. |
 | Retraction | There is no way to withdraw a report from the pipeline. Waze's own countdown on the confirm sheet is the last chance to cancel. |

@@ -4,7 +4,8 @@ Every hazard that qualifies in the ReportManager ends as exactly one of
 
 * ``broadcast``: handed to the macro (the phone's broadcast, or every sink on the desktop), dry run or not;
 * ``held_back`` with a reason: ``cooldown`` (another report held the global cooldown), ``waze`` (Waze already
-  showed it nearby) or ``send_error`` (the broadcast or a sink failed).
+  showed it nearby), ``dark`` (the light guard held the type back, once per type cooldown; light_guard.py) or
+  ``send_error`` (the broadcast or a sink failed).
 
 so qualified = broadcast + held back, reason by reason. ``DriveTally`` keeps the counts (the phone's status line
 and PipelineStats show them); ``DriveLog`` also writes one JSON line per qualified hazard plus a start and a
@@ -54,6 +55,10 @@ class DriveTally:
         else:
             key = reason or "unknown"
             self.held_back_by_reason[key] = self.held_back_by_reason.get(key, 0) + 1
+
+    def declare(self, reason: str) -> None:
+        """Lists ``reason`` with 0 until it is counted (a guard's reasons while the guard is on)."""
+        self.held_back_by_reason.setdefault(reason, 0)
 
     @property
     def held_back(self) -> int:
