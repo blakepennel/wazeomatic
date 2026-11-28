@@ -83,6 +83,14 @@ object SettingsSpec {
         return if (p in 1024..65535) null else "Between 1024 and 65535"
     }
 
+    /** Empty (no token) or at least 8 characters without spaces; the Pi sends the same string. */
+    private fun token(s: String): String? {
+        val t = s.trim()
+        if (t.isEmpty()) return null
+        if (t.any { it.isWhitespace() }) return "No spaces"
+        return if (t.length >= 8) null else "At least 8 characters"
+    }
+
     private fun pairs(s: String): String? {
         if (s.isBlank()) return null
         val bad = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }.firstOrNull { p ->
@@ -132,8 +140,10 @@ object SettingsSpec {
                 "No report for an alert Waze already has nearby. Needs \"Wazeomatic Waze reader\" on in Accessibility."),
             SettingSpec.Text("target_package", "Receiving app", "Package that gets the report broadcast (the macro app). Empty = any app that listens.",
                 hint = "empty = any receiver"),
-            SettingSpec.Toggle("tcp", "TCP listener", "Accept events from the Pi or the desktop simulator."),
-            SettingSpec.Text("tcp_port", "TCP port", "Port the listener uses.", hint = "8765", numeric = true, validate = ::port, dependsOn = "tcp"),
+            SettingSpec.Toggle("tcp", "TCP listener", "Also accept events from the Pi or the desktop simulator while the camera or a clip runs. The TCP events source always listens."),
+            SettingSpec.Text("tcp_port", "TCP port", "Port the listener uses.", hint = "8765", numeric = true, validate = ::port),
+            SettingSpec.Text("tcp_token", "TCP token", "Events must carry this token. Empty accepts any sender on the local network.",
+                hint = "none", validate = ::token),
         )),
         SettingGroup("Detection", listOf(
             SettingSpec.Range("det_conf", "Detector threshold", "Boxes scoring below this are dropped. Never above the report confidence.",

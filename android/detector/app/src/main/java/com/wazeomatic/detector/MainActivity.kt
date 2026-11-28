@@ -355,7 +355,8 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         if (!PipelineBus.running) return if (st.startsWith("init failed")) State.PROBLEM else State.STOPPED
         return when {
             st.startsWith("init failed") || st.startsWith("model missing") || "camera permission missing" in st ||
-                "video not found" in st || "video error" in st || "no video track" in st -> State.PROBLEM
+                "video not found" in st || "video error" in st || "no video track" in st ||
+                (s.source == "tcp" && "could not listen" in st) -> State.PROBLEM
             "stalled" in st -> State.STALLED
             "video finished" in st -> State.FINISHED
             st.startsWith("loading models") -> State.STARTING
@@ -398,7 +399,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         }
     }
 
-    private val warnWord = Regex("\\b(restricted|stalled|missing|failed|error|not found|portrait|no location permission)\\b")
+    private val warnWord = Regex("\\b(restricted|stalled|missing|failed|error|not found|portrait|no location permission|could not listen)\\b")
 
     /** The service's status line ("models | tcp | video | battery") with the warnings in amber. */
     private fun refreshHealth() {

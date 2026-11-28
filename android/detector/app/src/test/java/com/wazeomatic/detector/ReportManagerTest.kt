@@ -374,4 +374,62 @@ class ReportManagerTest {
         for (i in 3 until 6) ev = m.update(listOf(det("pothole", 0.56f)), frameIndex = i)
         assertEquals(1, ev.size)
     }
+
+    // ------------------------------------------------------------ admit: events from the Pi (test_report_manager.py)
+
+    private fun piEvent(hazard: String, ts: Double = 5.0) = HazardEvent(hazard, 0.8, source = "pi", ts = ts, label = "cone")
+
+    @Test
+    fun admitSendsThenSharesTheGlobalCooldownWithThePhone() {
+        val m = rm(ReportConfig(minHits = 1))
+        assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+        // the phone's own pothole now waits for the same minute, and is counted once
+        repeat(3) { assertTrue(m.update(listOf(det("pothole", 0.7f))).isEmpty()) }
+        assertEquals(1, m.heldBack)
+        now += 61
+        assertEquals(1, m.update(listOf(det("pothole", 0.7f))).size)
+    }
+
+    @Test
+    fun admitIsHeldBackByThePhonesReportAndCountedOnce() {
+        val m = rm(ReportConfig(minHits = 1))
+        assertEquals(1, m.update(listOf(det("pothole", 0.7f))).size)
+        assertEquals(Admit.HELD_BACK, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+        assertEquals(Admit.HELD_BACK, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+        assertEquals(1, m.heldBack)
+        // a held-back event is not queued: after the window the Pi's next one goes out
+        now += 61
+        assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+        assertEquals(1, m.heldBack)
+    }
+
+    @Test
+    fun admitKeepsThePerTypeCooldownOnThisClock() {
+        val m = rm(ReportConfig(globalCooldownS = 0.0))
+        assertEquals(Admit.SENT, m.admit(piEvent("POLICE", ts = 0.0)))
+        now += 30
+        // the sender's ts does not move the cooldown, the phone's clock does
+        assertEquals(Admit.COOLDOWN, m.admit(piEvent("POLICE", ts = 1e9)))
+        assertEquals(0, m.heldBack)
+        now += 31
+        assertEquals(Admit.SENT, m.admit(piEvent("POLICE")))
+        // and the phone's own police detections respect the Pi's report
+        val police = Detection("police_vehicle", 0.9f, BBox(0.6f, 0.5f, 0.1f, 0.1f), "vehicle")
+        repeat(5) { assertTrue(m.update(listOf(police)).isEmpty()) }
+        assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_SHOULDER_ANIMALS")))
+    }
+
+    @Test
+    fun admitTurnsAKnownReportIntoAConfirmationWithoutSpendingTheMinute() {
+        now = 0.0
+        val w = WazeAlerts(clock = { now })
+        w.update(WazeScreen("com.waze", listOf(WazeAlert("POLICE", "Police · 0.2 mi", 320.0))))
+        val m = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        assertEquals(Admit.CONFIRMED, m.admit(piEvent("POLICE")))
+        assertEquals(1, m.alreadyReported)
+        assertEquals("POLICE", m.confirmations[0].hazardType)
+        assertEquals(Admit.COOLDOWN, m.admit(piEvent("POLICE")))
+        assertEquals(1, m.alreadyReported)
+        assertEquals(Admit.SENT, m.admit(piEvent("HAZARD_ON_ROAD_CONSTRUCTION")))
+    }
 }

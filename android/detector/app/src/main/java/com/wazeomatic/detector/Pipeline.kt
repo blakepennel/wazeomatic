@@ -17,7 +17,11 @@ import java.util.concurrent.Executors
  * optional assets; without them that part is off and [modelStatus] says so.
  * process() must only be called from one thread at a time (the frame source's thread).
  */
-class Pipeline(ctx: Context, private val settings: Settings, private val reporter: Reporter) : Closeable {
+class Pipeline(
+    ctx: Context, private val settings: Settings, private val reporter: Reporter,
+    /** The ReportManager to start with; DetectorService passes the one its TCP listener already uses. */
+    initialReports: ReportManager? = null,
+) : Closeable {
     val detectors: List<OnnxDetector>
     /** Hazard models that are fused into one result (hazard.onnx [+ hazard2.onnx]). */
     val hazardMembers: List<OnnxDetector>
@@ -36,7 +40,9 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
     /** Current hood fraction (for the overlay). */
     val hoodFrac: Float get() = reportManager.hoodFrac
     // guarded by itself: frames and the debug injection can arrive on different threads
-    @Volatile private var reportManager = newReportManager()
+    @Volatile private var reportManager = initialReports ?: newReportManager()
+    /** The ReportManager in use (inject(reset = true) replaces it); events from TCP are admitted through it too. */
+    val reports: ReportManager get() = reportManager
     /** Events not sent because Waze already showed the same report nearby. */
     val alreadyReported: Int get() = reportManager.alreadyReported
     /** Second inference pass on a zoomed region of the road ahead; null = single pass. */
@@ -287,9 +293,7 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         return (listOf("ego $ego") + s.activeLabels).joinToString(" ")
     }
 
-    private fun newReportManager() = ReportManager(
-        settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null
-    )
+    private fun newReportManager() = newReportManager(settings)
 
     /** One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat. */
     private fun feed(dets: List<Detection>, index: Int = frameIndex) {
@@ -351,6 +355,11 @@ class Pipeline(ctx: Context, private val settings: Settings, private val reporte
         private const val TAG = "Wazeomatic"
         const val PERF_TAG = "WazeomaticPerf"
         const val VEHICLE_TAG = "WazeomaticVehicle"
+
+        /** The phone's ReportManager for [settings]: the pipeline's, and the one TCP events go through. */
+        fun newReportManager(settings: Settings) = ReportManager(
+            settings.reportConfig(), source = "phone", waze = if (settings.wazeReader) WazeAlerts.shared else null
+        )
 
         /**
          * The bundled asset, or in a debug build <external files>/models/<name> when that exists, so a model can be

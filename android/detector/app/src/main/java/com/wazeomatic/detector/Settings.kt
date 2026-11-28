@@ -24,8 +24,9 @@ data class Settings(
     val window: Int = 10,
     val dryRun: Boolean = true,
     val targetPackage: String = "",
-    val tcpEnabled: Boolean = true,
+    val tcpEnabled: Boolean = false,        // also listen for TCP events next to camera / video (the tcp source always listens)
     val tcpPort: Int = 8765,
+    val tcpToken: String = "",              // shared token TCP events must carry ("token" field); "" = none required
     val classMap: String = "",              // extra "label=HAZARD_KEY,label2=HAZARD_KEY" pairs, mostly for testing
     val zoomCrop: String = "true",          // "" = off, "true" = default crop, "x1,y1,x2,y2" = second pass on that region
     val ensemble: Boolean = true,           // also run hazard2.onnx (if bundled) and fuse the two hazard models
@@ -119,6 +120,7 @@ data class Settings(
             .putString("target_package", targetPackage)
             .putBoolean("tcp", tcpEnabled)
             .putInt("tcp_port", tcpPort)
+            .putString("tcp_token", tcpToken)
             .putString("class_map", classMap)
             .putString("zoom_crop", zoomCrop)
             .putBoolean("ensemble", ensemble)
@@ -181,6 +183,7 @@ data class Settings(
             targetPackage = str("target_package") ?: targetPackage,
             tcpEnabled = z("tcp", tcpEnabled),
             tcpPort = i("tcp_port", tcpPort),
+            tcpToken = str("tcp_token")?.trim() ?: tcpToken,
             classMap = str("class_map") ?: classMap,
             zoomCrop = str("zoom_crop") ?: zoomCrop,
             ensemble = z("ensemble", ensemble),
@@ -229,7 +232,7 @@ data class Settings(
         val KNOWN_KEYS = setOf(
             "source", "video", "frame_step", "realtime", "loop", "max_fps", "conf", "det_conf", "iou", "cooldown",
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
-            "tcp", "tcp_port", "class_map", "zoom_crop", "ensemble", "fusion", "ensemble_weights",
+            "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "ensemble_weights",
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
             "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
@@ -276,6 +279,7 @@ data class Settings(
                 targetPackage = p.getString("target_package", d.targetPackage) ?: d.targetPackage,
                 tcpEnabled = p.getBoolean("tcp", d.tcpEnabled),
                 tcpPort = p.getInt("tcp_port", d.tcpPort),
+                tcpToken = p.getString("tcp_token", d.tcpToken) ?: d.tcpToken,
                 classMap = p.getString("class_map", d.classMap) ?: d.classMap,
                 zoomCrop = p.getString("zoom_crop", d.zoomCrop) ?: d.zoomCrop,
                 ensemble = p.getBoolean("ensemble", d.ensemble),
