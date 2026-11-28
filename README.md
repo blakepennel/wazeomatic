@@ -200,7 +200,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 Mount the phone like a dashcam and start the detector. Then install MacroDroid, follow
 [android_setup/macro_setup_guide.md](android_setup/macro_setup_guide.md), and add the Intent Received trigger and the
 `DRY_RUN` variable from [docs/pipeline-to-macro.md](docs/pipeline-to-macro.md). Keep `DRY_RUN` on until you have
-watched the macro stop at the confirm sheet a few times.
+watched the macro stop at the confirm sheet a few times. For a drive, use a release build
+(`.\gradlew.bat assembleRelease -PdebugSignedRelease`) and follow [docs/dry-run-drive.md](docs/dry-run-drive.md):
+settings, the parked rehearsal, what to record, and how to read the drive log afterwards. No drive has been done
+yet.
 
 Build flags: `-PhazardModel=hazard_yolo11s_v3.onnx` swaps the model, `-PhazardModel2=hazard_yolo11s_v3.onnx` fuses a
 second one on the device. Runtime settings (thresholds, zoom, hood zone, ensemble) are launch extras and are listed
@@ -304,6 +307,7 @@ on a developer machine. Everything a model decision rests on is a run folder und
 | [model-research.md](docs/model-research.md) | Models, datasets and licences, class schema, every measured result |
 | [pipeline-to-macro.md](docs/pipeline-to-macro.md) | Event JSON, Intent contract, MacroDroid setup, fallbacks |
 | [simulation.md](docs/simulation.md) | Desktop simulator flags, emulator suite, dry-run testing |
+| [dry-run-drive.md](docs/dry-run-drive.md) | Runbook for the dry-run drive: before, during and after, and how to fill in the sprint 2 items |
 | [raspberry-pi.md](docs/raspberry-pi.md) | The Pi camera path: hardware, install, models, hotspot, token, systemd service |
 | [sprint1.md](docs/sprint1.md) | Sprint 1 goals and what was delivered |
 | [sprint2.md](docs/sprint2.md) | Sprint 2 goal, backlog with acceptance criteria, risks |

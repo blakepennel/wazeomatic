@@ -123,9 +123,9 @@ When Waze changes its menu, update the mock app first, then the macro, then chec
 2. Open Waze (parked, or as a passenger).
 3. Send a test event: `adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_CONSTRUCTION --es dry_run true`.
 4. Watch the macro open the report menu, select the item, take a screenshot and back out. Check the screenshot in the gallery shows the right item selected.
-5. Repeat for each sprint 1 `hazard_type`. Record the Waze version tested.
+5. Repeat for each `hazard_type`; `python tools/macro_selftest.py` sends them one at a time, always with `dry_run=true`. Record the Waze version tested.
 
-Never turn `DRY_RUN` off while testing. See [pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics).
+Never turn `DRY_RUN` off while testing. See [pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics). For a dry-run drive (settings, the parked rehearsal, what to record, reading the drive log afterwards) follow [dry-run-drive.md](dry-run-drive.md).
 
 ## Test videos
 
