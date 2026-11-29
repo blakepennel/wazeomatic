@@ -39,8 +39,11 @@ object ReportLog {
      * action is "send" (dry_run=false) or "cancel" (dry_run=true, nothing was reported).
      * trigger says what ended the confirm sheet: "button" (Report/Cancel tapped), "timeout"
      * (Waze-style auto send after auto_send_ms) or "close" (X / back / scrim).
+     * menuTs and sheetTs are when the report menu and the confirm sheet opened (Unix seconds, 0 =
+     * unknown), so a log reader can time each step: menu to sheet, and sheet to ts (the end).
      */
-    fun report(ctx: Context, path: MenuPath, action: String, via: String, job: MacroJob?, trigger: String = "button") {
+    fun report(ctx: Context, path: MenuPath, action: String, via: String, job: MacroJob?, trigger: String = "button",
+               menuTs: Double = 0.0, sheetTs: Double = 0.0) {
         val obj = JSONObject()
             .put("category", path.category)
             .put("subcategory", path.subcategory)
@@ -49,6 +52,8 @@ object ReportLog {
             .put("via", via)
             .put("action", action)
             .put("trigger", trigger)
+        if (menuTs > 0) obj.put("menu_ts", menuTs)
+        if (sheetTs > 0) obj.put("sheet_ts", sheetTs)
         if (job != null) {
             obj.put("hazard_type", job.hazardType)
                 .put("confidence", job.confidence)

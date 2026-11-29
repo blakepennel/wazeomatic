@@ -60,7 +60,10 @@ Each Report, auto send or Cancel on the confirm sheet appends one JSON line to
 taps (you or MacroDroid) and `auto_macro` for the built-in macro. `trigger` is `button` (Report or
 Cancel tapped), `timeout` (the sheet sent by itself after `auto_send_ms`) or `close` (X, back key
 or tap outside). A `timeout` send during a macro run means the macro was too slow: the mock then
-logs the macro outcome as `failed`. What the auto macro did with
+logs the macro outcome as `failed`. `menu_ts` and `sheet_ts` (Unix seconds, phone clock) are when the
+report menu and the confirm sheet opened, so `sheet_ts - menu_ts` is the category tap and its wait and
+`ts - sheet_ts` the time on the sheet; `tools/macro_selftest.py --check-mock` prints both. Rows written
+by an older build of the mock do not have them. What the auto macro did with
 every broadcast (accepted / sent / suppressed_rate_limit / skipped_not_foreground / ...) goes to
 `macro_events.jsonl` and logcat tag `MockWazeMacro`.
 
