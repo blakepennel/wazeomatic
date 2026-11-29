@@ -1,0 +1,99 @@
+# What each Car on shoulder report and each standing vehicle of tools/eval_shoulder.py showed, by eye from its
+# frames (6 fps copy, the run's centre crop, a few seconds around it): <clip> <clip time s> <label>  # note
+# shoulder: standing on the shoulder or verge of a fast road; parked: kerb, driveway, car park; layby; queue;
+# junction: waiting at a junction, roundabout or entrance; moving; other.
+241220_130201_005 174.51 junction  # car waiting to pull out of a side road on the left
+241220_130501_006 132.13 parked    # SUV in a driveway beside houses
+241220_131402_009 91.42 layby      # car in a lay-by (P sign)
+241220_141410_027 74.41 parked     # car at the kerb of a town main road
+241220_141710_028 71.4 moving      # SUV in the left lane of two, slowing with the traffic
+241220_145346_032 58.73 parked     # car on hard standing beside an industrial road
+241221_104339_047 69.74 layby      # lorries in a lay-by (P sign) on an A-road
+241221_104640_048 134.8 junction   # car waiting at a roundabout
+241221_111940_057 24.69 moving     # box van in lane 1 of a wet motorway, overtaken slowly
+241221_111940_057 92.76 moving     # cars in lane 1 in rain and spray, overtaken slowly
+241221_111940_057 165.0 moving     # lorry in lane 1 in rain and spray, overtaken slowly
+241221_135517_066 63.06 parked     # cars parked at a roadside stall
+241221_140418_069 56.56 moving     # car in lane 1 of a motorway, overtaken slowly
+241221_140418_069 116.62 moving    # car in lane 1 of a motorway, overtaken slowly
+241221_140718_070 73.74 moving     # car in lane 1 of a motorway, overtaken slowly
+241221_140718_070 160.66 moving    # car in lane 1 of a motorway under a gantry, overtaken slowly
+241221_141018_071 53.39 moving     # motorhome in lane 1 of a motorway, overtaken slowly
+241221_141018_071 145.14 moving    # car in lane 1 of a motorway, keeping its distance
+241223_092303_085 113.95 parked    # cars parked on the verge in front of houses on a 35 mph road
+241223_133626_109 33.87 junction   # delivery van waiting at a T-junction
+# A sample of the no-gate branch's reports (sheets 2, 4, 9, 11 and 14 of 16, by eye from the saved report frame only;
+# three that one frame does not settle are left out):
+241220_134404_019 121.79 queue     # car in the left lane in slow town traffic
+241220_134704_020 84.25 moving     # car in the left lane of a town dual carriageway
+241220_135004_021 14.01 moving     # car in the left lane ahead
+241220_135004_021 74.07 queue      # car waiting at red lights
+241220_135004_021 134.13 queue     # cars queueing towards lights
+241220_135304_022 14.51 junction   # cars waiting at a box junction
+241220_140810_025 84.42 parked     # terraced street, cars at the kerb
+241220_140810_025 158.16 parked    # cars at the kerb
+241220_141110_026 61.73 parked     # car at the kerb by a side road
+241220_141410_027 54.22 parked     # car on a shop forecourt
+241220_141410_027 114.28 parked    # car in front of shops
+241221_113741_063 30.86 parked     # car park
+241221_113741_063 100.1 parked     # car park
+241221_134950_064 1.67 parked      # car park
+241221_134950_064 61.73 parked     # car park
+241221_140418_069 96.26 moving     # car in lane 1 of a motorway
+241221_142819_077 127.13 parked    # car at the kerb on a corner
+241221_143119_078 9.51 parked      # car at the kerb of a high street
+241221_143119_078 69.57 parked     # supermarket car park
+241221_143119_078 129.63 parked    # supermarket car park
+241221_143930_079 1.67 parked      # supermarket car park
+241221_143930_079 164.5 parked     # petrol station forecourt
+250222_084209_019 135.8 parked     # van at the kerb beside a house
+250222_084509_020 98.26 parked     # car at the kerb in front of terraced houses
+250222_085816_026 110.11 junction  # car in the mouth of a side road
+250222_160718_031 179.85 parked    # cars parked behind a wall
+# The standing vehicles of the box search (eval_shoulder.py stops: 47 tracks at 11 m/s or more), by eye from four
+# frames each (first, middle and last box, 1.5 s later); the time is the track's middle box. 241220_141410_027 74.41
+# above covers one of them.
+241220_125301_002 170.5 moving     # car coming the other way round a left bend
+241220_125601_003 22.69 moving     # car ahead in our lane
+241220_125601_003 132.8 parked     # cars in a yard behind a fence
+241220_125901_004 171.17 parked    # car on a paved strip beside a village road
+241220_130501_006 72.91 other      # Christmas tree sign on the verge
+241220_130801_007 10.84 parked     # car on a gravel drive
+241220_131102_008 77.08 junction   # car waiting at a side road
+241220_131102_008 85.92 moving     # car coming the other way round a bend
+241220_131102_008 112.28 moving    # car ahead in our lane
+241220_132302_012 49.05 junction   # van waiting to pull out of an entrance on a dual carriageway
+241220_132302_012 49.38 junction   # the same van
+241220_134103_018 115.95 moving    # car in lane 1 of slow motorway traffic
+241220_134103_018 116.78 moving    # car in lane 1 of slow motorway traffic
+241220_134103_018 119.45 moving    # car in lane 1 of slow motorway traffic
+241220_134103_018 120.29 moving    # car in lane 1 of slow motorway traffic
+241220_134404_019 34.53 moving     # car in the left lane of slow traffic on a town dual carriageway
+241220_134404_019 110.78 parked    # car at the kerb
+241220_135004_021 112.11 parked    # car in front of houses
+241220_135004_021 113.28 parked    # car in front of houses
+241220_135004_021 114.61 parked    # car in front of houses
+241220_141410_027 59.23 parked     # car at the kerb, half on the pavement
+241220_141410_027 61.73 parked     # car and van at the kerb
+241220_141410_027 88.59 parked     # recovery truck at the kerb
+241220_141410_027 101.43 parked    # SUV on the pavement
+241220_141410_027 162.83 parked    # cars at the kerb in front of houses (three tracks)
+241220_141410_027 164.66 parked    # car at the kerb
+241220_142010_029 94.76 parked     # car on a parking strip beside a service road
+241220_145144_030 84.42 junction   # van with a trailer on a roundabout
+241220_145946_034 33.7 moving      # car ahead in our lane before a bend
+241220_145946_034 43.88 parked     # cars on a gravel area beside a village road
+241220_145946_034 44.88 parked     # cars on a gravel area beside a village road
+241220_145946_034 45.38 parked     # cars on a gravel area beside a village road
+241220_145946_034 85.42 other      # village sign read as a car
+241220_150546_036 89.09 junction   # car pulling out of a hospital entrance
+241220_150847_037 179.51 junction  # car pulling out of a drive
+241221_113140_061 49.55 junction   # car at a roundabout
+241223_110546_101 57.56 moving     # van coming the other way round a bend
+241223_110546_101 151.82 parked    # van on the verge (a car in a side road first)
+241223_133026_107 44.88 parked     # car on a drive in a terraced street
+241223_133026_107 131.46 parked    # van in a pub car park (the pub sign first)
+241223_133026_107 134.47 parked    # van in a pub car park
+241223_133326_108 82.58 moving     # car coming the other way round a bend
+241223_133819_111 160.66 other     # shop signs read as a car
+250222_161919_035 90.42 moving     # van and car coming the other way round a bend

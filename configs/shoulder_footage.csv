@@ -1,0 +1,139 @@
+# UK Road DashCam front clips (huggingface.co/datasets/aap9002/UK-Road-DashCam, MIT licence)
+clip,minutes,road,light,notes
+241220_125301_002,3.00,rural,day,"village edge, cars parked at houses"
+241220_125601_003,3.00,rural,day,
+241220_125901_004,3.00,rural,day,"junctions, traffic lights"
+241220_130201_005,3.00,rural,day,
+241220_130501_006,3.00,rural,day,
+241220_130801_007,3.00,rural,day,village
+241220_131102_008,3.00,rural,day,village street with parked cars
+241220_131402_009,3.00,rural,day,fast A-road
+241220_131702_010,3.00,dual,day,
+241220_132302_012,3.00,dual,day,
+241220_132603_013,3.00,motorway,day,"slip road, joins the motorway"
+241220_132903_014,3.00,motorway,day,
+241220_133203_015,3.00,motorway,day,
+241220_133503_016,3.00,motorway,day,
+241220_133803_017,3.00,motorway,day,"busy, slow traffic"
+241220_134103_018,3.00,motorway,day,
+241220_134404_019,3.00,town,day,"motorway exit, queue at lights"
+241220_134704_020,3.00,town,day,
+241220_135004_021,3.00,town,day,queues
+241220_135304_022,3.00,town,day,parked cars both sides
+241220_135604_023,3.00,town,day,"town centre, mostly standing"
+241220_135905_024,2.07,town,day,"terraced streets, parked cars"
+241220_140810_025,3.00,town,day,"terraced streets, parked cars"
+241220_141110_026,3.00,town,day,"terraced streets, parked cars"
+241220_141410_027,3.00,town,day,
+241220_141710_028,3.00,town,day,
+241220_142010_029,1.75,town,day,
+241220_145144_030,1.52,rural,day,
+241220_145346_032,3.00,rural,day,dual carriageway at the start
+241220_145646_033,3.00,rural,day,
+241220_145946_034,3.00,rural,day,
+241220_150246_035,3.00,rural,day,
+241220_150546_036,3.00,rural,day,
+241220_150847_037,3.00,rural,day,village
+241220_151147_038,2.11,stopped,day,at a house
+241220_164530_039,0.73,stopped,night,at a house
+241220_164638_040,3.00,rural,night,
+241220_164938_041,3.00,town,night,
+241220_165238_042,0.56,stopped,night,
+241221_103141_043,3.00,town,day,
+241221_103439_044,3.00,town,day,"high street, parked cars"
+241221_103739_045,3.00,town,day,"high street, queue"
+241221_104039_046,3.00,town,day,
+241221_104339_047,3.00,dual,day,
+241221_104640_048,3.00,dual,day,
+241221_104940_049,3.00,dual,day,from town
+241221_105240_050,3.00,dual,day,standing queue
+241221_105540_051,1.58,dual,day,standing queue
+241221_110230_052,2.48,motorway,day,standing queue
+241221_110739_053,3.00,motorway,day,standing queue
+241221_111039_054,3.00,motorway,day,standing queue
+241221_111339_055,3.00,motorway,day,slow queue
+241221_111640_056,3.00,motorway,day,
+241221_111940_057,3.00,motorway,day,
+241221_112240_058,3.00,motorway,day,
+241221_112540_059,3.00,motorway,day,
+241221_112840_060,3.00,motorway,day,
+241221_113140_061,3.00,dual,day,"motorway exit, junction"
+241221_113441_062,3.00,rural,day,
+241221_113741_063,2.46,car park,day,
+241221_134950_064,1.36,car park,day,
+241221_135218_065,3.00,rural,day,
+241221_135517_066,3.00,dual,day,
+241221_135817_067,3.00,dual,day,
+241221_140118_068,3.00,motorway,day,
+241221_140418_069,3.00,motorway,day,
+241221_140718_070,3.00,motorway,day,
+241221_141018_071,3.00,motorway,day,
+241221_141318_072,3.00,motorway,day,exit to a rural road
+241221_141618_073,3.00,rural,day,"slow, behind traffic"
+241221_141919_074,3.00,dual,day,
+241221_142219_075,3.00,dual,day,
+241221_142519_076,3.00,dual,day,
+241221_142819_077,3.00,town,day,
+241221_143119_078,2.85,car park,day,"high street, then a supermarket car park"
+241221_143930_079,3.00,town,day,from a car park
+241221_144230_080,0.94,stopped,day,fuel station
+241221_144714_081,3.00,town,day,from a fuel station
+241221_175004_083,1.05,town,night,
+241223_092303_085,3.00,rural,day,
+241223_110546_101,3.00,rural,day,
+241223_133026_107,3.00,rural,day,village
+241223_133326_108,3.00,rural,day,road works
+241223_133626_109,1.39,rural,day,
+241223_133749_110,0.75,rural,day,
+241223_133819_111,3.00,rural,day,then an industrial estate road
+241223_135320_116,0.68,town,day,suburban main road
+241223_135431_118,3.00,town,day,suburban streets
+250222_080429_005,3.00,rural,day,road works at the start
+250222_080729_006,3.00,rural,day,
+250222_081029_007,3.00,rural,day,
+250222_081329_008,3.00,town,day,small town
+250222_081629_009,3.00,rural,day,from a small town
+250222_081930_010,3.00,rural,day,
+250222_082230_011,1.14,rural,day,
+250222_082337_012,0.75,rural,day,
+250222_082408_013,3.00,rural,day,
+250222_082708_014,3.00,rural,day,fog
+250222_083008_015,3.00,rural,day,fog
+250222_083308_016,3.00,rural,day,fog
+250222_083609_017,3.00,rural,day,"fog, moorland"
+250222_083909_018,3.00,rural,day,"fog, moorland"
+250222_084209_019,3.00,rural,day,village junctions
+250222_084509_020,3.00,rural,day,village
+250222_084809_021,3.00,rural,day,wooded valley
+250222_085110_022,3.00,rural,day,
+250222_085410_023,3.00,rural,day,
+250222_085710_024,0.60,rural,day,
+250222_085745_025,0.75,rural,day,
+250222_085816_026,3.00,rural,day,village
+250222_090116_027,3.00,rural,day,moorland
+250222_090416_028,3.00,rural,day,village at the start
+250222_090716_029,1.86,stopped,day,lane beside a moor
+250222_160419_030,3.00,rural,day,narrow lane
+250222_160718_031,3.00,rural,day,"narrow lane, village"
+250222_161019_032,3.00,rural,day,village street with parked cars
+250222_161319_033,3.00,rural,day,
+250222_161619_034,3.00,rural,day,moorland
+250222_161919_035,3.00,rural,day,moorland
+250222_162219_036,3.00,rural,day,village
+250222_162519_037,3.00,rural,day,low sun
+250222_162820_038,3.00,rural,day,village
+250222_163120_039,3.00,rural,day,into a town
+250222_163420_040,2.37,town,day,queues
+250222_163712_042,3.00,town,day,"residential, low sun"
+250222_164312_044,3.00,rural,day,"moorland, low sun"
+250222_164613_045,3.00,rural,day,"moorland, low sun"
+250222_164913_046,3.00,rural,day,low sun
+250222_165213_047,3.00,rural,day,low sun
+250222_165513_048,3.00,rural,day,
+250222_165813_049,3.00,rural,day,low sun
+250222_170114_050,3.00,rural,day,road works
+250222_170414_051,3.00,rural,day,
+250222_170714_052,3.00,rural,day,sunset
+250222_171014_053,3.00,rural,day,sunset
+250222_171314_054,3.00,rural,day,sunset
+250222_171614_055,3.00,rural,day,sunset
