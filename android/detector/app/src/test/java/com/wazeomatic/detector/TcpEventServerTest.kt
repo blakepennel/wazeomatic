@@ -349,7 +349,7 @@ class TcpEventServerTest {
             }
         })
         val c = Client(s.localPort)
-        fun withPosition(hazard: String) = JSONObject(event(hazard)).put("lat", 0.1234).put("lon", -0.5678).toString()
+        fun withPosition(hazard: String) = JSONObject(event(hazard)).put("lat", 12.3456).put("lon", -45.6789).toString()
         assertEquals("ok sent", c.ask(withPosition("HAZARD_ON_ROAD_CONSTRUCTION")))
         assertEquals("ok held_back", c.ask(withPosition("POLICE")))
         log.close()
@@ -358,7 +358,7 @@ class TcpEventServerTest {
         val events = f.readLines().drop(1).map { JSONObject(it).getJSONObject("event") }
         assertEquals(listOf("HAZARD_ON_ROAD_CONSTRUCTION", "POLICE"), events.map { it.getString("hazard_type") })
         assertTrue(events.all { it.isNull("lat") && it.isNull("lon") })
-        assertFalse(f.readText().contains("0.1234"))
+        assertFalse(f.readText().contains("12.34"))
         f.delete()
     }
 

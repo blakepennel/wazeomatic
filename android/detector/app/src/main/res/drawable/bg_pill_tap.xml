@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the pill drawn 32dp high inside a 48dp touch target (the dry-run pill on the picture) -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/bg_pill"
+    android:insetTop="8dp"
+    android:insetBottom="8dp" />

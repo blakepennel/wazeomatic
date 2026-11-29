@@ -312,3 +312,56 @@ def test_ground_point_inverts_the_camera_model():
     assert abs(d - dist) < 1e-6 and abs(y - lat) < 1e-6
     assert abs(sa.lane_offset((cx, gy - 0.02, 0.02, 0.04), aspect) - 1.0) < 1e-6
     assert sa.lane_offset((0.5, 0.49, 0.02, 0.02), aspect) is None          # above the horizon
+
+
+def test_other_side_from_the_ground_point():
+    # SceneAnalyzerTest.otherSideFromTheGroundPoint is the phone's twin
+    import math
+    aspect = 16 / 9
+    sa = SceneAnalyzer(SceneConfig(horizon_y=0.5, hfov_deg=70.0, cam_height_m=1.3))
+    dv = 0.5 / math.tan(math.radians(35.0)) * aspect * 1.3 / 25      # the box meets the road 25 m ahead
+
+    def at(lateral_m):                                                # ... lateral_m to the right of the camera
+        return (0.5 + lateral_m * dv / (1.3 * aspect), 0.5 + dv - 0.04, 0.06, 0.08)
+    assert sa.other_side(at(-5.0), aspect)                            # oncoming lane
+    assert not sa.other_side(at(-1.0), aspect)                        # ahead in our lane
+    assert not sa.other_side(at(4.0), aspect)                         # our side
+    assert sa.other_side(at(-4.1), aspect) and not sa.other_side(at(-3.9), aspect)    # the 4 m line
+    assert not sa.other_side((0.1, 0.3, 0.05, 0.05), aspect)          # above the horizon: no ground point
+    # left-hand traffic: mirrored
+    lht = SceneAnalyzer(SceneConfig(horizon_y=0.5, hfov_deg=70.0, cam_height_m=1.3, drive_side="left"))
+    assert lht.other_side(at(5.0), aspect) and not lht.other_side(at(-5.0), aspect)
+
+
+def test_police_other_side_is_opt_in():
+    # SceneAnalyzerTest.policeOtherSideIsOptIn is the phone's twin; the box meets the road 18 m to the left
+    far = lambda t: [Detection("police_vehicle", 0.8, (0.1, 0.5, 0.1, 0.1), model="vehicle")]
+    assert all("scene_police_other_side" not in s for s in run_scene(SceneConfig(enabled=()), 2, far))
+    assert "scene_police_other_side" in run_scene(SceneConfig(enabled=(), police_other_side=True), 2, far)[-1]
+    # left-hand traffic: the far side is the right
+    lht = SceneConfig(enabled=(), police_other_side=True, drive_side="left")
+    assert all("scene_police_other_side" not in s for s in run_scene(lht, 2, far))
+
+
+def test_crash_on_the_other_side_of_the_road():
+    # SceneAnalyzerTest.crashOnTheOtherSideOfTheRoad is the phone's twin. Lit responders stand ahead while we wait;
+    # Crash > Other side needs every one of them to meet the road 4 m or more across the centre line
+    def labels(cfg, amb_x, pol_x):
+        sa = SceneAnalyzer(cfg)
+        sa.lights.update = lambda t, img, dets: [Detection("emergency_lights", 0.8, d.bbox, model="lights")
+                                                 for d in dets]
+        boxes = [Detection("ambulance", 0.9, (amb_x, 0.5, 0.12, 0.12), model="vehicle"),
+                 Detection("police_vehicle", 0.9, (pol_x, 0.5, 0.1, 0.1), model="vehicle")]
+        out = set()
+        for i in range(16):
+            out |= {d.label for d in sa.update(i * 0.5, texture(0), boxes)}
+        return out & {"scene_crash", "scene_crash_other_side"}
+    rht = SceneConfig(enabled=("crash",))
+    lht = SceneConfig(enabled=("crash",), drive_side="left")
+    # the ambulance meets the road 27 m ahead: 3.9 m right at x 0.6, 9.6 m left / right at x 0.25 / 0.75; the
+    # police car 33 m ahead: 11.6 m right at x 0.75, 16.2 m left / right at x 0.15 / 0.85
+    assert labels(rht, 0.6, 0.75) == {"scene_crash"}                  # beside our lane
+    assert labels(rht, 0.25, 0.15) == {"scene_crash_other_side"}      # both across the road
+    assert labels(rht, 0.25, 0.75) == {"scene_crash"}                 # one of them on our side
+    assert labels(lht, 0.25, 0.15) == {"scene_crash"}                 # left-hand traffic: the left is our side
+    assert labels(lht, 0.75, 0.85) == {"scene_crash_other_side"}

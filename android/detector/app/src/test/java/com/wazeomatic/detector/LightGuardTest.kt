@@ -9,7 +9,7 @@ import org.junit.Test
 /** Same cases as tests/test_light_guard.py. */
 class LightGuardTest {
     private var now = 1000.0
-    private val status = "Dark: pothole, crash, signal, traffic, shoulder reports paused"
+    private val status = "Dark: pothole, crash, signal, traffic reports paused"
 
     /** A frame of one colour, as the pixel reader the pipeline passes (ARGB). */
     private fun solid(r: Int, g: Int, b: Int): (Int, Int) -> Int = { _, _ -> (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
@@ -129,12 +129,12 @@ class LightGuardTest {
     fun theDefaultListHoldsPotholesAndNotWorkZones() {
         val g = LightGuard()
         g.updateLevel(0.0, 5.0)
-        for (t in listOf("HAZARD_ON_ROAD_POTHOLE", "CRASH", "HAZARD_ON_ROAD_TRAFFIC_LIGHT", "TRAFFIC_STANDSTILL",
-                "HAZARD_SHOULDER_CAR_STOPPED")) {
+        for (t in listOf("HAZARD_ON_ROAD_POTHOLE", "CRASH", "HAZARD_ON_ROAD_TRAFFIC_LIGHT", "TRAFFIC_STANDSTILL")) {
             assertEquals(t, "dark", g.heldReason(t))
         }
+        // Car on shoulder: no rule on the phone reports it any more, and events over TCP are never held
         for (t in listOf("HAZARD_ON_ROAD_CONSTRUCTION", "HAZARD_ON_ROAD_OBJECT", "BLOCKED_LANE_LEFT",
-                "HAZARD_SHOULDER_ANIMALS", "POLICE", "WEATHER_FOG")) {
+                "HAZARD_SHOULDER_ANIMALS", "POLICE", "WEATHER_FOG", "HAZARD_SHOULDER_CAR_STOPPED")) {
             assertNull(t, g.heldReason(t))
         }
         // one name per kind of report, in list order; an unnamed type falls back to its lower-case name

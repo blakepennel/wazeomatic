@@ -8,7 +8,9 @@ unknown. It is not legal advice.
 
 1. **Automation never files a report.** Every sender defaults to `dry_run=true` (the phone app, the
    desktop adb sink, the emulator suite) and the macro's own `DRY_RUN` variable defaults to on. In
-   a dry run the macro walks to the confirm sheet and cancels. A live report needs both switches
+   a dry run on real Waze the macro opens the report menu and closes it before any tile, since a
+   tile opens the confirm sheet and Waze sends from there by itself; only in Mock Waze does it go
+   on to the confirm sheet and cancel. A live report needs both switches
    turned off by hand ([pipeline-to-macro.md](pipeline-to-macro.md)).
 2. **Tests run against the mock.** The whole loop is tested on an emulator against
    `android/mockwaze`, which sends nothing anywhere.
@@ -46,7 +48,7 @@ user must know:
 
 | Limit | State |
 |---|---|
-| Light and weather | All measured video is daylight or overcast daylight. Night, rain and fog are measured on dashcam stills only, frame by frame ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)): at night Pothole fires on lane paint in the headlights, and Crash, Broken traffic light, Traffic and Car on shoulder have never been measured, so the light guard holds those five back in the dark and the status line says so. Rain raises Pothole by day as well and is not held. Event-level false reports at night or in rain, glare and wiper smear are **unmeasured**. Do not run live outside daylight. |
+| Light and weather | All measured video is daylight or overcast daylight. Night, rain and fog are measured on dashcam stills only, frame by frame ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)): at night Pothole fires on lane paint in the headlights, and Crash, Broken traffic light and Traffic have never been measured, so the light guard holds those four back in the dark and the status line says so. Rain raises Pothole by day as well and is not held. Event-level false reports at night or in rain, glare and wiper smear are **unmeasured**. Do not run live outside daylight. |
 | Where the pin lands | Waze pins a report at the phone's position when the sheet sends, not where the hazard was first seen. With the persistence window, the macro's taps and Waze's own countdown that is several seconds of travel. The offset is **unmeasured**; the app now records the parts it can see, and the dry-run drive ([dry-run-drive.md](dry-run-drive.md)) is where it gets measured. |
 | Place | The pipeline has no notion of place. A cone in a car park is still a cone. |
 | Retraction | There is no way to withdraw a report from the pipeline. Waze's own countdown on the confirm sheet is the last chance to cancel. |
@@ -56,8 +58,9 @@ user must know:
 
 These are conditions, not suggestions. They are tracked in [sprint2.md](sprint2.md).
 
-- The macro has been watched stopping at the confirm sheet on the real app, for every hazard type
-  it has a branch for.
+- The macro has been watched reaching the right confirm sheet and cancelling it in Mock Waze, for
+  every hazard type it has a branch for (`tools/macro_selftest.py --check-mock`), and opening and
+  closing the report menu on the real app without tapping a tile.
 - The report offset has been measured on a real drive and is acceptable, or compensated.
 - The run is in daylight, on a road and in conditions like the ones measured.
 - A passenger, not the driver, watches the first live runs and can cancel on the countdown.

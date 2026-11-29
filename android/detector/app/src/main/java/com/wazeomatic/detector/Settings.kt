@@ -53,6 +53,8 @@ data class Settings(
     val wazeReader: Boolean = true,         // skip events Waze already shows (needs WazeWatcherService switched on)
     val wazeSkipM: Float = 1200f,           // ... when Waze showed the alert at most this far ahead
     val wazeSkipS: Float = 120f,            // ... and at most this long ago
+    val wazePinsS: Float = 3f,              // a Waze screenshot this often to find report pins; 0 = off (Android 11+)
+    val wazePinSkip: Boolean = false,       // a map pin of a known category may hold back a report too
     val lightGuard: Boolean = true,         // hold back the reports not trusted in the dark (LightGuard), like --no-light-guard
     val vehicleClassifier: Boolean = true,  // police / ambulance / fire on COCO vehicles (needs vehicle_cls.onnx)
     val vehicleCrops: Int = 4,              // largest vehicles classified per frame
@@ -60,8 +62,6 @@ data class Settings(
     val sceneFeatures: String = SceneLabels.FEATURES.joinToString(","), // scene rules, like --scene-features; "none" = no scene layer
     val policeOtherSide: Boolean = false,   // report a police car far on the opposite side as Police > Other side
     val policeStoppedOnly: Boolean = true,  // Police only for a police car read as standing still (PoliceMotion)
-    val shoulderCars: Boolean = false,      // Car on shoulder: a vehicle standing beside the road above 50 km/h (ShoulderCars)
-    val shoulderCameraSpeed: Boolean = true, // without GPS, the camera's own speed may open the fast-road condition
     val driveSide: String = "right",        // right | left (which side the far carriageway is on)
     val useGpsSpeed: Boolean = false,       // feed the GPS speed into the ego-motion estimate (asks for location)
     val cameraGeometry: String = "70,1.3,0.5", // HFOV deg, mount height m, horizon row (fraction), like --camera-geometry
@@ -79,8 +79,6 @@ data class Settings(
             driveSide = if (driveSide == "left") "left" else "right",
             policeOtherSide = policeOtherSide,
             policeStoppedOnly = policeStoppedOnly,
-            shoulderCars = shoulderCars,
-            shoulderCameraSpeed = shoulderCameraSpeed,
             hfovDeg = g[0],
             camHeightM = g[1],
             horizonY = g[2],
@@ -106,6 +104,7 @@ data class Settings(
         globalCooldownS = globalCooldownS.toDouble(),
         wazeSkipM = wazeSkipM.toDouble(),
         wazeSkipS = wazeSkipS.toDouble(),
+        wazePinSkip = wazePinSkip,
         roadTop = (geometry[2] - 0.15).toFloat(),
         classToHazard = Schema.DEFAULT_CLASS_TO_HAZARD + parseClassMap(classMap),
     )
@@ -154,6 +153,8 @@ data class Settings(
             .putBoolean("waze_reader", wazeReader)
             .putFloat("waze_skip_m", wazeSkipM)
             .putFloat("waze_skip_s", wazeSkipS)
+            .putFloat("waze_pins_s", wazePinsS)
+            .putBoolean("waze_pin_skip", wazePinSkip)
             .putBoolean("light_guard", lightGuard)
             .putBoolean("vehicle_classifier", vehicleClassifier)
             .putInt("vehicle_crops", vehicleCrops)
@@ -161,8 +162,6 @@ data class Settings(
             .putString("scene_features", sceneFeatures)
             .putBoolean("police_other_side", policeOtherSide)
             .putBoolean("police_stopped_only", policeStoppedOnly)
-            .putBoolean("shoulder_cars", shoulderCars)
-            .putBoolean("shoulder_camera_speed", shoulderCameraSpeed)
             .putString("drive_side", driveSide)
             .putBoolean("use_gps_speed", useGpsSpeed)
             .putString("camera_geometry", cameraGeometry)
@@ -223,6 +222,8 @@ data class Settings(
             wazeReader = z("waze_reader", wazeReader),
             wazeSkipM = f("waze_skip_m", wazeSkipM),
             wazeSkipS = f("waze_skip_s", wazeSkipS),
+            wazePinsS = acceptedPinsS(f("waze_pins_s", wazePinsS), wazePinsS),
+            wazePinSkip = z("waze_pin_skip", wazePinSkip),
             lightGuard = z("light_guard", lightGuard),
             vehicleClassifier = z("vehicle_classifier", vehicleClassifier),
             vehicleCrops = i("vehicle_crops", vehicleCrops).coerceIn(0, 16),
@@ -230,8 +231,6 @@ data class Settings(
             sceneFeatures = str("scene_features") ?: sceneFeatures,
             policeOtherSide = z("police_other_side", policeOtherSide),
             policeStoppedOnly = z("police_stopped_only", policeStoppedOnly),
-            shoulderCars = z("shoulder_cars", shoulderCars),
-            shoulderCameraSpeed = z("shoulder_camera_speed", shoulderCameraSpeed),
             driveSide = str("drive_side")?.trim()?.lowercase() ?: driveSide,
             useGpsSpeed = z("use_gps_speed", useGpsSpeed),
             cameraGeometry = str("camera_geometry")?.trim() ?: cameraGeometry,
@@ -254,8 +253,8 @@ data class Settings(
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
             "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "fusion_iou", "ensemble_weights",
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
-            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
-            "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
+            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "waze_pins_s", "waze_pin_skip", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
+            "scene_features", "police_other_side", "police_stopped_only", "drive_side", "use_gps_speed", "camera_geometry",
             "hood_sides",
         )
 
@@ -271,6 +270,14 @@ data class Settings(
             if (t.any { it.isWhitespace() }) return "No spaces"
             return if (t.length >= 8) null else "At least 8 characters"
         }
+
+        /**
+         * A waze_pins_s value as kept: within 0..60 s. One that is not a finite number ("NaN", "Infinity") keeps
+         * [current], like any other value that does not read as a number; a NaN would otherwise get past the
+         * clamp and run the screenshot loop with no pause.
+         */
+        fun acceptedPinsS(value: Float, current: Float): Float =
+            if (value.isFinite()) value.coerceIn(0f, WazeVision.MAX_PINS_S) else current
 
         /**
          * A tcp_token extra, trimmed ("" turns the token off); one [tokenError] refuses is logged and [current] kept.
@@ -312,17 +319,22 @@ data class Settings(
          * Schema of the stored settings, kept under [VERSION_KEY]. Raise it, with a step in [migrate], when a changed
          * default must reach installs that already stored the old value. Builds before the key count as version 0.
          */
-        const val SETTINGS_VERSION = 1
+        const val SETTINGS_VERSION = 2
         const val VERSION_KEY = "settings_version"
+
+        /** Keys of settings that are gone; a store written before their removal still holds them. */
+        val REMOVED_KEYS = setOf("shoulder_cars", "shoulder_camera_speed")
 
         /**
          * The keys of [stored] to remove from settings written at schema [storedVersion], so each falls back to the
          * current default. To version 1: the TCP listener is off by default now, while older builds stored every
-         * key (tcp = true among them) as soon as the settings screen opened.
+         * key (tcp = true among them) as soon as the settings screen opened. To version 2: the Car on shoulder rule
+         * and its two settings were removed (docs/waze-coverage.md), so their stored values go.
          */
         fun migrate(stored: Map<String, *>, storedVersion: Int): Set<String> {
             val drop = mutableSetOf<String>()
             if (storedVersion < 1) drop += "tcp"
+            if (storedVersion < 2) drop += REMOVED_KEYS
             return drop.filterTo(mutableSetOf()) { it in stored }
         }
 
@@ -390,6 +402,8 @@ data class Settings(
                 wazeReader = p.getBoolean("waze_reader", d.wazeReader),
                 wazeSkipM = p.getFloat("waze_skip_m", d.wazeSkipM),
                 wazeSkipS = p.getFloat("waze_skip_s", d.wazeSkipS),
+                wazePinsS = acceptedPinsS(p.getFloat("waze_pins_s", d.wazePinsS), d.wazePinsS),
+                wazePinSkip = p.getBoolean("waze_pin_skip", d.wazePinSkip),
                 lightGuard = p.getBoolean("light_guard", d.lightGuard),
                 vehicleClassifier = p.getBoolean("vehicle_classifier", d.vehicleClassifier),
                 vehicleCrops = p.getInt("vehicle_crops", d.vehicleCrops),
@@ -397,8 +411,6 @@ data class Settings(
                 sceneFeatures = p.getString("scene_features", d.sceneFeatures) ?: d.sceneFeatures,
                 policeOtherSide = p.getBoolean("police_other_side", d.policeOtherSide),
                 policeStoppedOnly = p.getBoolean("police_stopped_only", d.policeStoppedOnly),
-                shoulderCars = p.getBoolean("shoulder_cars", d.shoulderCars),
-                shoulderCameraSpeed = p.getBoolean("shoulder_camera_speed", d.shoulderCameraSpeed),
                 driveSide = p.getString("drive_side", d.driveSide) ?: d.driveSide,
                 useGpsSpeed = p.getBoolean("use_gps_speed", d.useGpsSpeed),
                 cameraGeometry = p.getString("camera_geometry", d.cameraGeometry) ?: d.cameraGeometry,

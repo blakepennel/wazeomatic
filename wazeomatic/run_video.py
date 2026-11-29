@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import signal
 import sys
@@ -39,6 +40,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def parse_res(s: str) -> tuple[int, int]:
     w, h = (int(v) for v in s.lower().split("x"))
     return w, h
+
+
+def parse_pins_s(s: str) -> float:
+    """--waze-pins: seconds kept within 0..60 like the phone's waze_pins_s (Settings.acceptedPinsS); a value that
+    is not a finite number is refused, as one that is not a number at all."""
+    v = float(s)
+    if not math.isfinite(v):
+        raise argparse.ArgumentTypeError(f"not a finite number of seconds: {s!r}")
+    return min(max(v, 0.0), 60.0)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -106,6 +116,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a Waze alert shown at most this far ahead counts as already reported")
     ap.add_argument("--waze-skip-s", type=float, default=120.0,
                     help="a Waze alert on screen at most this long ago counts as already reported")
+    ap.add_argument("--waze-pins", type=parse_pins_s, default=3.0, metavar="SECONDS",
+                    help="with --waze-reader: while real Waze has the focus and the screen is on, search a "
+                         "screenshot of the whole screen for report pins this often (1 to 60), read only and never "
+                         "stored (0 = off; the phone's waze_pins_s)")
+    ap.add_argument("--waze-pin-skip", action="store_true",
+                    help="a Waze map pin of a known category counts as already reported too (waze_pin_skip)")
     # output
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--record", help="write annotated video here")
@@ -192,17 +208,25 @@ def main(argv=None) -> int:
                        track_iou=args.track_iou, track_grow=args.track_grow,
                        cooldown_s=args.cooldown, global_cooldown_s=args.global_cooldown, hood_frac=args.hood_frac,
                        waze_skip_m=args.waze_skip_m, waze_skip_s=args.waze_skip_s,
-                       class_to_hazard=class_to_hazard)
+                       waze_pin_skip=args.waze_pin_skip, class_to_hazard=class_to_hazard)
     if getattr(args, "camera_geometry", None):
         cfg.road_top = float(args.camera_geometry.split(",")[2]) - 0.15     # debris must lie below the horizon
     waze = reader = None
+    pin_log: dict = {"log": None}         # the drive log, once it exists, for the reader's waze_pin lines
+
+    def on_pin(p, w, h):
+        print("[waze pin] " + json.dumps(p.to_dict()), file=sys.stderr)
+        if pin_log["log"] is not None:
+            pin_log["log"].waze_pin(p, w, h)
+
     if args.waze_reader is not None:
         from .waze_reader import AdbWazeReader, WazeAlerts
 
         waze = WazeAlerts()
         reader = AdbWazeReader(waze, serial=args.waze_reader or None, adb=args.adb, interval_s=args.waze_interval,
                                on_new=lambda a: print("[waze] " + json.dumps(a.to_dict()), file=sys.stderr),
-                               on_unknown=lambda t: print("[waze unknown] " + json.dumps(t), file=sys.stderr)).start()
+                               on_unknown=lambda t: print("[waze unknown] " + json.dumps(t), file=sys.stderr),
+                               pins_s=args.waze_pins, on_pin=on_pin).start()
     clip_t = {"t": 0.0}
     light_guard = light_guard_from_args(args)
     manager = ReportManager(cfg, source=args.event_source, waze=waze, guard=light_guard,
@@ -245,6 +269,7 @@ def main(argv=None) -> int:
                              dry_run=adb_dry_run, gps_speed=False, waze_reader=waze is not None,
                              target_package=args.adb_package)
         print(f"[info] drive log: {drive_log.path}", file=sys.stderr)
+        pin_log["log"] = drive_log
     pipe = Pipeline(detectors, manager, sinks, show=args.show, record_path=args.record,
                     record_fps=source.effective_fps, parallel=not args.no_parallel, hood=hood,
                     vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene,

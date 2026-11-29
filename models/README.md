@@ -31,7 +31,7 @@ on the CPU build. The datasets folder is `WAZEOMATIC_DATASETS`, else `datasets:`
 Shipped hazard model:
 
 ```powershell
-python tools/fetch_datasets.py                 # six archive-based sources, about 23 GB; --list shows sizes and licences
+python tools/fetch_datasets.py                 # six archive-based sources, about 17 GB; --list shows sizes and licences
 python tools/fetch_rdd2022_potholes.py         # pothole images of the complete RDD2022 release
 python tools/fetch_argoverse_hazards.py --stage annotations
 python tools/fetch_argoverse_hazards.py --stage images --logs 100 --every 4

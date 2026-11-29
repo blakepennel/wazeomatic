@@ -36,6 +36,9 @@ data class ReportConfig(
      *  last [wazeSkipS] seconds (needs the Waze reader). Same defaults as waze_skip_m / waze_skip_s. */
     val wazeSkipM: Double = 1200.0,
     val wazeSkipS: Double = 120.0,
+    /** A report pin found in a Waze screenshot ([WazeVision]) may stand for the report too, by category only
+     *  ([WazeVision.PIN_KEY]). Off by default: a pin carries no distance. Same default as waze_pin_skip. */
+    val wazePinSkip: Boolean = false,
     val classToHazard: Map<String, String> = Schema.DEFAULT_CLASS_TO_HAZARD,
     val vehicleLabels: Set<String> = setOf("car", "truck", "bus"),
     // red-and-white chevrons on the back of a works van look like a barricade; a box of these labels that lies
@@ -252,7 +255,7 @@ class ReportManager(
                 tr.tracklets.clear()
                 continue
             }
-            val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
+            val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS, cfg.wazePinSkip)
             if (cover != null) {
                 // Waze already shows it: count the agreement, mute the type for a cooldown, send nothing.
                 // The global cooldown is left alone because no report goes out.
@@ -332,7 +335,7 @@ class ReportManager(
         val hazard = ev.hazardType
         val tr = tracks.getOrPut(hazard) { Track() }
         if (now - tr.lastEmittedTs < (cfg.cooldownByHazard[hazard] ?: cfg.cooldownS)) return Admit.COOLDOWN
-        val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS)
+        val cover = waze?.covering(hazard, cfg.wazeSkipM, cfg.wazeSkipS, cfg.wazePinSkip)
         if (cover != null) {
             alreadyReported++
             confirmationList.add(Confirmation(hazard, ev.confidence, ev.label ?: "", now, frame, cover))
@@ -358,7 +361,7 @@ class ReportManager(
     }
 
     fun hazardFor(d: Detection): String? {
-        // car / truck / bus are not mapped: Car on shoulder comes from the scene rules (ShoulderCars)
+        // car / truck / bus are not mapped: a vehicle alone is no hazard (Car on shoulder was removed)
         return cfg.classToHazard[d.label]
     }
 

@@ -198,9 +198,12 @@ class ClipPicker(private val act: AppCompatActivity, private val onChosen: (Stri
         override fun onBindViewHolder(h: Holder, position: Int) {
             val f = files[position]
             h.name.text = f.name
-            h.check.visibility = if (f.name == selected || f.absolutePath == selected) View.VISIBLE else View.INVISIBLE
+            // gone, not invisible: the name gets the room when the clip is not the chosen one
+            h.check.visibility = if (f.name == selected || f.absolutePath == selected) View.VISIBLE else View.GONE
             h.itemView.setOnClickListener { onPick(f) }
             h.delete.setOnClickListener { onDelete(f) { refresh() } }
+            // TalkBack: which clip the button deletes, not "Delete clip" on every row
+            h.delete.contentDescription = "Delete ${f.name}"
             val cached = Clips.cachedInfo(f)
             bindInfo(h, f, cached)
             if (cached == null) {

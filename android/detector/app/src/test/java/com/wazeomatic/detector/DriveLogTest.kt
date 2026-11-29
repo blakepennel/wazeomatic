@@ -30,7 +30,7 @@ class DriveLogTest {
         assertEquals("camera", r.speedSource); assertEquals(33.0, r.odometerM!!, 1e-9)
         r = o.update(4.75, null, listOf(8.0, null))
         assertNull(r.speedMps); assertEquals(2, r.gaps)
-        r = o.update(5.0, null, listOf(null, 7.0))            // the shoulder rule's sample counts the same way
+        r = o.update(5.0, null, listOf(null, 7.0))            // a second source's sample counts the same way
         assertEquals(EgoReading(5.0, 7.0, "camera", 34.75, 2), r)
         assertEquals(4.25, o.knownS, 1e-9); assertEquals(5.0, o.totalS, 1e-9)
         assertEquals(0.0, o.update(5.5, -0.25).speedMps!!, 0.0)    // GPS noise at a standstill
@@ -245,6 +245,25 @@ class DriveLogTest {
     }
 
     @Test
+    fun aWazePinLine() {
+        // twin of test_a_waze_pin_line: a pin the reader found, in screen pixels; drive_report reads past it
+        val f = Files.createTempFile("drive", ".jsonl").toFile()
+        val log = DriveLog(f, "camera", dryRun = true, clock = { 100.0 })
+        log.wazePin(WazePin(301, 901, 46, "yellow", 24, 255, 255, "hazard", "dark", 0.0, 1.0), 1080, 2400)
+        log.close()
+        log.wazePin(WazePin(1, 1, 40, "orange", 9, 194, 250), 1080, 2400)        // after close: dropped
+        val lines = f.readLines()
+        assertEquals(2, lines.size)
+        val o = JSONObject(lines[1])
+        assertEquals(listOf("record", "ts", "kind", "fill", "icon", "x", "y", "r", "w", "h"), keyOrder(lines[1]))
+        assertEquals("waze_pin", o.getString("record"))
+        assertEquals(100.0, o.getDouble("ts"), 0.0)
+        assertEquals(listOf("hazard", "yellow", "dark"), listOf(o.getString("kind"), o.getString("fill"), o.getString("icon")))
+        assertEquals(listOf(301, 901, 46, 1080, 2400), listOf("x", "y", "r", "w", "h").map { o.getInt(it) })
+        f.delete()
+    }
+
+    @Test
     fun aLateEventAfterCloseIsNeitherWrittenNorCounted() {
         // a TCP line of a run that has stopped: the summary and the tally still agree. Twin of
         // test_a_late_event_after_close_is_neither_written_nor_counted
@@ -267,15 +286,15 @@ class DriveLogTest {
         // whatever the event holds (a sender over TCP may fill lat / lon): twin of test_a_position_is_never_written
         val f = Files.createTempFile("drive", ".jsonl").toFile()
         val log = DriveLog(f, "tcp", dryRun = null)
-        val ev = HazardEvent("POLICE", 0.9, source = "pi", ts = 5.0, lat = 0.1234, lon = -0.5678)
+        val ev = HazardEvent("POLICE", 0.9, source = "pi", ts = 5.0, lat = 12.3456, lon = -45.6789)
         log.event(ev, DriveTally.BROADCAST, via = "tcp")
         log.event(ev, DriveTally.HELD_BACK, "cooldown", via = "tcp")
         log.close()
         val events = f.readLines().drop(1).map { JSONObject(it).getJSONObject("event") }
         assertEquals(2, events.size)
         assertTrue(events.all { it.isNull("lat") && it.isNull("lon") && it.getString("hazard_type") == "POLICE" })
-        assertFalse(f.readText().contains("0.1234") || f.readText().contains("0.5678"))
-        assertEquals(0.1234, ev.lat!!, 0.0)        // the caller's event is left as it was
+        assertFalse(f.readText().contains("12.34") || f.readText().contains("45.67"))
+        assertEquals(12.3456, ev.lat!!, 0.0)        // the caller's event is left as it was
         f.delete()
     }
 

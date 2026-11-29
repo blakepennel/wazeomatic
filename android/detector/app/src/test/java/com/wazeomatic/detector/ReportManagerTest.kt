@@ -111,13 +111,13 @@ class ReportManagerTest {
     }
 
     @Test
-    fun carOnShoulderComesOnlyFromTheSceneLabel() {
+    fun aVehicleAloneIsNeverReported() {
         val box = BBox(0.8f, 0.66f, 0.09f, 0.11f)
-        val m = rm(ReportConfig(globalCooldownS = 0.0))
-        val ev = (1..3).flatMap { m.update(listOf(Detection("scene_car_on_shoulder", 0.8f, box, "scene"))) }
-        assertEquals(listOf("HAZARD_SHOULDER_CAR_STOPPED"), ev.map { it.hazardType })
-        val m2 = rm(ReportConfig(globalCooldownS = 0.0, minHits = 1))
-        assertTrue((1..5).flatMap { m2.update(listOf(det("car", 0.9f, box))) }.isEmpty())
+        val m = rm(ReportConfig(globalCooldownS = 0.0, minHits = 1))
+        assertTrue((1..5).flatMap { m.update(listOf(det("car", 0.9f, box), det("truck", 0.9f, box))) }.isEmpty())
+        // Car on shoulder was removed (docs/waze-coverage.md): the label its rule gave maps to nothing now
+        assertTrue((1..5).flatMap { m.update(listOf(Detection("scene_car_on_shoulder", 0.8f, box, "scene"))) }.isEmpty())
+        assertTrue("HAZARD_SHOULDER_CAR_STOPPED" in Schema.HAZARD_TYPES)
     }
 
     @Test
@@ -360,6 +360,19 @@ class ReportManagerTest {
         assertTrue(policeRun(longMemory).isEmpty())
         val default = ReportManager(ReportConfig(), "phone", waze = w) { now }
         assertEquals(listOf("POLICE"), policeRun(default).map { it.hazardType })
+    }
+
+    @Test
+    fun pinSkipIsASetting() {
+        // twin of test_pin_skip_is_a_setting
+        now = 0.0
+        val w = WazeAlerts(clock = { now }, pinKeys = mapOf("police" to "POLICE"))
+        w.updatePins(listOf(WazePin(300, 900, 46, "blue", 110, 200, 200, "police", null, null, 1.0)), 1080)
+        val off = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        assertEquals(listOf("POLICE"), policeRun(off).map { it.hazardType })
+        val on = ReportManager(ReportConfig(wazePinSkip = true), "phone", waze = w) { now }
+        assertTrue(policeRun(on).isEmpty())
+        assertEquals("pin", on.confirmations[0].waze.kind)
     }
 
     @Test

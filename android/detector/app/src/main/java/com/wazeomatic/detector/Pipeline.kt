@@ -241,7 +241,7 @@ class Pipeline(
         val tR = System.nanoTime()
         lat["hood"] = (tR - now) / 1e6
         val s = scene
-        val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed, s?.shoulder?.speed))
+        val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed))
         if (hasModel) feed(dets, idx, ego)
         lat["report"] = (System.nanoTime() - tR) / 1e6
         PipelineBus.postFrame(FrameResult(frame, dets, lat, fps, idx))
@@ -292,7 +292,6 @@ class Pipeline(
                 dets.clear()
                 dets.addAll(gated)
                 lat["police"] = (System.nanoTime() - t1) / 1e6
-                dets.addAll(s.shoulderCars(ts, img, dets, reportManager.hoodFrac.toDouble()))
                 lat["scene"] = (System.nanoTime() - t0) / 1e6
             }
         } catch (e: Exception) {

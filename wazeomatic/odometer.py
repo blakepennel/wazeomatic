@@ -1,11 +1,12 @@
 """Our speed and the distance driven, frame by frame, for the report offset of each event (docs/sprint2.md).
 
 The speed is the GPS speed when there is a fresh one (``use_gps_speed`` on the phone), else the camera's own speed
-from the road fit (``motion.PoliceMotion`` about once a second, ``shoulder.ShoulderCars`` when that rule is on),
-else unknown. The road fit reads about 0.87 of the true speed (shoulder.py) and is not made while the car stands,
-so a stop leaves the speed unknown once the last sample is older than ``camera_hold_s``. The distance is the speed
-times the frame interval, summed; an interval without a speed counts as a gap, and a distance across a gap is left
-unknown rather than guessed. Positions are never used. Twin of Odometer.kt.
+from the road fit (``motion.PoliceMotion`` about once a second), else unknown. The road fit reads about 0.87 of
+the true speed on Argoverse city driving and much less on faster roads (docs/waze-coverage.md, Car on shoulder),
+and is not made while the car stands, so a stop leaves the speed unknown once the last sample is older than
+``camera_hold_s``. The distance is the speed times the frame interval, summed; an interval without a speed counts
+as a gap, and a distance across a gap is left unknown rather than guessed. Positions are never used. Twin of
+Odometer.kt.
 """
 from __future__ import annotations
 
@@ -43,7 +44,7 @@ class Odometer:
     def update(self, t: float, gps_mps: Optional[float] = None,
                camera: Sequence[Optional[float]] = ()) -> EgoReading:
         """One frame. ``gps_mps``: a fresh GPS speed or None. ``camera``: the latest camera speed sample of each
-        source (PoliceMotion.speed, ShoulderCars.speed); a sample is new when its value changes. While the GPS is
+        source (PoliceMotion.speed); a sample is new when its value changes. While the GPS is
         fresh those sources hold the GPS value, so nothing they show then is taken as a camera sample."""
         camera = list(camera)
         if len(self._seen) != len(camera):

@@ -20,6 +20,8 @@ Lines (``record``):
             "via":"tcp" (TCP events only),"event":{..},"waze":{..} (reason "waze" only)}
   summary  {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,
             "held_back_by_reason":{..},"travelled_m":..,"speed_known_s":..,"frame_time_s":..}
+  waze_pin {"record":"waze_pin","ts":..,"kind":..,"fill":..,"icon":..,"x":..,"y":..,"r":..,"w":..,"h":..}: a report
+            pin the Waze reader found in a screenshot (waze_reader.AdbWazeReader), in screen pixels of a w x h screen
 
 No positions are written: an event's lat / lon are written empty whatever it holds (and the TCP listener drops a
 sender's before the event gets here).
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -122,6 +125,7 @@ class DriveLog:
                  waze_reader: bool = False, target_package: Optional[str] = None, clock=time.time):
         self.clock = clock
         self.started = clock()
+        self._lock = threading.Lock()        # the Waze reader's thread writes waze_pin lines
         if is_log_folder(path):
             self.path, self._f = new_log_file(path, self.started)
         else:
@@ -152,6 +156,12 @@ class DriveLog:
             rec["waze"] = waze
         self._write(rec)
 
+    def waze_pin(self, pin, w: int, h: int) -> None:
+        """A report pin (waze_vision.Pin) the Waze reader found in a screenshot ``w`` x ``h`` pixels; not a
+        qualified hazard."""
+        self._write({"record": "waze_pin", "ts": round(self.clock(), 3), "kind": pin.kind, "fill": pin.fill,
+                     "icon": pin.icon, "x": pin.x, "y": pin.y, "r": pin.r, "w": w, "h": h})
+
     def summary(self, ended: str, frames: int, odometer=None) -> dict:
         rec = {"record": "summary", "ts": round(self.clock(), 3), "ended": ended, "frames": frames,
                **self.tally.to_dict(),
@@ -167,14 +177,17 @@ class DriveLog:
 
     def close(self) -> None:
         """Lines after this are dropped (DriveLog.kt)."""
-        if not self._f.closed:
-            self._f.close()
+        with self._lock:
+            if not self._f.closed:
+                self._f.close()
 
     def _write(self, rec: dict) -> None:
-        if self._f.closed:
-            return
-        self._f.write(json.dumps(rec, separators=(",", ":")) + "\n")
-        self._f.flush()
+        line = json.dumps(rec, separators=(",", ":")) + "\n"
+        with self._lock:
+            if self._f.closed:
+                return
+            self._f.write(line)
+            self._f.flush()
 
 
 def read_log(path: str | Path) -> list[dict]:

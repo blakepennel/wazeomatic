@@ -366,7 +366,7 @@ def test_a_senders_position_is_dropped_before_the_event_goes_on(tmp_path):
 
     def with_position(hazard):
         d = json.loads(event(hazard))
-        d["lat"], d["lon"] = 0.1234, -0.5678
+        d["lat"], d["lon"] = 12.3456, -45.6789
         return json.dumps(d)
     s = TcpEventListener(0, on_event, host="127.0.0.1")
     s.start()
@@ -385,7 +385,7 @@ def test_a_senders_position_is_dropped_before_the_event_goes_on(tmp_path):
     lines = [json.loads(line) for line in out.getvalue().splitlines()]
     assert [line["outcome"] for line in lines] == ["sent", "held_back"]
     assert all(line["event"]["lat"] is None and line["event"]["lon"] is None for line in lines)
-    assert "0.1234" not in log.path.read_text(encoding="utf-8") + out.getvalue()
+    assert "12.34" not in log.path.read_text(encoding="utf-8") + out.getvalue()
 
 
 def test_token_rule_matches_the_app(monkeypatch, capsys):

@@ -17,7 +17,7 @@ from wazeomatic.tcp_listener import admit_event
 
 ROOT = Path(__file__).resolve().parents[1]
 KOTLIN = ROOT / "android/detector/app/src/main/java/com/wazeomatic/detector/LightGuard.kt"
-STATUS = "Dark: pothole, crash, signal, traffic, shoulder reports paused"
+STATUS = "Dark: pothole, crash, signal, traffic reports paused"
 
 
 def _frame(bgr, w=64, h=36):
@@ -124,11 +124,11 @@ def test_held_reason_names_dark_only_for_the_listed_types():
 def test_the_default_list_holds_potholes_and_not_work_zones():
     g = LightGuard()
     g.update_level(0.0, 5.0)
-    for t in ("HAZARD_ON_ROAD_POTHOLE", "CRASH", "HAZARD_ON_ROAD_TRAFFIC_LIGHT", "TRAFFIC_STANDSTILL",
-              "HAZARD_SHOULDER_CAR_STOPPED"):
+    for t in ("HAZARD_ON_ROAD_POTHOLE", "CRASH", "HAZARD_ON_ROAD_TRAFFIC_LIGHT", "TRAFFIC_STANDSTILL"):
         assert g.held_reason(t) == DARK
+    # Car on shoulder: no rule on the phone reports it any more, and events over TCP are never held
     for t in ("HAZARD_ON_ROAD_CONSTRUCTION", "HAZARD_ON_ROAD_OBJECT", "BLOCKED_LANE_LEFT", "HAZARD_SHOULDER_ANIMALS",
-              "POLICE", "WEATHER_FOG"):
+              "POLICE", "WEATHER_FOG", "HAZARD_SHOULDER_CAR_STOPPED"):
         assert g.held_reason(t) is None
     # one name per kind of report, in list order; an unnamed type falls back to its lower-case name
     assert status_text(DEFAULT_DARK_HAZARDS) == STATUS
