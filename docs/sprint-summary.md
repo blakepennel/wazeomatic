@@ -13,11 +13,20 @@ against the real macro.
   ([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)).
 - **Detection.** The shipped v4 nano has pothole mAP50 0.68 and cone 0.58 on the v3 validation split
   (Ultralytics `val`; the target was 0.5;
-  [sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)). On 163 held-out Argoverse 2 city clips, Construction has recall
-  0.99 at precision 0.97, and Police is reported in 12 of 13 police clips and in none of the 150 without.
-  Blocked lane has precision and recall 0.77 on 100 Argoverse 2 logs; Object on the road recall 0.55 and
-  precision 0.89 on Lost and Found frames ([README](../README.md#numbers), from
-  [waze-coverage.md](waze-coverage.md)).
+  [sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)). The report rules, and the settings
+  of each that were chosen on the data it is scored on:
+  - Construction: recall 0.99 at precision 0.97 on 163 held-out Argoverse 2 city clips; the worker floor of
+    0.6 was set after a false report on these clips
+    ([waze-coverage.md](waze-coverage.md#construction-and-the-other-hazard-rules)).
+  - Police: reported in 11 of 13 police clips with the standing-still check, which is on by default (every
+    clip with a standing police car that the classifier finds), and in none of the 150 clips without police.
+    The police SUV that drives past is held back on purpose; with `--police-any-motion` it is reported too,
+    12 of 13. The classifier never saw these clips, but its two-hit rule and the check's thresholds were
+    chosen on them ([waze-coverage.md](waze-coverage.md#police-and-crash)).
+  - Blocked lane: precision and recall 0.77 on 100 Argoverse 2 logs, with `lane_reach` chosen on them; no
+    false report on 109 logs never used for tuning ([waze-coverage.md](waze-coverage.md#blocked-lane)).
+  - Object on the road: recall 0.55 and precision 0.89 on Lost and Found frames, with the debris floor of 0.5
+    chosen on them ([waze-coverage.md](waze-coverage.md#construction-and-the-other-hazard-rules)).
 - **Phone pipeline on the slow test phone.** OnePlus Nord N10 5G, release build: the detectors take 123 ms a
   frame on the live camera, which holds its 6 fps cap, and 141 ms (7.1 frames a second) on a 1080p clip
   ([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)). Three video runs of Argoverse police
@@ -39,7 +48,7 @@ Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md
 |---|---|---|
 | 5 | Report offset | Recorded on both pipelines (`since_first_seen_s`, `speed_mps`, `travelled_m`, `tools/drive_report.py`); nothing measured yet |
 | 7 | Night and rain | Per-frame rates on BDD100K stills; the light guard holds back five report types while it is dark and says so; no event-level rate on night or wet video |
-| 8 | Pothole accuracy | Box AP50 0.38 on the 1,201-image subset at the detector's 0.25 cut-off, target 0.5; the one real dashcam pothole clip is missed ([README](../README.md#numbers)) |
+| 8 | Pothole accuracy | Pothole box AP50 0.38 on the 1,201-image subset at the detector's 0.25 cut-off, target 0.5 ([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)); the one real dashcam pothole clip is missed ([waze-coverage.md](waze-coverage.md#pothole-on-a-real-dashcam)) |
 | 9 | Loss accounting | Built and unit-tested on both pipelines; that the numbers explain every report needs the drive |
 | 10 | Pi camera path | Built; run end to end on a desktop only |
 | 11 | Stopped-vehicle heuristic | The Car on shoulder rule (`--shoulder-cars`, alias `--stopped-vehicle`), off by default; scored on Argoverse city clips; highway footage with cars on the shoulder is missing ([waze-coverage.md](waze-coverage.md#other-side-and-car-on-shoulder)) |
