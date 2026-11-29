@@ -99,7 +99,7 @@ category, the same rule the screen reader uses.
 | HAZARD | other HAZARD_WEATHER* (rain, hail, ...) | `WEATHER_SLIPPERY` (category) |
 | HAZARD | LANE_CLOSURE_LEFT_LANE / _CENTER_LANE / _RIGHT_LANE | `BLOCKED_LANE_LEFT` / `_CENTER` / `_RIGHT` |
 | HAZARD | "", HAZARD_ON_ROAD, HAZARD_ON_SHOULDER, lane closed with no side, car stopped on road, oil, emergency vehicle, missing sign | none (a plain hazard would stand for an animal only by guess) |
-| ROAD_CLOSED, SYSTEM_ROAD_CLOSED | any | none: closures should be skipped (a closure's "Construction" is not a cone report). The screen reader does not do this yet: a card such as "Road closed: Construction" matches its construction pattern and counts as `HAZARD_ON_ROAD_CONSTRUCTION` |
+| ROAD_CLOSED, SYSTEM_ROAD_CLOSED | any | none: closures are skipped, as in the screen reader, which drops a card titled as a closure ("Closed turn", "Road closed", "Closure") before its "Construction" sub-line is read (`CLOSURE_TITLE`; a closure's "Construction" is not a cone report) |
 | CHIT_CHAT, MISC, CAMERA, PARKED, PARKING, DYNAMIC, SOS, TRAFFIC_INFO | any | none |
 
 ## The official route
