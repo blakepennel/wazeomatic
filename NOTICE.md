@@ -60,8 +60,10 @@ Mendeley Data 10.17632/766ygrbt8y.3; all rights reserved, no commercial use or r
 only to measure the weather classifier and are never trained on.
 
 The exception is `docs/images/demo_uk006_construction.gif`, the demo at the top of the README: six seconds
-(1:11.4 to 1:17.3) of clip 006 of [UK Road DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam)
-by aap9002, MIT licence, with the boxes and the report line that `wazeomatic/run_video.py` draws. It was made
+(1:11.4 to 1:17.3) of clip `241220_130501_006_FH.MP4` (front camera, 20 December 2024; the
+`uk_dashcam_006_1080p.mp4` of [assets/videos/README.md](assets/videos/README.md)) of
+[UK Road DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam) by aap9002, MIT licence, with the
+boxes, the hood zone line and the report text that `wazeomatic/run_video.py` draws. It was made
 from an 854x480 copy of the clip; the camera's text strip at the bottom (GPS position, speed, date) is cropped
 off, and the result is scaled to 640x324 with 64 colours. It keeps the clip's MIT licence and attribution.
 

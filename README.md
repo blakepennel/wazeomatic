@@ -15,9 +15,9 @@ zone, and taps through the Waze report menu for you. On-device detection, a repo
 before it believes a detection, a desktop simulator with event-level evaluation, and an automated emulator test
 against a pixel-matched mock of Waze.**
 
-<p align="center"><img src="docs/images/demo_uk006_construction.gif" width="640" alt="Dashcam view of a rural English road. The desktop pipeline boxes the cars and a row of cones on the right verge, and a red line at the top reads REPORT HAZARD_ON_ROAD_CONSTRUCTION (0.55)."></p>
+<p align="center"><img src="docs/images/demo_uk006_construction.gif" width="640" alt="Dashcam view of a rural English road. The desktop pipeline boxes the cars and a row of cones on the right verge, red text at the top reads REPORT HAZARD_ON_ROAD_CONSTRUCTION (0.55), and a thin red line across the road marks the learnt hood zone."></p>
 
-<p align="center"><sub>Six seconds of <code>run_video.py</code> output (default models) on clip 006 of <a href="https://huggingface.co/datasets/aap9002/UK-Road-DashCam">UK Road DashCam</a> by aap9002, MIT licence: cones on the verge, one Construction report at 1:15.7.</sub></p>
+<p align="center"><sub>Six seconds of <code>run_video.py</code> output (default models) on clip <code>241220_130501_006_FH</code> of <a href="https://huggingface.co/datasets/aap9002/UK-Road-DashCam">UK Road DashCam</a> by aap9002, MIT licence: cones on the verge, one Construction report at 1:15.7. The thin red line is the learnt hood zone; a hazard box that ends below it is ignored. Here it sits at its 40 % maximum, well above the dashboard. The wide <code>car</code> boxes from the left edge (0.37 to 0.46) are false COCO boxes, and none leads to a report. The <code>ego</code> label is the speed state from the picture alone (this run has no GPS), which cannot tell slow from moving: it reads slow, once stationary, while the camera's own speed strip (cropped off) shows 31 to 38 mph.</sub></p>
 
 > [!NOTE]
 > This is an independent course project. It is not made by, endorsed by, or affiliated with Waze or Google.
