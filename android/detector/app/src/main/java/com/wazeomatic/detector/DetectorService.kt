@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -81,7 +82,10 @@ class DetectorService : LifecycleService() {
     private var locationListener: LocationListener? = null
     private var batteryNote: String? = null
     private var notifBase = ""
-    private var lastNotifText = ""
+    /** The run's source, for the notification's "not detecting" (a TCP port that did not open only stops "tcp"). */
+    private var runSource = ""
+    /** The notification's title and text as last posted. */
+    private var lastNotif = RunHealth.WATCHING to ""
     private var stopReason: String? = null
 
     /** Frames are expected (camera or video is running) since this elapsedRealtime; 0 = not watching. */
@@ -119,6 +123,13 @@ class DetectorService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_STOP) {
+            // the notification's Stop button: the same stop as the main screen's, without opening the app
+            Log.i(TAG, "stop from the notification")
+            PipelineBus.runSettings = null
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val s = Settings.load(this)
         val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val useCamera = s.source == "camera" && camOk
@@ -132,7 +143,9 @@ class DetectorService : LifecycleService() {
         synchronized(statusLock) {
             batteryNote = RunHealth.batteryNote(unrestricted)
             notifBase = "source: ${s.source}" + if (s.dryRun) " (dry run)" else ""
-            lastNotifText = notificationText()
+            runSource = s.source
+            // the last run's status is not this one's: nothing stops detection before the models load
+            lastNotif = notification(status = "")
         }
         if (unrestricted) Log.i(TAG, "battery: unrestricted")
         else Log.w(TAG, "battery: restricted (battery optimisation is on for this app, the system may stop it in the background)")
@@ -188,15 +201,20 @@ class DetectorService : LifecycleService() {
         try { getSystemService(LocationManager::class.java)?.removeUpdates(l) } catch (_: Exception) {}
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(title: String, text: String): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, DetectorService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return Notification.Builder(this, CHANNEL)
-            .setContentTitle("Wazeomatic is watching the road")
+            .setContentTitle(title)
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stop), "Stop", stop).build())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
@@ -205,16 +223,17 @@ class DetectorService : LifecycleService() {
     private fun goForeground(useCamera: Boolean, useGps: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Detector", NotificationManager.IMPORTANCE_LOW))
-        val n = buildNotification(synchronized(statusLock) { lastNotifText })
+        val (title, text) = synchronized(statusLock) { lastNotif }
+        val n = buildNotification(title, text)
         var type = if (useCamera) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         // location in the background (Waze in front) needs the location type; only with the permission granted
         if (useGps) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         ServiceCompat.startForeground(this, NOTIF_ID, n, type)
     }
 
-    /** Caller holds statusLock. */
-    private fun notificationText(): String =
-        listOfNotNull(notifBase, frameWarning?.let { "portrait frames" }, stallNote, lightNote, batteryNote).joinToString(" | ")
+    /** Caller holds statusLock. Title and text; [status] is the part of the status line that can stop detection. */
+    private fun notification(status: String = listOfNotNull(statusMain, tcpError).joinToString(" | ")): Pair<String, String> =
+        RunHealth.notification(status, runSource, notifBase, listOf(frameWarning?.let { "portrait frames" }, stallNote, lightNote, batteryNote))
 
     private fun setStatus(main: String) {
         synchronized(statusLock) { statusMain = main }
@@ -223,16 +242,16 @@ class DetectorService : LifecycleService() {
 
     /** Posts the composed status line and refreshes the notification when its text changed. */
     private fun publishStatus() {
-        val notif: String?
+        val notif: Pair<String, String>?
         synchronized(statusLock) {
             PipelineBus.postStatus(listOfNotNull(statusMain, tcpError, frameWarning, stallNote, lightNote, wazeNote, sceneNote, batteryNote).joinToString(" | "))
-            val t = notificationText()
-            notif = if (t != lastNotifText) t else null
-            if (notif != null) lastNotifText = t
+            val t = notification()
+            notif = if (t != lastNotif) t else null
+            if (notif != null) lastNotif = t
         }
         if (notif != null && PipelineBus.running) {
             try {
-                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(notif))
+                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(notif.first, notif.second))
             } catch (e: Exception) {
                 Log.w(TAG, "notification update failed: ${e.message}")
             }
@@ -503,6 +522,8 @@ class DetectorService : LifecycleService() {
         private const val WAKE_TAG = "wazeomatic:detector"
         private const val HEARTBEAT_MS = 1000L
         const val ACTION_INJECT = "com.wazeomatic.detector.INJECT_DETECTION"
+        /** The notification's Stop button (only this app can send it: the service is not exported). */
+        const val ACTION_STOP = "com.wazeomatic.detector.STOP"
 
         /** Starts the detector, or restarts a running one, with the saved settings (onStartCommand reads them). */
         fun start(ctx: Context) {

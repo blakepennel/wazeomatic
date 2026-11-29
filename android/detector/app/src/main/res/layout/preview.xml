@@ -38,13 +38,17 @@
             android:text="-- fps"
             android:visibility="gone" />
 
+        <!-- a tap switches dry run like the top bar's button; 48dp high to tap, the pill itself 32dp -->
         <TextView
             android:id="@+id/modePill"
             style="@style/Widget.Wazeomatic.Pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
-            android:layout_margin="10dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/bg_pill_tap"
+            android:minHeight="48dp"
             android:text="DRY RUN" />
     </FrameLayout>
 </com.google.android.material.card.MaterialCardView>

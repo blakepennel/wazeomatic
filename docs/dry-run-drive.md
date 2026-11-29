@@ -62,7 +62,8 @@ the local debug key, so the release build installs over a debug build made on th
 refuses because the installed app was signed on another PC, pull its drive logs first
 ([Pull the drive logs](#pull-the-drive-logs)): uninstalling deletes the app's files folder and the logs in it.
 
-Open the app. Before Start, the health line under the picture lists what the build carries:
+Open the app. Before Start, the Status card under the picture lists what the build carries under **Models and
+setup** (an amber `model missing` when the build has no detector):
 
 ```
 models: hazard, coco, vehicle, weather  ·  surface missing  ·  battery: unrestricted
@@ -74,7 +75,7 @@ models: hazard, coco, vehicle, weather  ·  surface missing  ·  battery: unrest
   notifications, and for location when **Use GPS speed** is on. Keep the phone's Location on; Waze needs it too.
 - Set the battery usage of both Wazeomatic and MacroDroid to Unrestricted. While Wazeomatic's is not, the app
   shows "Battery is restricted: set it to Unrestricted so detection keeps running behind Waze" with a **Fix**
-  button; the health line says `battery: unrestricted` once it is.
+  button; the Status card says `battery: unrestricted` once it is.
 - MacroDroid's accessibility service must be on for its taps
   ([pipeline-to-macro.md](pipeline-to-macro.md#macrodroid-setup)).
 
@@ -216,8 +217,9 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --ez reset_settings 
    macro's taps come through its accessibility service and may not be drawn.
 4. In the detector, press Start and check:
    - the state pill reads RUNNING and the frame rate pill shows close to 6 fps;
-   - the health line has `hazard: ... 7 cls`, `gps speed` and `battery: unrestricted`, and no amber
-     `gps speed: no location permission`, `portrait frames` or `stalled`;
+   - the Status card has no amber line (`gps speed: no location permission`, `portrait frames`, `stalled`, a
+     `send error` in the counts), and
+     **Show all** under Models and setup shows `hazard: ... 7 cls`, `gps speed` and `battery: unrestricted`;
    - the laptop's log shows `drive log: .../files/drive_<yyyyMMdd_HHmmss>.jsonl`. Write the name down.
 5. Switch to Waze, set the destination, and leave Waze in front for the whole drive.
 
@@ -239,10 +241,14 @@ With the phone's clock time (the minute is enough; the recording has the seconds
 
 ### What the status line shows
 
-The status line is the health line on the detector's main screen, so it is only visible with the detector in
-front: look at it at the start, at the end, and when something seems wrong. Switching to the detector for a few
-seconds right after a macro run is safe, because for 60 s after a broadcast nothing else is broadcast. Its parts,
-separated by dots, in this order:
+The status line shows on the Status card of the detector's main screen, so it is only visible with the detector
+in front: look at it at the start, at the end, and when something seems wrong. Switching to the detector for a
+few seconds right after a macro run is safe, because for 60 s after a broadcast nothing else is broadcast. The
+service posts its parts in the order below. The whole line is not logged; logcat gets some parts worded a little
+differently, for example the `models:` line, the battery and GPS speed lines, the stalls, the light guard, and at
+the stop the counts in `drive log closed (...)`. The card sorts the parts: the amber ones first, then what the run
+is doing (the clip, light, Waze, counts and scene parts), one a line, then the models, speed and battery under
+**Models and setup**, two lines until **Show all**.
 
 | Part | Example | Meaning |
 |---|---|---|
@@ -252,11 +258,14 @@ separated by dots, in this order:
 | stall | `stalled 12s` | no frame for that long; it shows after 5 s without one |
 | light | `Dark: pothole, crash, signal, traffic reports paused` | the light guard holds those four types back |
 | Waze | `Waze ahead: Police 483 m` | alerts the Waze reader sees on the Waze screen |
-| counts | `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)` | see below; nothing shows until the first hazard qualifies, and only reasons with a count are listed |
+| counts | `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)` | see below; until the first hazard qualifies the card says `nothing qualified yet`, and only reasons with a count are listed; amber once a `send error` is counted |
 | scene | `ego moving` | our own motion (`stationary`, `slow`, `moving`) and any scene label active on the last frame |
 | battery | `battery: unrestricted` | amber `battery: restricted` means Android may stop the app behind Waze |
 
-The notification shows less: `source: camera (dry run)`, then the stall, dark and battery notes when there are any.
+The notification shows less: `source: camera (dry run)`, then the stall, dark and battery notes when there are any,
+and a **Stop** button. While the run cannot detect (the camera refused or failing, no model, a clip that cannot be
+read) its title reads "Wazeomatic is not detecting" instead of "Wazeomatic is watching the road", and the text
+starts with the reason, for example `camera permission missing`.
 
 ### What the counts mean
 

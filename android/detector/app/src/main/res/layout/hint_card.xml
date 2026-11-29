@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- a warning with a button that fixes it (battery restricted, Waze reader off) -->
+<!-- a warning with a button that fixes it (camera refused, battery restricted, Waze reader off) -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/Widget.Material3.CardView.Filled"
