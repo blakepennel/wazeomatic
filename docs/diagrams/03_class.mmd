@@ -3,7 +3,7 @@ classDiagram
 
     class FrameSource {
         <<iterable>>
-        +__iter__() Iterator~Frame~
+        +#95;#95;iter#95;#95;() Iterator~Frame~
     }
     class CameraSource
     class VideoSource
@@ -27,7 +27,7 @@ classDiagram
     }
     class VehicleClassifier {
         +labels = ambulance, civilian, fire, police
-        +__call__(frame, detections) List~Detection~
+        +#95;#95;call#95;#95;(frame, detections) List~Detection~
     }
     class SceneAnalyzer {
         +update(t, frame, detections, weather) List~Detection~
