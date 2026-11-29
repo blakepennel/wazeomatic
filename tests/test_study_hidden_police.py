@@ -190,6 +190,17 @@ def test_pick_threshold_takes_the_most_recall_at_the_precision():
     assert not r["met_precision"] and r["flagged"] == 3 and r["precision"] == pytest.approx(0.6667, abs=1e-4)
 
 
+def test_best_precision_at_recall():
+    s = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
+    y = [0, 1, 1, 0, 1, 0, 1]
+    assert sh.best_precision_at_recall(s, y, 0.5) == pytest.approx(0.6667, abs=1e-4)  # 2 of the top 3
+    assert sh.best_precision_at_recall(s, y, 0.75) == pytest.approx(0.6)               # 3 of the top 5
+    assert sh.best_precision_at_recall(s, y, 1.0) == pytest.approx(0.5714, abs=1e-4)   # 4 of all 7
+    # a cut never splits tied scores, and no positives gives no answer
+    assert sh.best_precision_at_recall([0.9, 0.9, 0.1], [1, 0, 0], 0.5) == pytest.approx(0.5)
+    assert sh.best_precision_at_recall([0.9, 0.1], [0, 0], 0.3) is None
+
+
 def test_oof_scores_never_score_a_fold_with_its_own_crops():
     x = np.arange(10, dtype=float)[:, None]
     y = np.zeros(10)

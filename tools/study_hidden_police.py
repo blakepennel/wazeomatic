@@ -51,6 +51,10 @@ and then scores the test split once:
      lowest one with out-of-fold train precision of ``--min-precision`` or more over 5 crops or more (if none
      reaches it, the cut of the best precision), and the test split is scored once at that cut.
 
+The output also gives the weight norms of the fold heads and of the full head (the cut is picked on the fold heads'
+logits and used on the full head's, so it moves when their scales differ) and, per candidate, the best out-of-fold
+train precision of any cut at ``--min-recall`` or more.
+
 The signal does not read the vehicle classifier's probabilities, so it does not depend on which classifier ships.
 ``--no-test`` stops before the test split; ``--export`` writes the head as an ONNX classifier (classes visible,
 partly_hidden; its logit is log(p_partly_hidden / p_visible)).
@@ -597,6 +601,20 @@ def pick_threshold(scores, y, min_precision: float = 0.9, min_flagged: int = 5) 
     return out
 
 
+def best_precision_at_recall(scores, y, min_recall: float) -> Optional[float]:
+    """The best precision of any cut (between different scores) whose recall is ``min_recall`` or more."""
+    import numpy as np
+
+    s, y = np.asarray(scores, float), np.asarray(y, int)
+    if not y.sum():
+        return None
+    order = np.argsort(-s, kind="stable")
+    ss, tp = s[order], np.cumsum(y[order])
+    k = np.arange(1, len(s) + 1)
+    ok = np.r_[ss[1:] < ss[:-1], True] & (tp / y.sum() >= min_recall - 1e-12)
+    return round(float((tp / k)[ok].max()), 4)
+
+
 def oof_scores(make, x, y, folds):
     """Out-of-fold scores: each fold scored by ``make(x, y)`` fitted on the other folds."""
     import numpy as np
@@ -742,14 +760,17 @@ def cmd_hidden(args) -> None:
     dims, l2h = max(options, key=lambda g: (round(cv[g], 6), -g[0], g[1]))
     res["head"] = {"cv_average_precision": {f"{k}/{l}": round(v, 4) for (k, l), v in cv.items()},
                    "dims": dims, "l2": l2h}
-    # head scores of every kept crop: train crops from the model of the other folds, test crops from the full one
-    hs = np.zeros(len(rows))
+    # head scores of every kept crop: train crops from the model of the other folds, test crops from the full one;
+    # the weight norms show whether the fold heads and the full head share a logit scale (a cut moves between them)
+    hs, norms = np.zeros(len(rows)), []
     for k in sorted(set(fold_all[tr_all].tolist())):
-        fit = tr & (fold_all != k)
-        score = head_maker(dims, l2h)(e[fit], y_all[fit])
-        hs[tr_all & (fold_all == k)] = score(e[tr_all & (fold_all == k)])
+        fit, part = tr & (fold_all != k), tr_all & (fold_all == k)
+        ak, ck = head_linear(fit_head(e[fit], y_all[fit], dims, l2h))
+        hs[part] = e[part] @ ak + ck
+        norms.append(round(float(np.linalg.norm(ak)), 2))
     a, c = head_linear(fit_head(e[tr], y_all[tr], dims, l2h))
     hs[~tr_all] = e[~tr_all] @ a + c
+    res["head"]["weight_norm"] = {"folds": norms, "full": round(float(np.linalg.norm(a)), 2)}
     htm = np.array(track_mean(rows, hs))
     # 2. the combined signal: logistic regression over the frame geometry, the head and its mean along the track
     names = list(GEOMETRY) + ["head", "head_track_mean"]
@@ -773,6 +794,8 @@ def cmd_hidden(args) -> None:
     geo = {"cover_front": x[:, names.index("cover_front")], "cover_any": x[:, names.index("cover_any")]}
     cuts.update({n: pick_threshold(v[tr], y_all[tr], args.min_precision, args.min_flagged) for n, v in geo.items()})
     res["signal"] = {"chosen": chosen, "train_oof_average_precision": {n: round(v, 4) for n, v in ap_tr.items()},
+                     "train_oof_best_precision_at_min_recall": {
+                         n: best_precision_at_recall(v, y_all[tr], args.min_recall) for n, v in train_s.items()},
                      "train_oof": cuts[chosen], "other_train": {n: v for n, v in cuts.items() if n != chosen}}
     if args.export:
         export_head(args.weights, a, c, Path(args.export), int(emb["grid"]) if "grid" in emb else 1)
