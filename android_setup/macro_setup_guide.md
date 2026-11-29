@@ -182,7 +182,11 @@ still be rehearsed on the mock after a Waze update. Nothing in this section has 
 every test of this macro was against the mock.
 
 1. In the *Macros* list, long-press *Wazeomatic (Mock Waze)*, *Clone macro*, and give the clone a
-   name of its own, e.g. *Wazeomatic (Waze)*. Keep it disabled while editing.
+   name of its own, e.g. *Wazeomatic (Waze)*. Keep it disabled while editing. The clone also copies
+   the mock macro's description, which says it taps Mock Waze only and that a dry run goes on to the
+   confirm sheet. The page icon at the top of the macro editor (*Description*) opens it under the
+   name; replace it with one that holds for Waze, e.g. `Wazeomatic hazard broadcasts, tapped into
+   Waze (com.waze). Dry run (DRY_RUN true or dry_run=true): report button, then Back, no tile.`
 2. In the clone, set three actions to Waze (`com.waze`) instead of Waze (Mock):
    - *Launch Application*;
    - the first *If (App foreground)*, after the launch and its wait, which stops the run unless the
