@@ -47,6 +47,8 @@ these four and nothing else:
 | *Usage access* | the *Application Running* check (is Waze or Mock Waze in the foreground) |
 
 MacroDroid works without an account, and the macro needs no upgrade, cloud or backup feature.
+MacroDroid sends crash logs and usage analytics unless they are turned off under *Settings*, *Crash
+Logging and Analytics*; the macro works with both off, and both are off on the test phone.
 Android turns an app's accessibility services off when the app is force-stopped, so do not
 force-stop MacroDroid. For a drive, also set MacroDroid's battery usage to *Unrestricted*
 ([pipeline-to-macro.md](../docs/pipeline-to-macro.md#macrodroid-setup), step 5).
