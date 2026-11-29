@@ -66,7 +66,7 @@ The datasets are not committed. Every tool resolves the datasets folder the same
 | 5 | ROADWork (CMU) | HF mirror [anuragxel/roadwork-dataset](https://huggingface.co/datasets/anuragxel/roadwork-dataset), project page cs.cmu.edu/~roadwork | ODC-By 1.0 (images from external sources keep their own terms) | `images.zip` 10.6 GB, 8,550 images; we use the GPS-based split with sign subtypes: 5,318 train / 2,098 val dashcam frames (1920x1080) from 18 US cities, 82k boxes (Cone 20k, Vertical Panel 10.7k, Tubular Marker 8.8k, Drum 6.6k, TTC signs 7k, Barricade 5.2k, Barrier 4.1k, Worker 4k, Arrow Board 0.8k ...) | cone, delineator (drum, tubular marker, vertical panel), construction_sign (all TTC sign subtypes, arrow and message boards), barricade (barricade, barrier), worker. Fence, work vehicles, police and equipment are left unlabelled (hard negatives) |
 | 6 | Argoverse 2 sensor dataset | public S3 bucket `s3://argoverse/datasets/av2/sensor` (anonymous HTTPS listing works; `tools/fetch_argoverse_hazards.py`) | CC BY-NC-SA 4.0 | 1,000 logs with 3D cuboids; 630 contain CONSTRUCTION_CONE / CONSTRUCTION_BARREL. We fetched the 100 richest logs, every 4th front-camera frame (1550x2048 portrait, cropped to rows 256-1536), projected the cuboids with the av2 API (`tools/argoverse_to_yolo.py`, motion compensated, cuboids without lidar returns skipped): 5,501 frames, 20k cone and 25.8k barrel boxes, 957 hazard-free frames kept as negatives; log-level train/val split kept | cone, delineator (barrels) at every distance, six US cities, the only source with the full approach sequence of each object |
 | 7 | Potholes Detection (Roboflow export) | HF mirror [Ryukijano/Pothole-detection-Yolov8](https://huggingface.co/datasets/Ryukijano/Pothole-detection-Yolov8) | CC BY 4.0 | 300 images, 225 train boxes | pothole (small; variety) |
-| - | UK Road DashCam | [aap9002/UK-Road-DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam) | MIT | 4K Nextbase front-camera clips, 3 min each; two converted to 1080p in `assets/videos/uk_dashcam_002_1080p.mp4` and `..._006_...` | hazard-free real footage for the false-report rate (overcast, suburban and rural, dashboard in the bottom 15 %) |
+| - | UK Road DashCam | [aap9002/UK-Road-DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam) | MIT | 4K Nextbase front-camera clips, 3 min each; two converted to 1080p in `assets/videos/uk_dashcam_002_1080p.mp4` and `..._006_...` | hazard-free real footage for the false-report rate (overcast, suburban and rural, dashboard up to 16 % of the height in the middle and 22.5 % at the left edge) |
 | - | Argoverse 2 clips | as 6 | CC BY-NC-SA 4.0 | two full-rate (20 Hz) val logs encoded as video: `assets/videos/argo_02678d04_clean.mp4` (no hazards labelled) and `assets/videos/labelled/argo_2ff4f798_workzone.mp4` (120 cone/barrel tracks) | real-sequence false-report rate and a real work-zone event check |
 
 Gaps at sprint 1: **police** had no adequate open dataset (the only Hugging Face set found had 8 images) and **crash** neither. Both were added later without a detector class: a classifier on the COCO vehicle boxes (Wikimedia Commons photos, Open Images and hand-checked dashcam crops, `models/README.md`) and scene rules on top of it ([waze-coverage.md](waze-coverage.md)). Pothole positives come from dataset 1 (close-up, varied cameras), from the pothole images of the complete RDD2022 release (7,440 images, 10,702 pothole boxes, added in the small-object pass below) and from dataset 7; dataset 2 adds US street-level context but only 86 pothole boxes, so its value is mainly as negatives. Barrels (drums) are labelled as `delineator` since the v3 set (ROADWork drums, Argoverse barrels).
@@ -459,7 +459,7 @@ Real footage (`assets/videos`, every 3rd frame, clean and camera-degraded, 640c 
 
 What the clips taught us:
 
-- The "pothole" that the zoom pass kept producing was the car's own dashboard air vent at 82 % of the frame height, just above the fixed 10 % hood zone (`runs/demo/zoom_fp_event.jpg`). The zoom pass did not detect it; it added enough extra hits on the road for the vent's full-frame hits to reach three in ten frames. The dashboard of that car reaches 22 % up the frame. The hood zone is therefore now learnt from the picture (`wazeomatic/hood.py`, `HoodEstimator.kt`, on by default): a running average of the frames keeps the dashboard's edges sharp while the road blurs away; the ratio of edge energy in the average to the instantaneous edge energy is 0.87 / 0.92 / 0.73 / 0.56 for the bottom four 5.6 % bands and 0.31 above them, so the zone settles at 22 % within about 80 s of driving and never drops below the configured minimum. With it, every stack is clean at the 0.45 floor.
+- The "pothole" that the zoom pass kept producing was the car's own dashboard air vent at 82 % of the frame height, just above the fixed 10 % hood zone (`runs/demo/zoom_fp_event.jpg`). The zoom pass did not detect it; it added enough extra hits on the road for the vent's full-frame hits to reach three in ten frames. The dashboard of that car reaches 22 % up the frame. The hood zone is therefore now learnt from the picture (`wazeomatic/hood.py`, `HoodEstimator.kt`, on by default): a running average of the frames keeps the dashboard's edges sharp while the road blurs away; the ratio of edge energy in the average to the instantaneous edge energy is 0.87 / 0.92 / 0.73 / 0.56 for the bottom four 5.6 % bands and 0.31 above them, so the zone settles at 22 % within about 80 s of driving and never drops below the configured minimum. With it, every stack is clean at the 0.45 floor. (On the UK clips this rule sits at or near its 40 % maximum; a rule that reads only the side quarters of the width is behind a flag since 2026-11-29: [Dashboard and hood zone](#dashboard-and-hood-zone-2026-11-29).)
 - The one event the fused stack still emits is a real traffic cone standing in the parking garage where the recording begins (`runs/demo/fusion_fp_urban_5s_crop.jpg`, an 11 x 29 px box the single model misses); the clip is not entirely hazard-free. Reporting it as "Construction" would be wrong in context, which is a reminder that the report manager has no notion of place yet.
 - Report floor 0.35 is not safe on real footage even with the learnt hood zone (one false pothole at 99 s plus more cone hits); the floor stays at 0.45.
 - The two Commons clips are the same recording at two resolutions and encodings (identical dashboard, identical cone at 5.5 s), so the "4 x 120 s" above is really one two-minute drive, clean and degraded, twice. More and different footage is the most valuable thing the team can add before the real-phone drive.
@@ -533,12 +533,17 @@ Real footage, v3 nano, learnt hood zone, every 6th frame, clean and camera-degra
 | 0.40, pothole 0.45, v3 small | 0 | |
 
 The UK clips (`uk_dashcam_002/006`, overcast suburban and rural England, dashboard in the bottom 15 % of the
-frame, wiper in view) are the first footage from a different car and country; the learnt hood zone settles
-at about 25 % on them and nothing is reported. On the Argoverse work-zone clip
-(`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure with a "Right lane closed ahead"
-sign, a barrel line and cones) the live pipeline emits exactly one Construction event and draws the sign, the
-barrels and the distant markers (`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the
-rest of the zone.
+frame, wiper in view) are the first footage from a different car and country; nothing is reported on them.
+The learnt hood zone is far larger than their dashboard (this paragraph said about 25 % until 2026-11-29).
+Measured that day with `HoodEstimator` alone on the clean 1080p clips at the pipeline's 10 frames a second,
+its median from 10 s on is 40 % on 006, which is its maximum, and 39 % on 002; at every 6th frame it is 33 %
+and 39 %. A hazard box that ends below the zone's line is ignored, so on these clips hazards on the nearest
+stretch of road are not reported; the demo at the top of the [README](../README.md) shows the line.
+
+On the Argoverse work-zone clip (`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure
+with a "Right lane closed ahead" sign, a barrel line and cones) the live pipeline emits exactly one
+Construction event and draws the sign, the barrels and the distant markers
+(`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the rest of the zone.
 
 The small model is better everywhere (overall event F1 0.851 against 0.816, pothole recall 0.65 against
 0.59 with fewer false events) at 3.4x the model time. It is exported as `models/hazard_yolo11s_v3.onnx`;
@@ -578,6 +583,120 @@ and the trouser legs of a man crossing (0.59). A debris box now has to reach bel
 the camera geometry less 0.15; 0.35 by default) and must not lie mostly inside a person or vehicle box;
 replayed, that cost 2 of 73 Object events on Lost and Found.
 
+### Dashboard and hood zone (2026-11-29)
+
+On the UK Road DashCam clips the learnt hood zone sits at or near its 40 % maximum while the car ends at 22.5 %
+of the height at the left edge and 16 % in the middle: on UK 002 and 006 (`assets/videos`) it spends 96 % and
+89 % of the drive at 38.9 % or more, and at the Construction report of UK 006 (1:15.7) it is at 40 %. Nothing
+whose box ends in that bottom 40 % can be reported. On the two CC0 clips the same rule finds the car (22.2 %
+against 20 %).
+
+**Truth.** For each clip, the height where the car ends: the highest point of the dashboard, bonnet or wiper
+rest over the middle 90 % of the width, A-pillars left out and burned-in text strips counted as car, read by eye
+on full-resolution frames and on the clip's mean image. Two Commons police clips from South Africa are filmed by
+hand (the dashboard's edge moves between about 30 % and more than half of the height) and a Las Vegas one shows
+no car, so they are left out.
+
+| Clips | Source, licence | Car ends at (in the middle) | Drives |
+|---|---|---|---|
+| UK 002, 006 (`assets/videos`); 041, 043, 069, 085 (4K originals in the datasets folder, `dashcam_uk`) | [UK Road DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam), MIT | 22.5 % (16 %) | one Nextbase mount: town and rural roads by day; dusk to dark in the wet (041), wipers running (043), motorway (069), rain on the glass (085) |
+| UK 028, 052 | the same camera, moved | 17 % (11 %) | rural lanes; town at sunset |
+| `dashcam_daylight_720p`, `dashcam_urban_1080p` | Wikimedia Commons, CC0 | 20 % (7 %) | one suburban drive in two encodings; the vent's box ends at 16.8 % |
+| `Dashcam-Front.mp4` | Mendeley tp95cdvgm8 v1, CC BY 4.0 | 21 % (16 %) | residential street, 34 s |
+| `Metskitsed_autoteel.webm` | Wikimedia Commons, CC0 | 18.5 % | snowy forest road, 8 s |
+| `argo_02678d04_clean`, the 163 held-out Argoverse clips | Argoverse 2, CC BY-NC-SA 4.0 | no car in view | the zone should stay at the configured 10 % |
+
+**Cause.** The rule takes each 5.6 % band over the whole width. On the UK car three things look as still in the
+running average as the dashboard, up to half the height: the A-pillar and the phone mount in the outermost
+sixteenth of the width (edge ratio 0.49-1.05), and in the middle half the lane lines straight ahead, the car in
+front at a steady distance and the dashboard's reflection in the windscreen (0.79-1.06). The side quarters show
+the car alone, except that over smooth near asphalt the instantaneous edges are so weak that faint still
+structure passes 0.45 as well (0.55-0.58 from 22 to 39 %). With a floor on the instantaneous edges the side
+quarters read 0.55-0.78 for the four bands up to 22.2 % and 0.30-0.39 above (UK 006, end of the drive).
+
+**Side rule** (`HoodEstimator(sides=True)`, `--hood-sides`, `hood_sides` on the phone; off by default). The line
+is read from the side quarters of the width only (without the outermost block), where each cell's ratio of
+running-average edges to instantaneous edges has a floor of a quarter of the scene's typical cell added to the
+denominator; bands count from the bottom up while that ratio is at least 0.45. The line is the upper quartile of
+the last 300 counts plus half a band, between 10 % and 40 %. `HoodEstimator.kt` has the same rule; the unit
+tests pin it to the desktop (the line exactly, the band ratios to 0.001), and the default rule replays the
+shipped code frame for frame on every clip below.
+
+Both rules on the clips, every 3rd frame (10 fps), from the first estimate at 3 s: median and highest line,
+the share of the time more than 6 points above the truth (road hidden) and more than 1 point below it (car let
+in), and when the side rule enters that band for good. Every 5th frame (6 fps) gives the same picture; the
+values in brackets are where it does not. Replays of `wazeomatic/hood.py` on the cached 160 x 90 frames.
+
+| Clip (truth) | Default: median, highest | hidden, let in | Side rule: median, highest | hidden, let in | settles |
+|---|---|---|---|---|---|
+| UK 006 (22.5) | 38.9, 40.0 | 90 %, 9 % | 25.0, 36.1 (30.6) | 23 % (8 %), 7 % | 58 s (34 s) |
+| UK 002 (22.5) | 38.9, 40.0 | 97 %, 3 % | 25.0, 36.1 (25.0) | 10 % (0 %), 0 % | never: 36.1 from 163 s (5 s) |
+| UK 041, dusk to dark (22.5) | 11.1 (16.7), 40.0 | 4 % (32 %), 86 % (57 %) | 19.4, 30.6 (25.0) | 17 % (0 %), 50 % (56 %) | 129 s (never) |
+| UK 043 (22.5) | 38.9, 40.0 | 95 %, 5 % | 25.0, 36.1 (30.6) | 14 % (5 %), 9 % (1 %) | 164 s |
+| UK 069, motorway (22.5) | 38.9 (10.0), 38.9 (10.0) | 75 % (0 %), 25 % (100 %) | 25.0, 25.0 | 0 %, 23 % | 43 s |
+| UK 085, rain (22.5) | 38.9 (33.3), 40.0 | 82 %, 17 % | 25.0, 36.1 (30.6) | 37 % (27 %), 4 % | never |
+| UK 028 (17) | 33.3 (38.9), 40.0 | 93 %, 7 % | 19.4, 19.4 | 0 %, 4 % | 10 s |
+| UK 052, sunset, much standing (17) | 10.0, 10.0 | 0 %, 100 % | 10.0 (13.9), 25.0 | 38 % (20 %), 61 % | never (148 s) |
+| CC0 daylight and urban (20) | 22.2, 40.0 | 20 %, 9 % | 25.0, 36.1 | 17 % (22 %), 0 % | 32 s |
+| Mendeley (21) | 27.8, 40.0 (33.3) | 98 %, 2 % | 25.0, 25.0 | 0 %, 0 % | 3 s |
+| Metskitsed, 8 s at 12.5 fps (18.5) | 10.0, 10.0 | 0 %, 100 % | 10.0, 10.0 | 0 %, 100 % | never |
+| Argoverse 02678d04 (10) | 10.0, 33.3 (22.2) | 13 % (4 %), 0 % | 10.0, 10.0 | 0 %, 0 % | 3 s |
+
+The default rule never settles on a UK clip, after 114 s on the CC0 clips and never on Mendeley. Over the twelve
+car clips the road is hidden 56 % and the car let in 31 % of the time with the default rule, 14 % and 21 % with
+the side rule (6 fps: 52 / 35 and 9 / 21). On the 163 held-out Argoverse clips (every frame, as the coverage
+checks run them) the default rule rises above 10 % on 64 clips (1,008 of 11,361 frames, up to 40 %), the side
+rule on 7 (132 frames, up to 30.6 %).
+
+Where the side rule still fails: it starts at 10 % (3 s) and holds its line while the scene stands still, so a
+drive with long stops stays low (UK 052, the start of UK 069, Metskitsed); a dashboard much smoother than the
+scene is taken for road (the price of the floor, pinned by a unit test); it rises to 31-36 % for stretches of
+UK 002 (the last 17 s) and 085 (12-35 s and from 130 s); and from dusk on it lets part of the car in half the
+time (UK 041).
+
+**What it lets through.** Cached detector boxes of the `assets/videos` clips (every 3rd frame, shipped hazard and
+COCO settings, both encodings of the CC0 drive) against both lines on the same frames, counting the boxes at or
+above their report floor (pothole 0.55, debris 0.50, worker 0.60, the other hazard classes 0.40) that the
+default line hides and the side line does not: 44 pothole boxes on UK 002 and 14 on UK 006, every one on lane
+paint, hatching or a give-way triangle and none on a pothole; 15 cone boxes on UK 006, all on the real cones of
+the verge at 76-77 s, reported at 75.7 s with either rule; no debris box. Six barricade and delineator boxes
+come through as well, none on road works: a brick gate pier (UK 002, 17.6 s, 0.41), chevrons on the back of a
+parked van (UK 002, 105.1 s, 0.56), a passing tail light (UK 006, 71.3 s, 0.53), a keep-left bollard on the
+CC0 drive (106.8 s in `dashcam_daylight_720p.mp4`, 0.52; 106.6 s in `dashcam_urban_1080p.mp4`, 0.41) and a
+pedestrian (`dashcam_urban_1080p.ogv`, 90.6 s, 0.44). Two false boxes are hidden instead: a tail light taken
+for a delineator (`dashcam_daylight_720p.mp4`, 34.0 s, 0.48) and a cone box on a hedge
+(`dashcam_urban_1080p.ogv`, 26.0 s, 0.45; the side line is at 36.1 % there, the default at 16.7 %). On
+`argo_02678d04_clean.mp4` nothing changes.
+
+**Event checks**, the shipped rule against `--hood-sides`, the same commands on the same machine (Argoverse:
+the 68 held-out clips whose hood trace differs at all; on the other 95 both rules give the same line on every
+frame, so the same reports):
+
+| Check | Shipped rule | Side rule |
+|---|---|---|
+| Clip check: the 5 clips of `assets/videos` (12 min), each also through the camera simulation (`tools/eval_events.py --hazard-model models/hazard_yolo11n_dyn.qdq.onnx --zoom-crop --skip-boxes --skip-events --videos ...`) | 6 reports: Construction on the CC0 drive (29.8 s in both runs of `dashcam_daylight_720p`; 5.7 s and 40.0 s in `dashcam_urban_1080p`) and on UK 006 (75.8 s, 75.9 s) | the same 6, plus a **false Pothole on UK 002** in both runs (116.7 s, 0.61; 127.0 s with the camera simulation, 0.66), both on lane paint; on UK 006 a third Pothole on the double white lines qualifies and is held back by the cooldown |
+| UK 006 (`python -m wazeomatic.run_video ... --drive-side left --clip-clock`) | Construction at 1:15.7 (cone, 0.47) | the same; a Pothole on the double white lines at 1:20.5 (0.75) is held back by the 60 s cooldown |
+| The 8 drives of `assets/videos` (`tools/eval_vehicle.py clips --hazard`) | 5 Construction, Blocked lane left and centre, Police (the work-zone log) | the same, clip by clip |
+| Mendeley `Dashcam-Front.mp4` (`clips --hazard --step 1`) | none (its potholes stay under 0.3) | none |
+| Argoverse police (`clips --clip-half 1 --step 1 --police-truth configs/police_truth_argoverse.txt`) | 4 of 5 police clips, none false | the same |
+| Argoverse, every rule (`clips --clip-half 1 --step 1 --hazard`) | 50 Construction, 4 Police, Blocked lane 2 left, 1 centre, 3 right; no Pothole, Object, Crash or Traffic | the same, clip by clip |
+| Argoverse, blocked lane (`... -- --no-vehicle --no-weather --camera-geometry 47.2,1.44,0.53`) | 50 Construction, 1 Blocked lane right | the same |
+
+The synthetic recall clips of `tools/eval_events.py` cannot move and were not rerun: they go through the report
+manager with the fixed 10 % zone and never run the estimator. Traffic, Crash and Blocked lane cannot move
+either: they read the boxes before the hood zone applies, and the ego speed behind Traffic masks its own fixed
+15 % (`EgoMotion` in `scene.py`). What does move is the road fit of the police check, the shoulder rule and the
+camera speed (`motion.py`), which ends at the learnt line: on UK 006 the
+camera speed has a value for 161 s of the 180 s drive with the side rule against 27 s, and at the Construction
+report it reads 0.02 m/s where the burned-in GPS says 34 mph (no value with the shipped rule). The models folder
+on this machine has no `surface_cls.onnx`, so the wet-road classifier was off in every run, before and after.
+
+**Decision.** The side rule stays behind `--hood-sides` / `hood_sides`, off by default. It finds the car far
+better on the UK clips and loses no true report, but it adds a false Pothole report on UK 002 in both runs of
+the clip check. Of the boxes it lets through at their floor only the 15 verge cones are real, and they were
+reported anyway; the 58 pothole and 6 barricade or delineator boxes are not hazards. Making it the default
+needs a hazard model that does not call worn lane paint a pothole first.
+
 ### Current defaults (2026-11-28)
 
 The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`Settings.kt`, `ReportManager.kt`) unless stated:
@@ -588,7 +707,7 @@ The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`
 | COCO model | stock YOLO11n, 416 px. Desktop: `models/coco_yolo11n.onnx`, fp32. Phone build: the quantization-aware int8 `coco_yolo11n_dyn.qat.qdq.onnx` when it exists, else the fp32 files |
 | Zoom pass | on, crop `0.25,0.35,0.75,0.75`, hazard model only (`--zoom-coco` / `zoom_coco` adds the COCO model) |
 | Fusion | off: one hazard model ships. A second one (`--ensemble-model`, `-PhazardModel2=hazard_yolo11s_v3.onnx`) is fused with Weighted Boxes Fusion |
-| Hood zone | learnt from the picture, minimum 10 % of the frame height |
+| Hood zone | learnt from the picture (row bands over the whole width), 10 % to 40 % of the frame height; the side-quarter rule of 2026-11-29 is off (`--hood-sides`, `hood_sides`; [Dashboard and hood zone](#dashboard-and-hood-zone-2026-11-29)) |
 | Detector box threshold | 0.35 on the desktop and in the app |
 | Report floor | 0.40; pothole 0.55 (0.45 until 2026-11-22), police_vehicle 0.85, worker 0.6, debris 0.5 (the higher of the general floor and a label floor applies) |
 | Persistence | 3 hits in 10 inference frames (Police 2) |
