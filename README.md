@@ -21,8 +21,9 @@ against a pixel-matched mock of Waze.**
 
 > [!NOTE]
 > This is an independent course project. It is not made by, endorsed by, or affiliated with Waze or Google.
-> Nothing in this repository files a report on its own: the macro stops one tap before Report unless you turn
-> that off, and the project's own rule is that testing against the real app stays a dry run.
+> Nothing in this repository files a report on its own: in a dry run, the default, the macro opens real Waze's
+> report menu and closes it again before any tile, and the project's own rule is that testing against the real
+> app stays a dry run.
 
 ## Table of Contents
 - [About](#about)
