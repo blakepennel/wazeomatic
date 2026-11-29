@@ -9,8 +9,10 @@
     android:paddingStart="16dp"
     android:paddingEnd="4dp">
 
-    <!-- shrinks to fit rather than "Waze…" (which reads like the other app) in the landscape column -->
+    <!-- shrinks to fit rather than "Waze…" (which reads like the other app) in the landscape column; hidden when
+         even 12sp is cut there (a large font setting), see MainActivity.fitTitle -->
     <TextView
+        android:id="@+id/appTitle"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"

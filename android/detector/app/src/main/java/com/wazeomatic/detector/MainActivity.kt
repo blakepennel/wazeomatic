@@ -11,9 +11,11 @@ import android.os.PowerManager
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.Log
+import android.util.TypedValue
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
@@ -183,6 +185,9 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
             changeSource(src)
         }
         fitSourceButtons()
+        val title = findViewById<TextView>(R.id.appTitle)
+        // its room changes with the Dry run button's words (Dry run / LIVE)
+        title.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitTitle(title) }
         val openClips = View.OnClickListener { clipPicker.show(Settings.load(this).video) }
         clipCard.setOnClickListener(openClips)
         findViewById<View>(R.id.btnChooseClip).setOnClickListener(openClips)
@@ -427,17 +432,35 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
 
     /**
      * Three across in the landscape column (about 84 dp each on the N10), "Camera" with its icon read "Cam…": the
-     * words at full size without the icons whenever one of them would be cut.
+     * words at full size without the icons whenever one of them would be cut. With a large font setting "Camera"
+     * alone is wider than its button (74 dp at 1.3 in 68 dp): then all three words get the same smaller size.
      */
     private fun fitSourceButtons() {
         val buttons = listOf(R.id.btnCamera, R.id.btnVideo, R.id.btnTcp).map { findViewById<MaterialButton>(it) }
         sourceGroup.post {
-            val cut = buttons.any { b ->
-                val room = b.width - b.paddingLeft - b.paddingRight
-                room > 0 && b.paint.measureText(b.text.toString()) + b.iconSize + b.iconPadding > room
+            fun room(b: MaterialButton) = b.width - b.paddingLeft - b.paddingRight
+            fun word(b: MaterialButton) = b.paint.measureText(b.text.toString())
+            val cut = buttons.any { b -> room(b) > 0 && word(b) + b.iconSize + b.iconPadding > room(b) }
+            if (!cut) return@post
+            buttons.forEach { it.icon = null }
+            val fit = buttons.filter { room(it) > 0 }.minOfOrNull { room(it) / word(it) } ?: return@post
+            if (fit < 1f) {
+                val px = buttons[0].textSize * fit * 0.97f
+                buttons.forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_PX, px) }
             }
-            if (cut) buttons.forEach { it.icon = null }
         }
+    }
+
+    /**
+     * The title shrinks down to 12sp to fit beside Dry run in the landscape column. With a large font setting even
+     * that is cut ("Wazeo…"): then the title is left out and Dry run keeps its words.
+     */
+    private fun fitTitle(title: TextView) {
+        val room = title.width - title.totalPaddingLeft - title.totalPaddingRight
+        if (room <= 0) return
+        val floor = TextViewCompat.getAutoSizeMinTextSize(title).takeIf { it > 0 }?.toFloat() ?: title.textSize
+        val fits = TextPaint(title.paint).apply { textSize = floor }.measureText(title.text.toString()) <= room
+        title.visibility = if (fits) View.VISIBLE else View.INVISIBLE
     }
 
     private fun currentState(s: Settings): RunState = ScreenRules.runState(PipelineBus.running, PipelineBus.status, s.source, sawFrame)
