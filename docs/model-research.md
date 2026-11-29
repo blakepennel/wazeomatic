@@ -711,6 +711,36 @@ It checks, at 0.85: at each speed-up at least as many police logs found and no m
 reported; no more BDD civilian crops called police; more held-out partly hidden police called police. It prints
 the table above and exits 1 when a check fails.
 
+**Independent re-run.** A second run from scratch, from the committed tools and models, repeated the v8 and v10
+clip runs at 1x / 2x / 3x, the BDD crop runs and the held-out scores (with its own onnxruntime scorer as well as
+`score`), and scored `models/police_hidden_v1.onnx` again. Every v8 and v10 number above came out the same
+(Hidden signal test scores within 2.5e-5). It did not repeat the 163-log runs or any v10_oc clip run, so v10_oc's
+false log on 91cded81 rests on the first run only. It found:
+
+- The four BDD crops in `configs/police_in_civilian_val.txt` are marked police cars (POLICE on the door, NYPD in
+  three), so every BDD "false positive" of either model is a label error; the list was still made after the
+  results were seen.
+- The 13 not-police boxes v10 adds over v8 (the night fire-brigade scene, the white Explorer from behind, the
+  emergency-management SUV and the Crown Victoria above) are real false alarms, not label errors.
+- No study crop is in both train and test by source, and no v10 training or val file is named after any of the 43
+  clip logs. But 4 of the 13 held-out police logs show a police car v8 trained on: f3cd0d0d the same DC
+  Metropolitan Police car as e4d53680 (embedding cosine 0.996), 2ff4f798 and dc9077b9 the same work-zone sedan as
+  eec8ae97 (0.99), and 931b76ee the Pittsburgh Explorer of v8's train crop `mt_4d324eb4` (perceptual hash
+  distance 4). That is 26 test crops at cosine 0.95 or more. The leak is older than v10 and raises v8's and v10's
+  clip and study numbers alike; it does not explain v10's gains (its extra clip finds, ad870270 and 11ba4e81, have
+  no near-duplicate, cosine at most 0.88 and 0.93). Without the 4 logs, visible is 96 against 122 of 272 and
+  partly hidden 2 against 3. The split should group Argoverse logs by place or vehicle, not by log id.
+- Test crop 672 (an FBI police van) is a pixel copy of v8's val crop `civilian/oc_1696fa9a15edea19_0.jpg`, a police
+  van filed as civilian in the Open Images val crops, so the Open Images counts above are slightly off as well.
+  Test crop 716 is a burst near-copy of a v8 val police photo. Both copies are in val, which only picks the
+  checkpoint.
+- Of 60 random test crops (seed 1129) 5 (8 %) would be labelled differently: three visible crops not identifiable
+  as police from the crop, one box on a blurred car behind the police car and one box with no vehicle. 3 more are
+  marginal (two about 25-30 % covered and labelled visible, one van with no readable text). These lower visible
+  recall for both models alike.
+- No cut of the Hidden signal, even one picked on the test crops, reaches 0.9 precision at 0.3 recall: the best
+  is 0.27 for the track mean and 0.33 for the head.
+
 **Decision: v8 stays; nothing shipped changes.** v10_oc fails the rule: it reports Police on one of the 30
 logs without police at 1x (91cded81, above). v10 passes the gate only with `--not-civilian`; as filed it calls 3
 BDD civilian crops police against v8's 2 (the plain gate exits 1), and the extra one is a police car filed as
@@ -718,7 +748,9 @@ civilian, a label fix made after seeing the results. Its partly hidden gain is o
 in 36 % of draws, none on the 18 clear ones), which does not show that it is better on partly hidden police, and
 it calls 21 not-police boxes police against v8's 11, 8 of the 13 it adds in one night video. Its visible gain
 (+25 of 303, +20 of 202 without v8's photographers) is real. Both variants were scored on the same test split,
-so that split is used up for this choice; a next v10 needs new held-out crops.
+so that split is used up for this choice; a next v10 needs new held-out crops, split by photographer and by
+Argoverse place or vehicle. The re-run's leak and label findings raise or lower both models alike and do not change
+the decision.
 
 **Hidden signal.** Population: the police crops (visible or partly hidden) of each split, 468 in train (83
 partly hidden) and 339 in test (36). Commands:
@@ -754,8 +786,9 @@ fitted on all of train 9.9 (`hidden --no-test` prints them), so a cut picked on 
 the full head's test logits: in sample the full head puts 2 train crops over the track-mean cut, the fold heads
 24 out of fold. The test average precision (0.28) does not depend on the cut, and on train the best precision any
 cut reaches at recall 0.3 or more is 0.67 for the head, 0.79 for its track mean and 0.40 for the combination
-(also printed by `--no-test`), so the outcome does not hang on it. A stronger penalty fixes the scale but weakens
-the head: with `--head-dims 64 --head-l2 1` the fold heads' norms are 4.6 to 6.2 and the full head's 5.1, but the
+(also printed by `--no-test`), so the outcome does not hang on it; on test no cut at all reaches more than 0.27
+(track mean) or 0.33 (head) at recall 0.3 or more. A stronger penalty fixes the scale but weakens the head:
+with `--head-dims 64 --head-l2 1` the fold heads' norms are 4.6 to 6.2 and the full head's 5.1, but the
 out-of-fold average precision falls to 0.39 (0.41 for the track mean) and the best precision at recall 0.3 or more
 to 0.51; with penalty 10 the two fall to 0.31 and 0.36. A next try could score the test crops with the mean of the
 fold heads instead, and needs new held-out crops, since this test split has been used.

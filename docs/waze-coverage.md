@@ -294,8 +294,9 @@ or one side of the car) holds up much better on those crops, and is the same on 
 | civilian crops called police (BDD, 5,784) | 2 | 4 |
 
 It does not ship. On the 20 Hz clips it reports 11 / 9 / 6 of the 13 police logs at 1x / 2x / 3x against
-11 / 10 / 8 for v8 (no logs without police reported by either): at speed the cars are small and in view for a
-few frames, and v9 is a little less sure of them. The covered crops are synthetic, and there is no dashcam
+11 / 10 / 8 for v8 in that run (no logs without police reported by either; the 2026-11-25 and 2026-11-29 runs of
+v8 give 11 / 10 / 6): at speed the cars are small and in view for a few frames,
+and v9 is a little less sure of them. The covered crops are synthetic, and there is no dashcam
 truth for hidden police cars, so the gain cannot be checked on real drives. For the same reason the app does
 not choose Waze's Hidden option for Police; every police report is a plain Police report.
 
@@ -311,8 +312,10 @@ not decide the test; the rest go by a hash of the source. The 14 logs are the 13
 7f7e4709, which the clip test counts as a log without police (its truth list leaves the far sedan out as too small
 to tell); the labels call 9 of its 11 crops police, 4 visible and 5 partly hidden. The test split has 303
 visible, 36 partly hidden (18 of them borderline) and 142 not-police crops from 151 sources, none of whose
-photos v8 saw. At the police floor of 0.85 (`tools/study_hidden_police.py score`), v8 calls 123 of the 303
-visible test cars police (41 %), 2 of the 36 partly hidden ones (6 %), and 11 of the 142 not-police boxes; v9 gets
+photos v8 saw. The same cars can still be on both sides: 4 of the 13 held-out police logs show a police car that
+is also in a log v8 trained on (see the re-run below). At the police floor of 0.85
+(`tools/study_hidden_police.py score`), v8 calls 123 of the 303 visible test cars police
+(41 %), 2 of the 36 partly hidden ones (6 %), and 11 of the 142 not-police boxes; v9 gets
 133, 4 and 5. On real crops, then, v8 misses nearly every partly hidden police car, as the synthetic crops suggested.
 
 A v10 is v8's recipe on v8's crops plus the study's train crops, the partly hidden ones three times
@@ -331,6 +334,16 @@ BDD only once the four police cars are left out. 59 test sources (175 crops) are
 also has other photos from; without them v8 calls 0 of the 20 partly hidden police cars police, v10 1 and v10_oc
 3 (`tools/study_hidden_police.py v8-authors`, then `paired --skip-sources`).
 
+A second, independent re-run of v8 and v10 (clips at 1x / 2x / 3x, BDD crops, held-out scores with a separate
+onnxruntime scorer, and the Hidden signal) gave the same numbers as above. It also found: the 13 not-police
+boxes v10 calls police and v8 does not are real false alarms, not label errors; 4 of the 13 held-out police
+logs (f3cd0d0d, 2ff4f798,
+dc9077b9, 931b76ee) show the same police car as logs v8 trained on (e4d53680, eec8ae97, 4d324eb4; embedding
+cosine 0.99 or a near-identical crop), 26 test crops in all, which raises v8's and v10's absolute numbers alike
+(without those 4 logs: visible 96 against 122 of 272, partly hidden 2 against 3); and 5 of 60 random test crops
+(8 %) would be labelled differently, mostly visible against unusable. None of this favours v10. The v10_oc clip
+runs and the 163-log runs were not repeated.
+
 **A Hidden signal.** `tools/study_hidden_police.py hidden` tries to tell partly hidden from visible police crops
 with what the app has: a crop head on v8's pooled 1,280 values (PCA to 64 values and logistic regression,
 `models/police_hidden_v1.onnx`), the head's mean over the car's track so far, and the box in its frame (which
@@ -345,8 +358,10 @@ precision 1.0, recall 0.03 (1 of 36), average precision 0.28. The recall is low 
 was picked on the scores of the five fold heads, whose logits run larger than those of the head fitted on all
 of train (weight norms 13 to 45 against 10), so it is stricter on the test crops than on train. The average
 precision does not depend on the cut, and even on train no cut of the three signals reaches 0.9 precision at
-0.3 recall (best 0.79, the track mean). The rule for a Hidden report is 0.9 precision at 0.3 recall, so there
-is none: every police report stays a plain Police report. The signal would only have chosen the report's
+0.3 recall (best 0.79, the track mean). On test, even a cut picked on the test crops reaches at most 0.27
+(track mean) or 0.33 (head) precision at 0.3 recall or more (independent re-run). The rule for a Hidden
+report is 0.9 precision at 0.3 recall, so there is none:
+every police report stays a plain Police report. The signal would only have chosen the report's
 subtype, so it could not have removed a Police report.
 
 The police clips that stay silent show unmarked cars (a diplomatic convoy, black saloons), a car far away, or
