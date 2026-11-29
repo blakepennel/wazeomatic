@@ -59,4 +59,26 @@ class SettingsTest {
         assertTrue(Settings.SETTINGS_VERSION >= 1)
         assertFalse(Settings.VERSION_KEY in Settings.KNOWN_KEYS)
     }
+
+    /** What a version 1 build stored with the Car on shoulder rule switched on. */
+    private val v1Store = mapOf("source" to "camera", "tcp" to true, "shoulder_cars" to true,
+        "shoulder_camera_speed" to false, "police_stopped_only" to true)
+
+    @Test
+    fun upgradeFromVersionOneDropsTheRemovedShoulderSettings() {
+        assertEquals(2, Settings.SETTINGS_VERSION)
+        assertEquals(setOf("shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 1))
+        assertEquals("a listener switched on under version 1 stays", true, v1Store["tcp"])
+        assertEquals(setOf("tcp", "shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 0))
+        assertTrue(Settings.migrate(v1Store - Settings.REMOVED_KEYS, 1).isEmpty())
+        assertTrue(Settings.migrate(v1Store, 2).isEmpty())
+    }
+
+    @Test
+    fun removedKeysAreNoLongerSettings() {
+        for (k in Settings.REMOVED_KEYS) {
+            assertFalse(k, k in Settings.KNOWN_KEYS)
+            assertFalse(k, SettingsSpec.ALL.any { it.key == k })
+        }
+    }
 }

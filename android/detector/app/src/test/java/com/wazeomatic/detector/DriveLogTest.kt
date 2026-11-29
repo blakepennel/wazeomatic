@@ -30,7 +30,7 @@ class DriveLogTest {
         assertEquals("camera", r.speedSource); assertEquals(33.0, r.odometerM!!, 1e-9)
         r = o.update(4.75, null, listOf(8.0, null))
         assertNull(r.speedMps); assertEquals(2, r.gaps)
-        r = o.update(5.0, null, listOf(null, 7.0))            // the shoulder rule's sample counts the same way
+        r = o.update(5.0, null, listOf(null, 7.0))            // a second source's sample counts the same way
         assertEquals(EgoReading(5.0, 7.0, "camera", 34.75, 2), r)
         assertEquals(4.25, o.knownS, 1e-9); assertEquals(5.0, o.totalS, 1e-9)
         assertEquals(0.0, o.update(5.5, -0.25).speedMps!!, 0.0)    // GPS noise at a standstill

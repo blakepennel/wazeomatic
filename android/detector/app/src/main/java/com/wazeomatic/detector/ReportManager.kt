@@ -358,7 +358,7 @@ class ReportManager(
     }
 
     fun hazardFor(d: Detection): String? {
-        // car / truck / bus are not mapped: Car on shoulder comes from the scene rules (ShoulderCars)
+        // car / truck / bus are not mapped: a vehicle alone is no hazard (Car on shoulder was removed)
         return cfg.classToHazard[d.label]
     }
 

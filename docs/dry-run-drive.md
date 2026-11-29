@@ -222,7 +222,8 @@ arrives sends its taps to the wrong place.
 With the phone's clock time (the minute is enough; the recording has the seconds):
 
 - every real hazard passed: a work zone (where it starts and ends), a pothole, a police car (standing or moving),
-  a crash, a car on the shoulder, and which lane any cones stand in;
+  a crash, a car stopped on the shoulder (not reported, but footage of one is still missing), and which lane
+  any cones stand in;
 - every macro run seen on the screen, and what it picked;
 - anything else: a call, a Waze pop-up, a stall, the phone getting hot, a hand on the phone.
 
@@ -239,7 +240,7 @@ separated by dots, in this order:
 | speed | `gps speed` | the GPS speed is in use; amber `gps speed: no location permission` when it is not |
 | frames | `portrait frames 720x1280 (model is trained on landscape)` | the phone stands upright: fix the mount or `orientation` |
 | stall | `stalled 12s` | no frame for that long; it shows after 5 s without one |
-| light | `Dark: pothole, crash, signal, traffic, shoulder reports paused` | the light guard holds those five types back |
+| light | `Dark: pothole, crash, signal, traffic reports paused` | the light guard holds those four types back |
 | Waze | `Waze ahead: Police 483 m` | alerts the Waze reader sees on the Waze screen |
 | counts | `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)` | see below; nothing shows until the first hazard qualifies, and only reasons with a count are listed |
 | scene | `ego moving` | our own motion (`stationary`, `slow`, `moving`) and any scene label active on the last frame |
@@ -259,7 +260,7 @@ the drive log gets one line for it ([pipeline-to-macro.md](pipeline-to-macro.md#
 | held back: cooldown | another hazard was broadcast less than 60 s before (the macro's one-a-minute limit); counted once per type per minute. If the hazard is still in view when the minute is over it is broadcast then, and the report marks that broadcast "late" | expected in a work zone |
 | held back: on Waze | the Waze reader saw the same report on the Waze screen within 1200 m and 120 s; the drive log line carries the Waze alert | item 15 needs at least one |
 | held back: send error | the broadcast call failed | should be 0 |
-| held back: dark | the light guard held back one of its five types | should be 0 in daylight |
+| held back: dark | the light guard held back one of its four types | should be 0 in daylight |
 
 Not counted at all: a repeat of the same type inside its own 60 s cooldown (it never qualifies), and anything
 seen in fewer than 3 of 10 frames. Scene reports (traffic, weather, crash, blocked lane, dark signal) have longer

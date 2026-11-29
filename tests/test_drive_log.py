@@ -50,7 +50,7 @@ def test_odometer_takes_gps_then_camera_then_nothing():
     assert (r.speed_source, r.odometer_m) == ("camera", 33.0)
     r = o.update(4.75, camera=(8.0, None))
     assert (r.speed_mps, r.gaps) == (None, 2)
-    r = o.update(5.0, camera=(None, 7.0))                    # the shoulder rule's sample counts the same way
+    r = o.update(5.0, camera=(None, 7.0))                    # a second source's sample counts the same way
     assert (r.speed_mps, r.speed_source, r.odometer_m) == (7.0, "camera", 34.75)
     assert o.known_s == 4.25 and o.total_s == 5.0
     assert o.update(5.5, gps_mps=-0.25).speed_mps == 0.0     # GPS noise at a standstill

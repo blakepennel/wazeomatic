@@ -64,13 +64,6 @@ def test_split_packets():
         es.split_packets(b"aabbbc", [2, 3])
 
 
-def test_one_hz_takes_the_first_valid_fix_of_each_second():
-    track = [[0.0, "125302.000", True, 10.0], [0.1, "125302.100", True, 10.5],
-             [1.0, "125303.000", False, 11.0], [1.1, "125303.100", True, 11.5],
-             [2.0, "125304.000", True, None], [3.0, "125305.000", True, 12.0]]
-    assert es.one_hz(track) == [(0.0, 10.0), (1.1, 11.5), (3.0, 12.0)]
-
-
 def test_speed_track_interpolates_and_gives_none_far_from_a_fix():
     st = es.SpeedTrack([[0.0, "a", True, 10.0], [1.0, "b", True, 12.0], [5.0, "c", True, 20.0],
                         [6.0, "d", False, 99.0]])
@@ -78,47 +71,6 @@ def test_speed_track_interpolates_and_gives_none_far_from_a_fix():
     assert st.at(3.0) is None                       # 2 s from the nearest fix
     assert st.at(5.5) == pytest.approx(20.0)        # the invalid fix is not used
     assert es.SpeedTrack([]).at(1.0) is None
-
-
-# ------------------------------------------------------------------ drives and intervals
-def test_clip_start():
-    assert es.clip_start("241220_125301_002") == ("241220", 12 * 3600 + 53 * 60 + 1)
-
-
-def test_group_drives_joins_consecutive_clips_on_one_clock():
-    clips = [("241220_125601_003", 180.2), ("241220_125301_002", 180.2), ("241220_125901_004", 180.2),
-             ("241220_140000_010", 180.0), ("241221_125901_001", 180.0)]
-    drives = es.group_drives(clips)
-    assert [[c for c, _, _ in d] for d in drives] == [
-        ["241220_125301_002", "241220_125601_003", "241220_125901_004"], ["241220_140000_010"],
-        ["241221_125901_001"]]
-    offs = [o for _, _, o in drives[0]]
-    assert offs == pytest.approx([0.0, 180.2, 360.4])    # the clips overlap a little: the clock never goes back
-
-
-def test_group_drives_moves_the_clock_on_by_a_short_gap():
-    drives = es.group_drives([("241220_120000_001", 100.0), ("241220_120200_002", 100.0)])
-    assert [o for _, _, o in drives[0]] == pytest.approx([0.0, 120.0])
-
-
-def test_runs_of():
-    ts = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
-    assert es.runs_of(ts, [True, True, False, True, True, True], 0.5) == [[0.0, 1.0], [1.5, 3.0]]
-    assert es.runs_of(ts, [False] * 6, 0.5) == []
-
-
-def test_fast_stretches_bridge_short_dips_and_drop_short_runs():
-    fixes = [(float(t), 20.0) for t in range(0, 40)] + [(40.0, 10.0), (41.0, 10.0)] + \
-            [(float(t), 20.0) for t in range(42, 60)] + [(float(t), 5.0) for t in range(60, 80)] + \
-            [(float(t), 20.0) for t in range(80, 90)]
-    assert es.fast_stretches(fixes) == [[0.0, 59.0]]
-
-
-def test_first_open_and_overlap():
-    assert es.first_open([10.0, 100.0], [[0.0, 20.0]]) == 0.0
-    assert es.first_open([10.0, 100.0], [[0.0, 5.0], [19.5, 50.0]]) == 9.5
-    assert es.first_open([10.0, 100.0], [[0.0, 5.0], [120.0, 150.0]]) is None
-    assert es.overlap([[0.0, 10.0], [20.0, 30.0]], [[5.0, 25.0]]) == pytest.approx(10.0)
 
 
 # ------------------------------------------------------------------ truth and footage list
@@ -145,59 +97,18 @@ def test_read_footage_skips_comments(tmp_path):
     assert [(r["clip"], r["road"]) for r in rows] == [("a", "town"), ("b", "motorway")]
 
 
-# ------------------------------------------------------------------ summary
-def _branch(open_frames, reports):
-    return {"open_frames": open_frames, "reports": reports, "held": {"dark": 1} if reports else {}}
-
-
-def test_summarize_rates_waits_speed_and_cost():
-    clips = [{"clip": "a", "seconds": 1800.0, "frames": 100, "gps_fast_share": 0.0, "pipeline_ms_mean": 50.0,
-              "branches": {"camera": _branch(10, 1), "nogate": _branch(100, 4)}},
-             {"clip": "b", "seconds": 1800.0, "frames": 100, "gps_fast_share": 1.0, "pipeline_ms_mean": 70.0,
-              "branches": {"camera": _branch(90, 0), "nogate": _branch(100, 2)}}]
-    drives = [{"drive": "a", "fast": [[1800.0, 3600.0]],
-               "open": {"camera": [[100.0, 110.0], [1830.0, 3600.0]], "nogate": [[0.0, 3600.0]]}}]
-    speeds = [{"cam_mps": 17.4, "gps_mps": 20.0}, {"cam_mps": 8.0, "gps_mps": 10.0},
-              {"cam_mps": 13.0, "gps_mps": 10.0}, {"cam_mps": 1.0, "gps_mps": None}]
-    times = [{"branch": "camera", "ms": [1.0, 1.0, 5.0], "open": [0, 0, 1]},
-             {"branch": "nogate", "ms": [4.0, 6.0], "open": [1, 1]}]
-    road = {"a": "town", "b": "motorway"}
-    res = es.summarize(clips, [], drives, speeds, times, road)
-    assert res["branches"] == ["camera", "nogate"]
-    town = res["road_types"]["town"]
-    assert town["hours"] == 0.5 and town["camera"]["reports"] == 1 and town["camera"]["per_hour"] == 2.0
-    assert town["camera"]["open_share"] == 0.1 and town["camera"]["held"] == {"dark": 1}
-    assert res["road_types"]["motorway"]["nogate"]["per_hour"] == 4.0
-    assert res["fast"]["stretches"] == 1
-    assert res["fast"]["camera"]["opened"] == 1 and res["fast"]["camera"]["wait_p50"] == 30.0
-    assert res["fast"]["camera"]["open_outside_s"] == pytest.approx(10.0)
-    sp = res["camera_speed"]
-    assert sp["with_gps"] == 3
-    assert sp["8-13.9"]["n"] == 2 and sp["8-13.9"]["cam_over_12"] == 0.5
-    assert sp["13.9-20"]["n"] == 0 and sp["20-40"]["ratio_p50"] == pytest.approx(0.87)
-    assert res["cost_ms"]["camera"]["idle_p50"] == 1.0 and res["cost_ms"]["camera"]["open_p50"] == 5.0
-    assert res["cost_ms"]["pipeline_ms_mean"] == 60.0
-
-
-def test_summarize_labels_reports_by_eye():
-    clips = [{"clip": "a", "seconds": 3600.0, "frames": 10, "gps_fast_share": 0.0, "pipeline_ms_mean": None,
-              "branches": {"camera": _branch(0, 2)}}]
-    events = [{"branch": "camera", "clip": "a", "t_clip": 10.0}, {"branch": "camera", "clip": "a", "t_clip": 90.0}]
-    truth = [("a", 11.0, "parked", "")]
-    res = es.summarize(clips, events, [], [], [], {"a": "town"}, truth)
-    assert res["labels"] == {"camera": {"parked": 1, "unlabelled": 1}}
-
-
+# ------------------------------------------------------------------ parts and frames
 def test_split_parts_balances_footage():
-    drives = [[("a", 100.0, 0.0)], [("b", 300.0, 0.0)], [("c", 100.0, 0.0), ("d", 100.0, 100.0)], [("e", 50.0, 0.0)]]
-    parts = es.split_parts(drives, 2)
-    loads = [sum(c[1] for d in p for c in d) for p in parts]
-    assert sorted(loads) == [300.0, 350.0]           # 300 | 200 + 100, then 50 to the first
-    assert sorted(c[0] for p in parts for d in p for c in d) == ["a", "b", "c", "d", "e"]
-    assert es.split_parts(drives, 1) == [drives]
+    clips = [("a", 100.0), ("b", 300.0), ("c", 200.0), ("d", 100.0), ("e", 50.0)]
+    parts = es.split_parts(clips, 2)
+    loads = [sum(s for _, s in p) for p in parts]
+    assert loads == [400.0, 350.0]       # 300 | 200, then 100 to the second, 100 to the first (a tie), 50 to the second
+    assert parts[1] == [("a", 100.0), ("c", 200.0), ("e", 50.0)]     # footage order within a part
+    assert sorted(c for p in parts for c, _ in p) == ["a", "b", "c", "d", "e"]
+    assert es.split_parts(clips, 1) == [clips]
 
 
-def test_crop_box_frame_and_caption_row():
+def test_crop_box_and_frame():
     import numpy as np
 
     assert es.parse_box(None) is None and es.parse_box("") is None
@@ -209,10 +120,6 @@ def test_crop_box_frame_and_caption_row():
     img = np.zeros((1080, 1920, 3), np.uint8)
     assert es.crop_frame(img, None) is img
     assert es.crop_frame(img, box).shape == (637, 1152, 3)     # rows 173-810, columns 384-1536
-    assert es.caption_row(None) == es.CAPTION_Y
-    assert es.caption_row(box) > 1.0                           # the caption band lies below this crop
-    assert es.caption_row((0.0, 0.0, 1.0, 1.0)) == pytest.approx(es.CAPTION_Y)
-    assert es.caption_row((0.0, 0.5, 1.0, 1.0)) == pytest.approx((es.CAPTION_Y - 0.5) / 0.5)
 
 
 # ------------------------------------------------------------------ standing vehicles by GPS
@@ -223,10 +130,10 @@ def _box(ahead, side, label="car"):
 def test_zone_boxes_keeps_vehicle_boxes_near_the_drive_side():
     import math
 
+    from wazeomatic.scene import SceneAnalyzer, SceneConfig
     from wazeomatic.schema import Detection
-    from wazeomatic.shoulder import ShoulderCars
 
-    rule = ShoulderCars(horizon_y=0.5, hfov_deg=70.0, cam_height_m=1.3, drive_side="left")
+    scene = SceneAnalyzer(SceneConfig(horizon_y=0.5, hfov_deg=70.0, cam_height_m=1.3, police_stopped_only=False))
     w, h = 1280, 720
     fy = 0.5 / math.tan(math.radians(35.0)) * w / h
 
@@ -234,10 +141,14 @@ def test_zone_boxes_keeps_vehicle_boxes_near_the_drive_side():
         dv = fy * 1.3 / ahead
         return Detection(label, conf, (0.5 - left * dv / (1.3 * w / h), 0.5 + dv - size / 2, size, size))
 
-    got = es.zone_boxes([at(20.0, 4.0), at(20.0, 4.0, "person"), at(20.0, 4.0, conf=0.2),
-                         at(20.0, 4.0, size=0.02), at(20.0, -4.0), at(90.0, 4.0)], rule, w, h)
+    dets = [at(20.0, 4.0), at(20.0, 4.0, "person"), at(20.0, 4.0, conf=0.2),
+            at(20.0, 4.0, size=0.02), at(20.0, -4.0), at(90.0, 4.0)]
+    got = es.zone_boxes(dets, scene.ground_point, w, h, "left")
     assert len(got) == 1
     assert got[0][0] == "car" and got[0][6] == pytest.approx(20.0, abs=0.05) and got[0][7] == pytest.approx(4.0, abs=0.05)
+    got = es.zone_boxes(dets, scene.ground_point, w, h, "right")     # driving on the right: the box 4 m to the right
+    assert len(got) == 1 and got[0][7] == pytest.approx(4.0, abs=0.05)
+    assert got[0][2] > 0.5
 
 
 def test_link_tracks_follows_a_standing_and_a_keeping_pace_vehicle():
@@ -275,18 +186,62 @@ def test_track_row_needs_boxes_and_time_to_stand():
     rows = [(k / 6, 20.0, [_box(70.0 - 20.0 * k / 6, 9.0)]) for k in range(6)]
     (tr,) = es.link_tracks(rows)
     row = es.track_row("c", tr)
-    assert row["standing"] and not row["in_rule_zone"]     # 9 m to the side: beyond the rule's 8 m
+    assert row["standing"] and not row["in_rule_zone"]     # 9 m to the side: beyond the removed rule's 8 m
 
 
-def test_reported_by_matches_clip_time_and_side():
-    row = {"clip": "c", "t0": 10.0, "t1": 12.0, "side_m": 4.0}
-    events = [{"branch": "gps", "clip": "c", "t_clip": 13.5, "ground": [12.0, -4.5]},
-              {"branch": "camera", "clip": "c", "t_clip": 13.5, "ground": [12.0, -7.5]},     # another vehicle
-              {"branch": "nogate", "clip": "c", "t_clip": 9.5, "ground": [30.0, -4.0]},
-              {"branch": "off", "clip": "c", "t_clip": 20.0, "ground": [12.0, -4.0]},       # too late
-              {"branch": "off", "clip": "c", "t_clip": 8.5, "ground": [30.0, -4.0]},        # too early
-              {"branch": "gps_nocam", "clip": "d", "t_clip": 11.0, "ground": [12.0, -4.0]}]
-    assert es.reported_by(row, events) == ["gps", "nogate"]
-    sights = [{"branch": "nogate", "clip": "c", "t_clip": 11.0, "boxes": [[0.8, 0.3, 0.5, 0.1, 0.1, 20.0, -3.0]]},
-              {"branch": "gps", "clip": "c", "t_clip": 11.0, "boxes": [[0.8, 0.3, 0.5, 0.1, 0.1, 20.0, -9.0]]}]
-    assert es.reported_by(row, sights, before_s=0.0, after_s=0.0) == ["nogate"]
+def _boxes_run(tmp_path):
+    """A boxes run of one rural clip at 20 m/s: a car coming nearer at our speed and a truck at 0.3 times it."""
+    import json
+
+    part = tmp_path / "boxes" / "part0"
+    part.mkdir(parents=True)
+    ts = [round(k / 6, 2) for k in range(12)]
+    rows = [{"clip": "a", "t_clip": t, "gps_mps": 20.0,
+             "boxes": [_box(60.0 - 20.0 * t, 4.0), _box(40.0 - 6.0 * t, 6.0, "truck")]} for t in ts]
+    (part / "boxes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    footage = tmp_path / "f.csv"
+    footage.write_text("clip,minutes,road,light,notes\na,3.0,rural,day,\n", encoding="utf-8")
+    return tmp_path / "boxes", footage
+
+
+def _jsonl(path):
+    import json
+
+    return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_stops_keeps_the_standing_tracks_with_road_and_label(tmp_path):
+    boxes, footage = _boxes_run(tmp_path)
+    truth = tmp_path / "t.txt"
+    truth.write_text("a 1.0 parked\n", encoding="utf-8")
+    assert es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--truth", str(truth)]) == 0
+    (row,) = _jsonl(boxes / "stops.jsonl")
+    assert row["clip"] == "a" and row["road"] == "rural" and row["truth"] == "parked"
+    assert row["ratio"] == pytest.approx(1.0) and row["in_rule_zone"]     # the truck, at 0.3, is not standing
+
+
+def test_stops_takes_another_window_and_output(tmp_path):
+    boxes, footage = _boxes_run(tmp_path)
+    out = tmp_path / "low.jsonl"
+    assert es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--ratio", "0.2,0.5",
+                    "--out", str(out)]) == 0
+    (row,) = _jsonl(out)
+    assert row["label"] == "truck" and row["ratio"] == pytest.approx(0.3)   # the car, at 1.0, is outside 0.2-0.5
+    assert "truth" not in row and not (boxes / "stops.jsonl").exists()
+    with pytest.raises(SystemExit):
+        es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--ratio", "0.6,0.45"])
+
+
+def test_parse_ratio():
+    assert es.parse_ratio("0.45,0.6") == (0.45, 0.6)
+    assert es.parse_ratio("0,1.5") == (0.0, 1.5)
+    for bad in ("0.6,0.45", "0.5,0.5", "-1,1", "0.4,0.5,0.6", "0.5", "a,1"):
+        with pytest.raises(ValueError):
+            es.parse_ratio(bad)
+
+
+def test_main_refuses_flags_it_does_not_know(tmp_path):
+    with pytest.raises(SystemExit):
+        es.main(["stops", "--boxes", str(tmp_path), "--no-such-flag"])
+    with pytest.raises(SystemExit):
+        es.main(["run"])                                    # run and report went with the rule
