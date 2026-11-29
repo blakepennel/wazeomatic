@@ -232,8 +232,8 @@ arrives sends its taps to the wrong place.
 With the phone's clock time (the minute is enough; the recording has the seconds):
 
 - every real hazard passed: a work zone (where it starts and ends), a pothole, a police car (standing or moving),
-  a crash, a car stopped on the shoulder (not reported, but footage of one is still missing), and which lane
-  any cones stand in;
+  a crash, a car stopped on the shoulder (not reported; each one noted is footage a new attempt at the rule
+  needs), and which lane any cones stand in;
 - every macro run seen on the screen, and what it picked;
 - anything else: a call, a Waze pop-up, a stall, the phone getting hot, a hand on the phone.
 

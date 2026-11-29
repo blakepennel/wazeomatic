@@ -130,3 +130,45 @@
 241223_133026_107 134.8 parked     # car in a pub car park
 241223_133326_108 79.25 moving     # car ahead round a bend
 241223_133819_111 23.86 junction   # car waiting at a side road on the left
+# Tracks of the same search under its 0.45 floor, looked at after the review: the search took its ground points
+# with the horizon on row 0.50 of the crop, where it lies near 0.54, so a vehicle standing beside a fast road came
+# nearer at well under our GPS speed (docs/waze-coverage.md, Car on shoulder). The 19 on motorways and dual
+# carriageways in the rule's zone at 0.30-0.45, by eye from three frames each (first, middle and last box); seven of
+# them are covered above (241220_134103_018 117.78, 241221_104339_047 69.74, 241221_135517_066 63.06).
+241220_131702_010 165.5 layby      # crane lorry standing in a lay-by of a dual carriageway
+241220_131702_010 179.35 moving    # van in lane 1 of a dual carriageway, overtaken
+241220_132302_012 19.35 layby      # curtain-sider lorry standing in a lay-by of a dual carriageway
+241220_132603_013 49.38 junction   # car at the traffic lights of a junction by a motorway entrance
+241220_134103_018 111.95 moving    # car in lane 1 of slow motorway traffic
+241220_134103_018 154.82 moving    # car ahead in slow motorway traffic
+241221_104339_047 171.5 other      # small box on the verge far ahead: the frames do not settle what it is
+241221_104940_049 109.78 junction  # car with a horsebox at the mouth of a side road before a roundabout
+241221_135517_066 101.6 junction   # car at a roundabout ahead
+241221_140718_070 34.53 shoulder   # car and lorry standing in a motorway emergency area (SOS sign, orange surface), passed at 35.0-35.5 s
+241221_142519_076 77.08 junction   # car at the traffic lights of a junction
+# The same search with the horizon on row 0.54 (stops --camera-geometry 70,1.3,0.54: the stored boxes' ground
+# points taken again, window 0.6-1.5): 42 tracks on motorways and dual carriageways in the rule's zone, 27 of them
+# covered above; the other 15 by eye the same way.
+241220_132603_013 55.72 junction   # car at the traffic lights at the end of a motorway slip road
+241220_133503_016 96.93 moving     # car in lane 1 of a motorway, far ahead
+241220_133803_017 88.76 moving     # car ahead in motorway traffic
+241220_133803_017 126.29 moving    # car ahead in slow motorway traffic
+241220_134103_018 3.17 moving      # car ahead in slow motorway traffic
+241220_134103_018 11.68 moving     # car ahead in slow motorway traffic under a 40 sign
+241220_134103_018 22.02 moving     # SUV in lane 1 beside us
+241220_134103_018 24.19 moving     # car ahead in slow motorway traffic
+241220_134103_018 26.36 moving     # car far ahead in slow motorway traffic
+241220_134103_018 91.93 moving     # van far ahead in lane 1 of a motorway
+241220_134103_018 146.31 moving    # car ahead between two vans
+241220_134103_018 161.33 moving    # car ahead in lane 1 of a motorway
+241220_134103_018 163.0 moving     # the same car past the 50 road markings
+241221_142219_075 33.7 other       # small box far ahead on a bend: the frames do not settle what it is
+241221_142519_076 60.56 junction   # car at a roundabout ahead
+241221_142519_076 58.89 junction   # no-gate report of a white car at the same roundabout, from its saved frame
+# The same on rural roads: 35 tracks in the rule's zone, 29 of them covered above; the other 6 by eye.
+241220_130201_005 8.17 moving      # van ahead going round a bend
+241220_130501_006 76.24 moving     # car ahead on a bend
+241220_130801_007 21.02 junction   # van at the mouth of a side road
+241220_150546_036 24.36 parked     # car on a drive behind a low wall
+241220_150546_036 107.11 other     # car far ahead on a bend: the frames do not settle whether it moves
+241221_135218_065 165.5 parked     # car parked at the edge of the footway
