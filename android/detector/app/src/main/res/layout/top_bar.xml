@@ -9,6 +9,7 @@
     android:paddingStart="16dp"
     android:paddingEnd="4dp">
 
+    <!-- shrinks to fit rather than "Waze…" (which reads like the other app) in the landscape column -->
     <TextView
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -16,7 +17,11 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Wazeomatic"
-        android:textAppearance="@style/Text.Wazeomatic.Title" />
+        android:textAppearance="@style/Text.Wazeomatic.Title"
+        app:autoSizeMaxTextSize="22sp"
+        app:autoSizeMinTextSize="12sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
 
     <!-- one tap: dry run on / off. Amber while dry, red while reports go to Waze for real -->
     <com.google.android.material.button.MaterialButton
