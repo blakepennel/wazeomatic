@@ -26,12 +26,15 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <!-- two lines: cut to one, us_workzone_left_lane2 and us_workzone_right_lane2 both read "us_workz… e2.mp4" -->
         <TextView
             android:id="@+id/clipItemName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="middle"
-            android:singleLine="true"
+            android:breakStrategy="simple"
+            android:ellipsize="end"
+            android:hyphenationFrequency="none"
+            android:maxLines="2"
             android:textAppearance="@style/Text.Wazeomatic.Body"
             android:textStyle="bold" />
 
