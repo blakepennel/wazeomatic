@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -106,6 +107,25 @@ class PlanAndVerdict(unittest.TestCase):
             r2.results = [("PASS", n, "") for n in list(e2e.CHECKS_A.values()) + list(e2e.CHECKS_C.values())]
             with mock.patch("builtins.print"):
                 self.assertEqual(r2.summary(allow_skip=True), 0)
+
+
+class Broadcast(unittest.TestCase):
+    def test_values_with_spaces_stay_one_word_on_the_phone(self):
+        # shlex.split stands in for the phone's shell; a bare word would end am's options
+        for hazard_type in ("WEATHER_SLIPPERY", "BLOCKED_LANE_CENTER", "POLICE_OTHER_SIDE", "HAZARD_ON_ROAD_TRAFFIC_LIGHT"):
+            words = shlex.split(e2e.broadcast_command(hazard_type, "0.7", "1.5", "e2e", dry_run=True))
+            self.assertEqual(words[:4], ["am", "broadcast", "-a", e2e.HAZARD_ACTION])
+            pairs = words[4:]
+            self.assertTrue(all(w == "--es" for w in pairs[0::3]), words)
+            es = {pairs[i + 1]: pairs[i + 2] for i in range(0, len(pairs), 3)}
+            self.assertEqual((es["waze_category"], es["waze_subcategory"]), e2e.EXPECTED[hazard_type])
+            self.assertEqual(es["dry_run"], "true")
+
+    def test_empty_subcategory_is_left_out(self):
+        words = shlex.split(e2e.broadcast_command("POLICE", "0.7", "1.5", "e2e", dry_run=False))
+        self.assertNotIn("waze_subcategory", words)
+        self.assertNotIn("", words)
+        self.assertEqual(words[words.index("dry_run") + 1], "false")
 
 
 class Focus(unittest.TestCase):

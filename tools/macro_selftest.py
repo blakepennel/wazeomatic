@@ -94,6 +94,26 @@ def mock_reports(adb: str, serial: str | None) -> list[dict]:
     return read_jsonl(adb, serial, f"{MOCK_FILES}/reports.jsonl")
 
 
+def broadcast_problem(am_out: str, package: str | None) -> str | None:
+    """What is wrong with the intent that `am broadcast` echoed, or None when it is the one meant.
+
+    A value that the phone's shell split in two ends am's options. Without -p, am takes the stray
+    word for the target package (pkg=weather): the broadcast then reaches nobody and nothing else
+    says so. The extras after the stray word are dropped either way."""
+    m = re.search(r"Broadcasting: Intent \{ (.*) \}", am_out)
+    if not m:
+        return "am did not echo the intent"
+    intent = m.group(1)
+    if not intent.startswith(f"act={INTENT_ACTION} "):
+        return f"wrong action: {intent}"
+    pkg = re.search(r"\bpkg=(\S+)", intent)
+    if (pkg.group(1) if pkg else None) != package:
+        return f"sent to package {pkg.group(1) if pkg else '(any)'} instead of {package or '(any)'}: {intent}"
+    if re.search(r"\b(dat|cmp)=", intent):
+        return f"unexpected data or component: {intent}"
+    return None
+
+
 def parse_focus(dumpsys: str) -> str | None:
     """Package (or window name) of mCurrentFocus in `dumpsys window` output; None if there is none."""
     m = re.search(r"mCurrentFocus=Window\{\S+ u\d+ ([^/\s}]+)", dumpsys)
@@ -212,11 +232,16 @@ def main() -> int:
             print(f"    !! adb: {(r.stderr or r.stdout).strip()}")
             failures += 1
             continue
+        problem = broadcast_problem(r.stdout, args.package)
+        if problem:
+            print(f"    !! the broadcast is not the one meant, {problem}")
+            failures += 1
+            continue
         seen = watch_front(adb, args.serial, since=sent, until=sent + args.pause)
         print("    in front: " + (", ".join(f"{app} at +{t:.1f} s" for t, app in seen) or "?"))
         waze_seen = any(app == WAZE_PKG for _, app in seen)
-        if waze_seen:
-            print("    !! real Waze came to the front: a dry run must close its report menu without tapping a tile")
+        if waze_seen and not args.check_mock:
+            print("    real Waze is in front: the macro may only open its report menu and close it, no tile")
         if args.check_mock:
             rows = mock_reports(adb, args.serial)
             new = rows[before:] if len(rows) >= before else rows

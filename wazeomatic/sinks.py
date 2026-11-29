@@ -219,8 +219,9 @@ class TcpSink:
 class AdbBroadcastSink:
     """``adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type ...``
 
-    ``dry_run`` defaults to True like every other sender: the macro then stops before the final
-    Report tap whatever its own DRY_RUN variable says. A live broadcast has to be asked for.
+    ``dry_run`` defaults to True like every other sender: the macro then files nothing whatever
+    its own DRY_RUN variable says (on real Waze it closes the report menu before any tile, on the
+    mock it cancels the confirm sheet). A live broadcast has to be asked for.
     """
 
     def __init__(self, adb: str = "adb", serial: Optional[str] = None, package: Optional[str] = None,
@@ -235,11 +236,14 @@ class AdbBroadcastSink:
         if self.package:
             cmd += ["-p", self.package]
         for k, v in ev.intent_extras().items():
-            # adb joins the arguments into one remote shell line, where an empty string vanishes and
-            # shifts everything after it (waze_subcategory is empty for Police, Crash and plain
-            # Hazard). A missing extra reads as empty on the receiving side, so leave it out.
+            # adb joins the arguments into one remote shell line and the phone's shell splits it
+            # again, so every value is quoted for that shell. Unquoted, "Bad weather" became two
+            # words: am stopped reading options at "weather", took it for the target package
+            # (pkg=weather) and the broadcast reached nobody. An empty value is left out: a missing
+            # extra reads as empty on the receiving side (waze_subcategory is empty for Police,
+            # Crash and plain Hazard).
             if v != "":
-                cmd += ["--es", k, v]
+                cmd += ["--es", k, shlex.quote(v)]
         cmd += ["--es", "dry_run", "true" if self.dry_run else "false"]
         return cmd
 

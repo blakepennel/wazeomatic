@@ -84,6 +84,19 @@ def test_step_times_from_the_mock_row():
     assert st.step_times(row("Police"), None) == ""
 
 
+def test_broadcast_echo_check():
+    ok = "Broadcasting: Intent { act=com.wazeomatic.HAZARD_DETECTED flg=0x400020 (has extras) }\nBroadcast completed: result=0"
+    assert st.broadcast_problem(ok, None) is None
+    to_md = ok.replace("(has", "pkg=com.arlosoft.macrodroid (has")
+    assert st.broadcast_problem(to_md, "com.arlosoft.macrodroid") is None
+    # "--es waze_category Bad weather" unquoted: am read "weather" as the target package
+    split = ok.replace("(has", "pkg=weather (has")
+    assert "weather" in st.broadcast_problem(split, None)
+    assert st.broadcast_problem(split, "com.arlosoft.macrodroid") is not None
+    assert st.broadcast_problem(to_md, None) is not None
+    assert st.broadcast_problem("Error: unknown option", None) is not None
+
+
 @pytest.mark.parametrize("key", list(HAZARD_TYPES))
 def test_every_selftest_broadcast_is_a_dry_run(key):
     cmd = AdbBroadcastSink(adb="adb", serial="x", dry_run=True).command(HazardEvent(hazard_type=key, confidence=0.9))

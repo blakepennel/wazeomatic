@@ -40,6 +40,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -158,6 +159,16 @@ TIMING = {
 
 
 # ---------------------------------------------------------------- pure helpers (unit tested)
+def broadcast_command(hazard_type: str, confidence: str, ts: str, source: str, dry_run: bool) -> str:
+    """The `adb shell` line for one HAZARD_DETECTED broadcast. Every value is quoted for the phone's
+    shell: unquoted, "Bad weather" ends am's options at "weather", which am then takes for the target
+    package, so the broadcast reaches nobody. Empty values are left out, as in AdbBroadcastSink."""
+    cat, sub = EXPECTED.get(hazard_type, ("", ""))
+    extras = [("hazard_type", hazard_type), ("confidence", confidence), ("ts", ts), ("source", source),
+              ("dry_run", "true" if dry_run else "false"), ("waze_category", cat), ("waze_subcategory", sub)]
+    return f"am broadcast -a {HAZARD_ACTION}" + "".join(f" --es {k} {shlex.quote(v)}" for k, v in extras if v)
+
+
 def b7_name(hazard_type: str) -> str:
     return f"B7 detector reported {hazard_type} from the hazard model"
 
@@ -508,16 +519,7 @@ class Runner:
 
     def broadcast(self, hazard_type: str, confidence: str = "0.87", dry_run: bool = False,
                   source: str = "e2e") -> None:
-        ts = f"{time.time():.3f}"
-        cat, sub = EXPECTED.get(hazard_type, ("", ""))
-        cmd = (f"am broadcast -a {HAZARD_ACTION} --es hazard_type {hazard_type} "
-               f"--es confidence {confidence} --es ts {ts} --es source {source} "
-               f"--es dry_run {'true' if dry_run else 'false'}")
-        if cat:
-            cmd += f" --es waze_category {cat}"
-        if sub:
-            cmd += f" --es waze_subcategory '{sub}'"
-        out = self.sh(cmd)
+        out = self.sh(broadcast_command(hazard_type, confidence, f"{time.time():.3f}", source, dry_run))
         self.log(f"broadcast {hazard_type} dry_run={dry_run}: {out.strip().splitlines()[-1] if out.strip() else ''}")
 
     def wait_macro_outcome(self, hazard_type: str, outcomes: set[str], after_ts: float,
