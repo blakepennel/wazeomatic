@@ -176,6 +176,10 @@ a white rim, a tail and a briefcase icon, for an orange pin and named it a closu
 apart from report pins yet. A pin holds nothing back while `PIN_KEY` is empty and `waze_pin_skip` is off, so
 for now such a marker only adds `WAZE_PIN` and `waze_pin` lines.
 
+The Waze live-map feed and Waze's logcat were checked as other sources and are not usable: the feed needs
+a bot-check token and returns only road closures, and logcat holds no alert data ([waze-feed.md](waze-feed.md)).
+
+
 ## Measured
 
 Every number names the data it comes from and the command that produced it. None of this data was used to

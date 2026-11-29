@@ -351,6 +351,7 @@ on a developer machine. Everything a model decision rests on is a run folder und
 | [sprint2.md](docs/sprint2.md) | Sprint 2 goal, backlog with acceptance criteria, risks |
 | [sprint-summary.md](docs/sprint-summary.md) | One page: what works end to end, what is in progress, what needs hardware, owners |
 | [responsible-use.md](docs/responsible-use.md) | Dry-run rules, the Waze terms, what a wrong report costs, known limits |
+| [waze-feed.md](docs/waze-feed.md) | Why the Waze live-map feed and Waze's logcat are not used to see what Waze already shows |
 | [macro guide](android_setup/macro_setup_guide.md) | The MacroDroid macro, its trigger contract and the self-test |
 | [NOTICE.md](NOTICE.md) | Third-party software, dataset licences, why no weights are distributed |
 | [user-stories.md](docs/user-stories.md) | User stories with story points |

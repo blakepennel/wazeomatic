@@ -29,8 +29,12 @@ The Waze terms of use (read on 2026-11-09, last modified 2026-07-08,
   is not intentional, but a system that files reports nobody looked at is close enough to that line
   that the project keeps a person in the loop: see the rule above and the open item below.
 - *Use Restrictions* prohibits using automated means to access content from the service. The macro
-  does not read or collect anything from Waze; it presses the same buttons a user would. Whether
-  scripted input counts is for Waze to say, not for this project, and nobody has asked them.
+  presses the same buttons a user would. The screen reader (`wazeomatic/waze_reader.py` over adb
+  uiautomator, `WazeWatcherService.kt` as an accessibility service) reads the alert cards Waze shows
+  on the user's own screen, to hold back reports Waze already has; it keeps them in memory and in its
+  log lines (logcat on the phone), and sends them to no server. Whether scripted input or this
+  reading counts as automated access is for Waze to say, not for this project, and nobody has asked
+  them. The public live-map feed is not used ([waze-feed.md](waze-feed.md)).
 - Waze may remove content, stop an account from posting, or end access at its discretion. Anyone
   who turns dry run off does so with their own account.
 
