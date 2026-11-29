@@ -273,9 +273,10 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 
 ## Safety
 
-- **Dry run by default, on every sender.** The macro's `DRY_RUN` variable stops it one tap before Report. The
-  phone app and the desktop adb sink both send `dry_run=true` unless told otherwise, and either switch alone is
-  enough to stop a live report. The mock Waze exists so that the whole loop can be tested without the real app.
+- **Dry run by default, on every sender.** With the macro's `DRY_RUN` variable on, the macro closes Waze's report
+  menu before any tile, since a tile opens the confirm sheet, which sends by itself. The phone app and the desktop
+  adb sink both send `dry_run=true` unless told otherwise, and either switch alone is enough to stop a live
+  report. The mock Waze exists so that the whole loop can be tested without the real app.
 - **Nothing leaves the phone.** Inference, the report manager and the broadcast are local. There is no account,
   no server and no telemetry in this repository.
 - **Reports are rate limited twice, by the same rule.** One report a minute in the report manager, and the

@@ -10,7 +10,7 @@ We test without driving and without sending real Waze reports. There are three l
 
 ## Why real Waze cannot be used for automated tests
 
-Waze has no sandbox, test server or developer mode for reports. A report sent from the app is live and shown to other drivers, and repeated false reports can get an account rate-limited. So automation stops one tap before send on real Waze (dry-run), and anything that must actually "send" goes to the mock app.
+Waze has no sandbox, test server or developer mode for reports. A report sent from the app is live and shown to other drivers, and repeated false reports can get an account rate-limited. So on real Waze automation stops at the report menu (dry-run): a tile would open the confirm sheet, which sends by itself a few seconds later. Anything that has to go further, up to the confirm sheet or an actual "send", goes to the mock app.
 
 ## Desktop simulator
 
