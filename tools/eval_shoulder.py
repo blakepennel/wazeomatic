@@ -4,7 +4,8 @@ This is what is left of the tool that measured Hazard > Car on shoulder (docs/wa
 the rule was removed after that measurement, and with it the subcommands that played the drives through the
 pipeline with the rule in branches (run) and summed those runs up (report). They are in the commit "Measure the
 shoulder rule on UK drives". What stays fetches the footage and searches it for standing vehicles, which a new
-attempt at the rule would need first: footage with real stops on a shoulder.
+attempt at the rule would need first: footage with stops on a shoulder (these drives hold one that the rule missed,
+241221_140718_070 at 35 s).
 
 Footage: the UK Road DashCam set (huggingface.co/datasets/aap9002/UK-Road-DashCam, MIT licence): 137 front-camera
 clips of about three minutes from drives in England (December 2024, February 2025), recorded by a Nextbase
@@ -13,7 +14,7 @@ in knots). configs/shoulder_footage.csv lists the clips with the road type seen 
 
     python tools/eval_shoulder.py prep                       # download, GPS speed track, 6 fps 1080p copy
     python tools/eval_shoulder.py boxes --out runs/shoulder_boxes --part 0/4 --crop 0.205,0.16,0.795,0.75 \
-        --no-hazard --drive-side left                        # and --part 1/4 ... 3/4 beside it
+        --camera-geometry 70,1.3,0.54 --no-hazard --drive-side left     # and --part 1/4 ... 3/4 beside it
     python tools/eval_shoulder.py stops --boxes runs/shoulder_boxes --truth configs/shoulder_truth.txt
 
 **prep** writes, per clip, into <datasets>/dashcam_uk: <clip>_FH.MP4 (downloaded when missing), <clip>.gps.json
@@ -22,9 +23,11 @@ in knots). configs/shoulder_footage.csv lists the clips with the road type seen 
 
 **boxes** runs the detectors that run_video.py builds (its flags apply) on every frame of the 6 fps copies at
 --min-gps or more, each frame cut to --crop and resized to --size (1280x720, the phone's analysis size). The
-dashcam sees about 100 degrees across or more; the centre crop above, about 59 % of the width with the horizon on
-its middle row, leaves some 70 degrees, the shipped camera geometry (70,1.3,0.5). It writes boxes.jsonl: per
-frame, the car, truck and bus boxes whose ground point lies 6-70 m ahead and 1.5-10 m to the drive side.
+dashcam sees about 100 degrees across or more; the centre crop above, about 59 % of the width, leaves some 70
+degrees, as the shipped camera geometry (70,1.3,0.5) has it; but its horizon lies near row 0.54, not on the middle
+row (lane-line vanishing points on motorways and dual carriageways), hence --camera-geometry 70,1.3,0.54. The
+search in docs/waze-coverage.md ran without it. It writes boxes.jsonl: per frame, the car, truck and bus boxes
+whose ground point lies 6-70 m ahead and 1.5-10 m to the drive side.
 
 **stops** links those boxes into tracks on the ground plane and keeps the ones that come nearer at about our GPS
 speed (standing: --ratio, 0.6-1.5 times it by default), with the road type of the clip and, with --truth, the
@@ -32,12 +35,19 @@ label by eye; it writes stops.jsonl beside the boxes, or --out. The search below
 
     python tools/eval_shoulder.py stops --boxes runs/shoulder_boxes --truth configs/shoulder_truth.txt \
         --ratio 0.45,0.6 --out runs/shoulder_boxes/stops_low.jsonl
+
+--camera-geometry takes the ground points of the stored boxes again with another geometry; the boxes stay the
+ones the boxes run kept for its zone. The search of boxes made on row 0.50, with the horizon put right:
+
+    python tools/eval_shoulder.py stops --boxes runs/shoulder_boxes --truth configs/shoulder_truth.txt \
+        --camera-geometry 70,1.3,0.54 --out runs/shoulder_boxes/stops_h054.jsonl
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import math
 import re
 import subprocess
 import sys
@@ -217,6 +227,34 @@ def zone_boxes(dets, ground_point, w: int, h: int, drive_side: str = "right",
         if zone[0] <= g[0] <= zone[1] and zone[2] <= side <= zone[3]:
             out.append([d.label, round(float(d.confidence), 3), *[round(float(x), 4) for x in d.bbox],
                         round(g[0], 2), round(side, 2)])
+    return out
+
+
+def parse_geometry(spec: str) -> tuple[float, float, float]:
+    """--camera-geometry: HFOV,HEIGHT,HORIZON (degrees across, mount height in metres, horizon row of the frame),
+    as run_video.py takes it."""
+    hfov, height, horizon = (float(v) for v in spec.split(","))
+    if not (0.0 < hfov < 180.0 and height > 0.0 and 0.0 < horizon < 1.0):
+        raise ValueError(f"--camera-geometry wants HFOV,HEIGHT,HORIZON with 0 < HFOV < 180, HEIGHT > 0 and "
+                         f"0 < HORIZON < 1, not {spec!r}")
+    return hfov, height, horizon
+
+
+def reground(boxes: Sequence[Sequence], geometry: Sequence[float], aspect: float = 16 / 9,
+             zone: Sequence[float] = BOX_ZONE) -> list[list]:
+    """Stored boxes (zone_boxes rows) with their ground points taken again from ``geometry`` (degrees across,
+    mount height, horizon row; the flat-road model of SceneAnalyzer.ground_point) on frames of ``aspect``, kept
+    while they stay in ``zone``. They all lie on the drive side; a box the boxes run left out stays out."""
+    hfov, height, horizon = geometry
+    fy = 0.5 / math.tan(math.radians(hfov) / 2) * aspect
+    out = []
+    for b in boxes:
+        dv = b[3] + b[5] / 2 - horizon
+        if dv <= 1e-3:
+            continue
+        ahead, side = fy * height / dv, abs(b[2] - 0.5) * height * aspect / dv
+        if zone[0] <= ahead <= zone[1] and zone[2] <= side <= zone[3]:
+            out.append([*b[:6], round(ahead, 2), round(side, 2)])
     return out
 
 
@@ -436,6 +474,7 @@ def cmd_stops(args) -> int:
     """Link boxes.jsonl into tracks and keep the standing ones, with the road type and the label by eye."""
     try:
         ratio = parse_ratio(args.ratio)
+        geometry = parse_geometry(args.camera_geometry) if args.camera_geometry else None
     except ValueError as e:
         raise SystemExit(str(e))
     rows = _jsonl(sorted(Path(args.boxes).glob("part*/boxes.jsonl")))
@@ -443,7 +482,8 @@ def cmd_stops(args) -> int:
     road = {r["clip"]: r.get("road", "") for r in read_footage(Path(args.footage))}
     by_clip: dict = defaultdict(list)
     for r in rows:
-        by_clip[r["clip"]].append((r["t_clip"], r["gps_mps"], r["boxes"]))
+        boxes = reground(r["boxes"], geometry) if geometry else r["boxes"]
+        by_clip[r["clip"]].append((r["t_clip"], r["gps_mps"], boxes))
     out = []
     for clip in sorted(by_clip):
         for tr in link_tracks(sorted(by_clip[clip], key=lambda x: x[0])):
@@ -505,6 +545,9 @@ def main(argv=None) -> int:
     t.add_argument("--truth")
     t.add_argument("--ratio", default=",".join(f"{v:g}" for v in STAND_RATIO),
                    help="lo,hi: a track stands when its closing speed over our GPS speed is in this window")
+    t.add_argument("--camera-geometry", metavar="HFOV,HEIGHT,HORIZON",
+                   help="take the ground points of the stored boxes again with this geometry, as run_video.py takes "
+                        "it (70,1.3,0.54: the eval crop's horizon); boxes the boxes run left out stay out")
     t.add_argument("--out", help="where to write the tracks (default <boxes>/stops.jsonl)")
     args, rest = ap.parse_known_args(argv)
     if args.cmd == "boxes":

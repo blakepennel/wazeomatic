@@ -240,6 +240,64 @@ def test_parse_ratio():
             es.parse_ratio(bad)
 
 
+def test_reground_takes_the_ground_points_again_with_another_horizon():
+    import math
+
+    fy = 0.5 / math.tan(math.radians(35.0)) * 16 / 9
+    box = ["car", 0.8, 0.35, 0.65, 0.06, 0.10, 0.0, 0.0]            # bottom on row 0.70, left of the centre
+    (b,) = es.reground([box], (70.0, 1.3, 0.50))
+    assert b[:6] == box[:6]
+    assert b[6] == pytest.approx(fy * 1.3 / 0.20, abs=0.01)
+    assert b[7] == pytest.approx(0.15 * 1.3 * 16 / 9 / 0.20, abs=0.01)
+    (c,) = es.reground([box], (70.0, 1.3, 0.54))                     # horizon 0.04 lower: further ahead and out
+    assert c[6] == pytest.approx(b[6] * 0.20 / 0.16, abs=0.01) and c[7] == pytest.approx(b[7] * 0.20 / 0.16, abs=0.01)
+    high = ["car", 0.8, 0.47, 0.50, 0.06, 0.06, 0.0, 0.0]             # bottom on row 0.53
+    far = ["car", 0.8, 0.45, 0.55, 0.02, 0.02, 0.0, 0.0]              # bottom on row 0.56
+    assert len(es.reground([high, far], (70.0, 1.3, 0.50))) == 2
+    assert es.reground([high, far], (70.0, 1.3, 0.54)) == []          # above the horizon, and past 70 m ahead
+
+
+def test_stops_takes_the_ground_points_again_with_another_camera_geometry(tmp_path):
+    """A car standing 4 m to the left of a road whose horizon is on row 0.54, boxed by a run that put the horizon
+    on 0.50: it comes nearer at well under our speed until the ground points are taken again on 0.54."""
+    import json
+    import math
+
+    k = 0.5 / math.tan(math.radians(35.0)) * 16 / 9 * 1.3
+    part = tmp_path / "boxes" / "part0"
+    part.mkdir(parents=True)
+    rows = []
+    for i in range(6):
+        t = round(i / 6, 2)
+        dv = k / (30.0 - 20.0 * t)                                   # rows below the true horizon
+        box = ["car", 0.8, round(0.5 - 4.0 * dv / (1.3 * 16 / 9), 4), round(0.54 + dv - 0.03, 4), 0.06, 0.06]
+        rows.append({"clip": "a", "t_clip": t, "gps_mps": 20.0,
+                     "boxes": es.reground([box + [0.0, 0.0]], (70.0, 1.3, 0.50))})
+    assert all(len(r["boxes"]) == 1 for r in rows)
+    (part / "boxes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    footage = tmp_path / "f.csv"
+    footage.write_text("clip,minutes,road,light,notes\na,3.0,motorway,day,\n", encoding="utf-8")
+    boxes = tmp_path / "boxes"
+    assert es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--ratio", "0,1.5",
+                    "--out", str(tmp_path / "h050.jsonl")]) == 0
+    (low,) = _jsonl(tmp_path / "h050.jsonl")
+    assert low["ratio"] < 0.6                                        # under the default window
+    assert es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--camera-geometry", "70,1.3,0.54",
+                    "--out", str(tmp_path / "h054.jsonl")]) == 0
+    (row,) = _jsonl(tmp_path / "h054.jsonl")
+    assert row["standing"] and row["ratio"] == pytest.approx(1.0, abs=0.02)
+    assert row["ahead_m"][0] == pytest.approx(30.0, abs=0.1) and row["side_m"] == pytest.approx(4.0, abs=0.05)
+    with pytest.raises(SystemExit):
+        es.main(["stops", "--boxes", str(boxes), "--footage", str(footage), "--camera-geometry", "70,1.3"])
+
+
+def test_parse_geometry():
+    assert es.parse_geometry("70,1.3,0.54") == (70.0, 1.3, 0.54)
+    for bad in ("70,1.3", "70,1.3,0.5,1", "0,1.3,0.5", "70,0,0.5", "70,1.3,1.2", "a,1.3,0.5"):
+        with pytest.raises(ValueError):
+            es.parse_geometry(bad)
+
+
 def test_main_refuses_flags_it_does_not_know(tmp_path):
     with pytest.raises(SystemExit):
         es.main(["stops", "--boxes", str(tmp_path), "--no-such-flag"])
