@@ -363,6 +363,19 @@ class ReportManagerTest {
     }
 
     @Test
+    fun pinSkipIsASetting() {
+        // twin of test_pin_skip_is_a_setting
+        now = 0.0
+        val w = WazeAlerts(clock = { now }, pinKeys = mapOf("police" to "POLICE"))
+        w.updatePins(listOf(WazePin(300, 900, 46, "blue", 110, 200, 200, "police", null, null, 1.0)), 1080)
+        val off = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        assertEquals(listOf("POLICE"), policeRun(off).map { it.hazardType })
+        val on = ReportManager(ReportConfig(wazePinSkip = true), "phone", waze = w) { now }
+        assertTrue(policeRun(on).isEmpty())
+        assertEquals("pin", on.confirmations[0].waze.kind)
+    }
+
+    @Test
     fun stillTherePromptCoversWithoutADistance() {
         now = 0.0
         val w = WazeAlerts(clock = { now })
