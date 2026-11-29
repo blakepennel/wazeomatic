@@ -176,6 +176,9 @@ a white rim, a tail and a briefcase icon, for an orange pin and named it a closu
 apart from report pins yet. A pin holds nothing back while `PIN_KEY` is empty and `waze_pin_skip` is off, so
 for now such a marker only adds `WAZE_PIN` and `waze_pin` lines.
 
+The Waze live-map feed and Waze's logcat were checked as other sources and are not usable: the feed needs
+a bot-check token and returns only road closures, and logcat holds no alert data ([waze-feed.md](waze-feed.md)).
+
 ## Measured
 
 Every number names the data it comes from and the command that produced it. None of this data was used to
@@ -419,10 +422,75 @@ or one side of the car) holds up much better on those crops, and is the same on 
 | civilian crops called police (BDD, 5,784) | 2 | 4 |
 
 It does not ship. On the 20 Hz clips it reports 11 / 9 / 6 of the 13 police logs at 1x / 2x / 3x against
-11 / 10 / 8 for v8 (no logs without police reported by either): at speed the cars are small and in view for a
-few frames, and v9 is a little less sure of them. The covered crops are synthetic, and there is no dashcam
+11 / 10 / 8 for v8 in that run (no logs without police reported by either; the 2026-11-25 and 2026-11-29 runs of
+v8 give 11 / 10 / 6): at speed the cars are small and in view for a few frames,
+and v9 is a little less sure of them. The covered crops are synthetic, and there is no dashcam
 truth for hidden police cars, so the gain cannot be checked on real drives. For the same reason the app does
 not choose Waze's Hidden option for Police; every police report is a plain Police report.
+
+Real crops came later (2026-11-29). `tools/mine_hidden_police.py` cut 1,188 crops of police cars and of the
+boxes around them from ROADWork, the Argoverse logs, Commons photos and videos and BDD, labelled by hand
+(`<datasets>/police_hidden_v1`): 688 visible police, 119 partly hidden, 297 not police and 84 unusable; 46 of
+the partly hidden ones are borderline (some 20-30 % covered). `tools/study_hidden_police.py split` puts each
+source (a ROADWork video, an Argoverse log, a Commons author or video, a BDD frame) wholly in train or in test:
+sources v8 was trained or validated on go to train (by photo: other photos by the same Commons photographer can
+be in test, see below), the 14 held-out Argoverse logs with police crops go to test,
+and one Commons night scene in Yerevan that holds 39 of the 119 partly hidden crops goes to train so that it does
+not decide the test; the rest go by a hash of the source. The 14 logs are the 13 police logs of the clip test and
+7f7e4709, which the clip test counts as a log without police (its truth list leaves the far sedan out as too small
+to tell); the labels call 9 of its 11 crops police, 4 visible and 5 partly hidden. The test split has 303
+visible, 36 partly hidden (18 of them borderline) and 142 not-police crops from 151 sources, none of whose
+photos v8 saw. The same cars can still be on both sides: 4 of the 13 held-out police logs show a police car that
+is also in a log v8 trained on (see the re-run below). At the police floor of 0.85
+(`tools/study_hidden_police.py score`), v8 calls 123 of the 303 visible test cars police
+(41 %), 2 of the 36 partly hidden ones (6 %), and 11 of the 142 not-police boxes; v9 gets
+133, 4 and 5. On real crops, then, v8 misses nearly every partly hidden police car, as the synthetic crops suggested.
+
+A v10 is v8's recipe on v8's crops plus the study's train crops, the partly hidden ones three times
+([model-research.md](model-research.md#partly-hidden-police-vehicle-v10-and-a-hidden-signal-2026-11-29)). At 0.85
+it calls 3 of the 36 held-out partly hidden police cars police (v8 2; the extra one is borderline, and of the 18
+clear ones both get 2), 148 of the 303 visible ones (v8 123) and 21 of the 142 not-police boxes (v8 11). On the
+20 Hz clips it reports 12 / 10 / 7 of the 13 police logs at 1x / 2x / 3x (v8 11 / 10 / 6) and none of the 30
+logs without police. A variant with synthetic covered copies added, v10_oc, calls 8 of
+the 36 partly hidden ones police (5 of the 18 clear ones), 155 visible and 16 not-police boxes, and reports
+12 / 10 / 8 police logs, but it also reports Police on one log without police at 1x: a plain white SUV half behind
+another car. The BDD crops in the v9 table above (v8 2, v9 4) are police cars filed as
+civilian: every BDD civilian crop these models call police at 0.85 shows a marked police car
+(`configs/police_in_civilian_val.txt`). v8 stays: v10_oc fails on that false log, and v10's partly hidden gain
+is one borderline crop, too few to show it is better, while it calls more not-police boxes police and ties v8 on
+BDD only once the four police cars are left out. 59 test sources (175 crops) are Commons photographers that v8
+also has other photos from; without them v8 calls 0 of the 20 partly hidden police cars police, v10 1 and v10_oc
+3 (`tools/study_hidden_police.py v8-authors`, then `paired --skip-sources`).
+
+A second, independent re-run of v8 and v10 (clips at 1x / 2x / 3x, BDD crops, held-out scores with a separate
+onnxruntime scorer, and the Hidden signal) gave the same numbers as above. It also found: the 13 not-police
+boxes v10 calls police and v8 does not are real false alarms, not label errors; 4 of the 13 held-out police
+logs (f3cd0d0d, 2ff4f798,
+dc9077b9, 931b76ee) show the same police car as logs v8 trained on (e4d53680, eec8ae97, 4d324eb4; embedding
+cosine 0.99 or a near-identical crop), 26 test crops in all, which raises v8's and v10's absolute numbers alike
+(without those 4 logs: visible 96 against 122 of 272, partly hidden 2 against 3); and 5 of 60 random test crops
+(8 %) would be labelled differently, mostly visible against unusable. None of this favours v10. The v10_oc clip
+runs and the 163-log runs were not repeated.
+
+**A Hidden signal.** `tools/study_hidden_police.py hidden` tries to tell partly hidden from visible police crops
+with what the app has: a crop head on v8's pooled 1,280 values (PCA to 64 values and logistic regression,
+`models/police_hidden_v1.onnx`), the head's mean over the car's track so far, and the box in its frame (which
+frame edges it touches, its shape and size, and how much of it the other boxes at 0.35 cover, all of them and
+those nearer the camera), combined by logistic regression. The vehicle classifier's scores are not inputs.
+Every choice (head size and penalty, the pooled values or a 2 x 2 grid of them, head, track mean or
+combination, and the cut) was made by 5-fold cross-validation over the train sources only, and the test split
+was scored once. On train the head's track mean was best (out-of-fold average precision 0.52; the head alone
+0.46, the combination 0.35), and none of its cuts reached 0.9 precision over 5 crops or more; its best was
+0.83 at 0.24 recall (20 of 83). On the 339 test police crops that cut flags one, a partly hidden one:
+precision 1.0, recall 0.03 (1 of 36), average precision 0.28. The recall is low partly because of the cut: it
+was picked on the scores of the five fold heads, whose logits run larger than those of the head fitted on all
+of train (weight norms 13 to 45 against 10), so it is stricter on the test crops than on train. The average
+precision does not depend on the cut, and even on train no cut of the three signals reaches 0.9 precision at
+0.3 recall (best 0.79, the track mean). On test, even a cut picked on the test crops reaches at most 0.27
+(track mean) or 0.33 (head) precision at 0.3 recall or more (independent re-run). The rule for a Hidden
+report is 0.9 precision at 0.3 recall, so there is none:
+every police report stays a plain Police report. The signal would only have chosen the report's
+subtype, so it could not have removed a Police report.
 
 The police clips that stay silent show unmarked cars (a diplomatic convoy, black saloons), a car far away, or
 only a light bar at night. The CRASH events on the Commons clips are responders driving towards a camera that
@@ -623,7 +691,10 @@ jittered frames each), 66 of 120 obstacles are reported and 8 of the 120 frames 
 ### Traffic: what the camera can tell about our own speed
 
 Both Traffic reports rest on the camera-only speed estimate (`EgoMotion`; GPS speed replaces it only when
-`use_gps_speed` is on, and it is off by default). Argoverse 2 logs carry the car's true pose, so every frame of
+`use_gps_speed` is on, and it is off by default). The same speed state decides when a lit responder counts for
+Crash (approaching while we are not stopped, or standing while we are not moving), whether the Police check
+judges a car against the road (we move) or against its own box (we stand), and whether the road
+fit that gives the camera's own speed is tried. Argoverse 2 logs carry the car's true pose, so every frame of
 the 163 held-out clips has a true speed (`tools/eval_ego_argoverse.py --cache runs/cache/argo_h1.jsonl`, 5 fps
 like the phone, first second of each clip and speeds within 0.3 m/s of a cut-off not scored):
 
@@ -633,8 +704,8 @@ like the phone, first second of each clip and speeds within 0.3 m/s of a cut-off
 | slow (0.8-6 m/s) | 3,482 | 11.2 % | 59.1 % | 29.6 % |
 | moving (> 6 m/s) | 5,216 | 5.5 % | 69.9 % | 24.6 % |
 
-The estimate tells stopped from moving, but not slow from moving: its score stops rising above about 3 m/s
-(median 1.6-1.8 at every speed from 3 to 15 m/s). The rules as first written leaned on exactly that. Replayed on
+In city driving the estimate tells stopped from moving, but not slow from moving: its score stops rising above
+about 3 m/s (median 1.6-1.8 at every speed from 3 to 15 m/s). The rules as first written leaned on exactly that. Replayed on
 150 s windows chained from held-out clips (no red-light veto, so a worst case), the old Heavy rule fired on
 293 of 462 windows of free-flowing traffic (mean true speed above 6 m/s), and the old Standstill rule, which
 wanted every frame of 75 s read as stopped, fired on 1 of 500 75 s windows chained from real stops. Both rules now count stopped time
@@ -659,6 +730,107 @@ to end, and none of this is a real jam: it measures the speed estimate under the
 on a real jam, which still needs footage of one. The eight dashcam drives of `assets/videos` (14.6 min)
 give no Traffic report before or after the change. Turning on `use_gps_speed` is the bigger gain where the phone has a
 fix.
+
+The replay behind these two tables is not in the repo. `tools/eval_ego_argoverse.py --windows 500 --seed 0` now
+replays the shipped rules through `SceneAnalyzer` on windows chained the same way, once with the vehicles the
+clips show and once with a vehicle ahead and three in view held on every frame, so that only the speed state
+decides. With the vehicles held, Standstill fires on 128 of 500 stop windows (500 on the true speed) and on none
+of 500 driving windows; Heavy on 264 of 500 slow windows (221 on the true speed) and on none of 500
+free-flowing ones. Its stop windows hold every frame under 0.8 m/s, the first frames of each stop and creeping
+at 0.5-0.8 m/s included, and those read stopped on 87.6 % of frames, under the 90 % Standstill wants: that is
+why it fires far less often here than in the table above. With the vehicles the clips show, Standstill fires on
+9 of the 500 stop windows (25 on the true speed): a stop chained from these clips seldom has a vehicle ahead on
+70 % of its frames. On the first-100 cache, with the vehicles held: Standstill on 234 of 500 stop windows,
+Heavy on 470 of 500 slow and 2 of 500 free-flowing windows.
+
+**Open roads.** Argoverse is city driving. On open roads the estimate also reads a moving car as stopped. The
+UK Road DashCam clips (Nextbase, 30 fps, three minutes each) carry the car's GPS speed in the MP4, a `$GPRMC`
+sentence every 0.1 s, and the camera burns the same speed into the strip at the bottom of the picture in mph.
+The strip trails the `$GPRMC` track by about 1 s, so the two differ while the speed changes (braking on clip 009:
+37 mph on the strip at 36 s, 33.3 mph on the track); at a steady speed they agree within about 1 mph by eye (104
+readings on five clips, three more on clip 006). The frames are matched to the track by the subtitle packet
+times, which differ from the sentence times by at most 0.06 s on clips 006, 009, 050 and 056. `tools/eval_ego_dashcam.py` scores 22
+clips of four kinds against it with the same cut-offs (not scored: the first second, 2 s around each change of
+the true state, since the GPS reads a start late, and speeds within 0.3 m/s of a cut-off). Share of frames
+read stopped:
+
+| true state (clips) | frames at 10 fps | 10 fps | 6 fps | 3 fps | 2 fps |
+|---|---|---|---|---|---|
+| stopped, all 22 | 5,389 | 97.6 % | 99.2 % | 99.3 % | 99.3 % |
+| slow (0.8-6 m/s), all 22 | 7,075 | 45.7 % | 48.2 % | 50.7 % | 57.0 % |
+| moving (> 6 m/s), all 22 | 20,735 | 40.6 % | 50.2 % | 63.1 % | 73.9 % |
+| moving: dual carriageways at 25-31 m/s (5) | 8,950 | 50.9 % | 64.6 % | 83.6 % | 93.9 % |
+| moving: open roads at 14-23 m/s (6) | 9,947 | 38.5 % | 46.0 % | 55.1 % | 65.0 % |
+| moving: town (6) | 1,299 | 1.0 % | 1.8 % | 5.6 % | 28.7 % |
+| moving: queues and lights (5) | 539 | 3.5 % | 4.3 % | 7.2 % | 16.7 % |
+
+UK 006, the open-road drive in `assets/videos` (median 40 mph), reads stopped on 504 of its 1,715 scored frames
+at 10 fps and 406 of 1,029 at 6 fps. The score is a median over everything outside the hood band and the vehicle and person
+boxes; on an open road most of that is sky, smooth asphalt and grass, which hardly change from one frame to the
+next at any speed.
+
+**The textured option.** `--ego-textured` on the desktop, `ego_textured` on the phone, off by default: the
+score counts only the textured part of the lower picture (the top 35 % is masked as well, and so is every pixel
+whose gradient is under 4 grey levels in both frames) and is the median change of the gradient relative to its
+size, with its own thresholds (0.15 and 0.35). Both pipelines compute it, with mirrored tests. The same clips
+with `--ego textured=1`, share read stopped:
+
+| true state | shipped, 10 fps | textured, 10 fps | shipped, 6 fps | textured, 6 fps |
+|---|---|---|---|---|
+| stopped | 97.6 % | 98.2 % | 99.2 % | 99.2 % |
+| slow | 45.7 % | 59.3 % | 48.2 % | 60.7 % |
+| moving | 40.6 % | 6.7 % | 50.2 % | 8.3 % |
+| moving: dual carriageways | 50.9 % | 0.7 % | 64.6 % | 2.3 % |
+| moving: open roads | 38.5 % | 13.4 % | 46.0 % | 15.3 % |
+
+At 3 and 2 fps a moving car reads stopped on 21.6 % and 37.1 % of frames; UK 006 reads stopped on no frame at
+10 and 6 fps. Slow frames,
+most of them a crawl in town, read stopped more often (town: 68.8 % against 51.0 % at 10 fps). On Argoverse it
+reads 96.0 % of stopped frames stopped, 8.2 % of slow ones and none of the moving ones (shipped: 91.4, 11.2 and
+5.5 %), but it does not tell slow from moving either (median score 0.22 at 0.8-3 m/s, 0.34-0.40 from 3 to
+15 m/s). On the replayed windows with the vehicles held, Standstill fires on 314 of 500 stop windows (shipped
+128) and none of the driving ones, Heavy on 374 of 500 slow windows (shipped 264, true speed 221) and none of the
+free-flowing ones; on the first-100 cache Standstill on 298 (234), Heavy on 489 slow (470) and 0 free-flowing
+(2) windows.
+
+It stays off by default because of the event checks. Without GPS, the shipped estimate against `--ego-textured`
+(after `--` for `tools/eval_vehicle.py`), the same commands on the same machine:
+
+| check | shipped | `--ego-textured` |
+|---|---|---|
+| the 12-minute clip check and a 227-clip synthetic recall run (`tools/eval_events.py`; neither builds the scene layer) | 2 events (UK 006's cones and one on the daylight clip); recall 0.555, precision 0.942 | identical |
+| UK 006 drive log (`run_video ... --drive-side left --clip-clock`) | one Construction at 1:15.7; camera road fit 27 s of 180 s | the same |
+| eight dashcam drives of `assets/videos` (14.6 min, `clips --hazard`) | 5 Construction, 2 Blocked lane, 1 Police | the same |
+| Mendeley pothole clip (`--hazard --step 1`, next section) | none | none |
+| the 22 UK clips (63.9 min, `--hazard --step 5 --drive-side left`, run before the Car on shoulder rule was removed, with it on) | 12 Construction, 6 Pothole, 1 Crash, 2 Standstill, 2 Heavy | one Crash more (clip 009, false); one Construction fewer (clip 025), a timing effect of the tool, not of the option (below) |
+| Argoverse held-out half (37.9 min, every rule, Car on shoulder included as it then was, `--step 1`) | 110 Construction, 6 Blocked lane, Police 11 of 13, none false | Police 10 of 13 (931b76ee lost) |
+| Argoverse 20 Hz police logs sped up 1x, 2x, 3x | Police 11, 10, 6 of 13, none false | Police 11, 11, 7 of 13, none false (f3cd0d0d found at 2x and 3x) |
+| Commons responder videos (12.8 min) | 10 Crash, 2 Police | 9 Crash (an ambulance in Edinburgh) |
+| Police standing check per track (`tools/eval_police_motion.py`, 1x): standing cars passed at 0-30 / 30-60 / 60+ m; moving cars passed | 0.52 / 0.49 / 0.16; 0.09 / 0.13 / 0.05 | 0.52 / 0.50 / 0.19; 0.10 / 0.15 / 0.05 |
+| Other side and the old Car on shoulder marks (`tools/eval_road_side.py` as it then was) | other-side precision and recall as in Other side above; 133 of 269 parked cars marked | other side the same; 136 of 269 |
+
+No Traffic report, and none from the Car on shoulder rule while it was in, appears or disappears. What changes:
+
+- A false Crash appears on UK clip 241220_131402_009 at 42-43 s, where we slow from 2 to 1 m/s behind an
+  orange van that the vehicle classifier takes for an ambulance with lights. The shipped estimate reads us
+  stopped there, which keeps the van out of the Crash rule; the textured one reads slow, which is right. Any
+  estimate that reads this stretch correctly reports it: the error is the classifier's.
+- A true Police report is lost on Argoverse 931b76ee. We pull away past a standing police car, and the textured
+  estimate reads us stopped up to 3.4 s into the clip, at 2.5-3.4 m/s (the shipped one reads slow from 2.8 s).
+  While we read stopped, the check compares the car with its own box, which moves because we do, so the car
+  never reads as standing.
+- A true Police report is gained on Argoverse f3cd0d0d at 2x and 3x, a DC police sedan standing ahead: the
+  shipped estimate never lets it read as standing there (at 2x, of the 45 frames with its box over the police
+  floor, 37 read moving and none standing), the textured one does (36 of 45 standing, and it is reported).
+- One of the two Construction reports on UK clip 241220_140810_025 is missing, but not because of the option.
+  Nothing on the Construction path reads the speed state, and `tools/eval_vehicle.py` times the 60 s per-type
+  cooldown on the wall clock, so whether a repeat gets through depends on how fast the machine runs (those 12
+  clips took 41 min for the shipped run and 28 min for the textured one). On the clip clock
+  (`run_video --clip-clock --step 5 --global-cooldown 0 --drive-side left`) the clip gives one
+  Construction, at 83.9 s, with either estimate: the second one in the shipped run is a repeat of the same cones
+  that the slower run let through.
+- One Crash fewer on the Commons videos, an ambulance driving past in Edinburgh: the Commons Crash events are
+  responders driving towards a camera, not scenes (see Crash above), so this is one false report fewer.
 
 ### Pothole on a real dashcam
 

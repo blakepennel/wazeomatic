@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 // Scene-level reports: conditions that are not one box in one frame. Twin of wazeomatic/scene.py; keep the
 // thresholds, the order of the checks and the defaults in step with it. Everything runs on the frame timestamp
@@ -179,14 +180,27 @@ open class EmergencyLights(
  * The frame is box-averaged to 80 x 45 grey, the lowest 15 % (hood) and every vehicle / person box are masked,
  * and the score is the median absolute change of the central-difference gradient, scaled to a 10 fps frame gap
  * and smoothed. A fresh GPS speed replaces it.
+ *
+ * [textured] (off by default, SceneConfig.egoTextured) also masks the top 35 % (sky, far away) and every pixel whose
+ * gradient is under 4 grey levels in both frames (smooth asphalt, overcast sky); its score is the median over the
+ * rest of the gradient's change relative to its size, times (0.1 s / frame gap)^0.8 (at most 3), with its own
+ * thresholds. Where sky and smooth road fill most of the frame the plain median stays near zero at any speed;
+ * scene.py has the numbers.
  */
 class EgoMotion(
-    val stationaryThr: Double = 0.6,
-    val slowThr: Double = 2.5,
+    stationaryThr: Double? = null,
+    slowThr: Double? = null,
     val stationaryMps: Double = 0.8,
     val slowMps: Double = 6.0,
     val hoodFrac: Double = 0.15,
+    val textured: Boolean = false,
+    val topFrac: Double = 0.35,
+    val textureMin: Double = 4.0,
+    val gapPower: Double = 0.8,
 ) {
+    // the textured score is a relative change, the other one grey levels: each has its own thresholds
+    val stationaryThr: Double = stationaryThr ?: if (textured) 0.15 else 0.6
+    val slowThr: Double = slowThr ?: if (textured) 0.35 else 2.5
     private var prev: FloatArray? = null
     private var prevT = 0.0
     var flow = 0.0
@@ -211,6 +225,7 @@ class EgoMotion(
         val p = prev
         if (p != null && t > prevT) {
             val mask = BooleanArray(gw * H) { true }
+            if (textured) for (y in 0 until (H * topFrac).toInt()) for (x in 0 until gw) mask[y * gw + x] = false
             for (y in (H * (1 - hoodFrac)).toInt() until H) for (x in 0 until gw) mask[y * gw + x] = false
             for (d in dets) {
                 if (d.label !in SceneLabels.VEHICLE && d.label !in SceneLabels.EMERGENCY && d.label != "person") continue
@@ -223,10 +238,22 @@ class EgoMotion(
                 for (y in max(0, y1) until min(H, y2)) for (x in max(0, x1) until min(gw, x2)) mask[y * gw + x] = false
             }
             val vals = ArrayList<Float>(gw * H)
-            for (i in gx.indices) if (mask[i]) vals.add(abs(gx[i] - p[i]))
-            if (vals.size >= 200) {
-                val score = median(vals) * min(3.0, 0.1 / (t - prevT))
-                flow = 0.6 * flow + 0.4 * score
+            if (textured) {
+                for (i in gx.indices) {
+                    if (!mask[i]) continue
+                    val tex = max(abs(gx[i]), abs(p[i]))
+                    if (tex >= textureMin && tex > 0f) vals.add(abs(gx[i] - p[i]) / tex)
+                }
+                if (vals.size >= 50) {
+                    val score = median(vals) * min(3.0, (0.1 / (t - prevT)).pow(gapPower))
+                    flow = 0.6 * flow + 0.4 * score
+                }
+            } else {
+                for (i in gx.indices) if (mask[i]) vals.add(abs(gx[i] - p[i]))
+                if (vals.size >= 200) {
+                    val score = median(vals) * min(3.0, 0.1 / (t - prevT))
+                    flow = 0.6 * flow + 0.4 * score
+                }
             }
         }
         prev = gx
@@ -258,6 +285,7 @@ class EgoMotion(
 data class SceneConfig(
     val enabled: Set<String> = SceneLabels.FEATURES.toSet(),
     val driveSide: String = "right",            // right-hand traffic (US); "left" mirrors the side rules
+    val egoTextured: Boolean = false,           // the speed state from textured ground pixels only (EgoMotion.textured)
     // traffic
     val standstillS: Double = 75.0,
     val standstillStationaryFrac: Double = 0.9,
@@ -309,7 +337,7 @@ data class SceneConfig(
 }
 
 class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
-    val ego = EgoMotion()
+    val ego = EgoMotion(textured = cfg.egoTextured)
     var lights: EmergencyLights = EmergencyLights()
     val motion: PoliceMotion? = if (cfg.policeStoppedOnly)
         PoliceMotion(MotionConfig(horizonY = cfg.horizonY, driveSide = cfg.driveSide), hfovDeg = cfg.hfovDeg,

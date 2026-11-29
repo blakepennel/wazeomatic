@@ -399,7 +399,7 @@ def summarize_by_source(cases: Sequence[EventCase], hazard_types: Sequence[str])
 # ---------------------------------------------------------------------------- 3. video false positives
 def video_false_positives(video: Path, detectors: Sequence, cfg: ReportConfig, step: int,
                           camera_sim: bool, max_frames: int | None, seed: int, auto_hood: bool = True,
-                          light_guard: bool = True) -> dict:
+                          light_guard: bool = True, hood_sides: bool = False) -> dict:
     from wazeomatic.hood import HoodEstimator
     from wazeomatic.light_guard import LightGuard
     from wazeomatic.sources import CameraSim, VideoSource
@@ -410,7 +410,7 @@ def video_false_positives(video: Path, detectors: Sequence, cfg: ReportConfig, s
     # the pipeline's dark-state guard (light_guard.py), so a dark clip is scored as the app would run it
     guard = LightGuard() if light_guard else None
     rm = ReportManager(cfg, source="sim", clock=lambda: ts_holder["t"], guard=guard)
-    hood = HoodEstimator(min_frac=cfg.hood_frac) if auto_hood else None
+    hood = HoodEstimator(min_frac=cfg.hood_frac, sides=hood_sides) if auto_hood else None
     dark_frames = 0
     events: Counter = Counter()
     det_labels: Counter = Counter()
@@ -544,6 +544,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--track-grow", type=float, default=1.5)
     ap.add_argument("--no-auto-hood", action="store_true",
                     help="videos: keep the fixed hood zone instead of learning the static bottom rows")
+    ap.add_argument("--hood-sides", action="store_true",
+                    help="videos: read the learnt hood line from the side quarters of the width (hood.py sides)")
     ap.add_argument("--no-light-guard", action="store_true",
                     help="videos: report in the dark too (no dark state, wazeomatic/light_guard.py)")
     return ap
@@ -699,7 +701,7 @@ def main(argv=None) -> int:
                 print(f"[info] video {clip.name} camera_sim={sim}", file=sys.stderr)
                 vres.append(video_false_positives(clip, detectors, ReportConfig(**base_cfg), args.video_step,
                                                   sim, args.video_max_frames, args.seed, not args.no_auto_hood,
-                                                  not args.no_light_guard))
+                                                  not args.no_light_guard, args.hood_sides))
         results["videos"] = vres
         results["timings_s"]["videos"] = round(time.perf_counter() - t0, 1)
         if vres:

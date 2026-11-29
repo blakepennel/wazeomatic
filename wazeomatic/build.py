@@ -221,6 +221,9 @@ def add_scene_args(ap) -> None:
                     help="report Hazard > Car on shoulder: a vehicle standing beside the road on our side while we "
                          "drive at 90 km/h or more (wazeomatic/shoulder.py); needs --camera-geometry")
     ap.add_argument("--drive-side", default="right", choices=["right", "left"])
+    ap.add_argument("--ego-textured", action="store_true",
+                    help="judge stopped / slow / moving from textured ground pixels only (EgoMotion textured): fewer "
+                         "cars at speed read as stopped, a crawl more often (docs/waze-coverage.md)")
     ap.add_argument("--camera-geometry", metavar="HFOV,HEIGHT,HORIZON",
                     help="camera geometry for the blocked-lane rule: horizontal field of view in degrees, mount "
                          "height in metres, horizon row as a fraction of the frame (default 70,1.3,0.5)")
@@ -280,5 +283,6 @@ def build_second_stage(args):
                                           police_other_side=bool(getattr(args, "police_other_side", False)),
                                           police_stopped_only=not getattr(args, "police_any_motion", False),
                                           shoulder_cars=bool(getattr(args, "shoulder_cars", False)),
+                                          ego_textured=bool(getattr(args, "ego_textured", False)),
                                           **geo))
     return vehicle, weather, scene

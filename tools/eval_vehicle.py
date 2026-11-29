@@ -9,7 +9,9 @@
 
 **crops** - precision / recall per class on ``<datasets>/vehicle_crops/val``, and for police the score
 threshold that keeps the civilian false-positive rate at 1 %, 0.3 % and 0.1 % of crops, with the police recall
-at each. A dashcam sees thousands of civilian cars an hour, so the low-FPR end is the operating point.
+at each. A dashcam sees thousands of civilian cars an hour, so the low-FPR end is the operating point. The
+civilian crops called police at 0.8 or more are listed by name (``civilian_called_police``): some of them are
+police cars filed as civilian (``configs/police_in_civilian_val.txt``).
 
 **clips** - runs the real pipeline (COCO detector, vehicle classifier, flashing-light detector, scene rules,
 report manager with the shipped thresholds) over every video in a folder and lists, per clip, the events it
@@ -31,6 +33,16 @@ from wazeomatic.classifiers import OnnxClassifier  # noqa: E402
 from wazeomatic.paths import datasets_root  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".webm", ".ogv", ".ogg", ".mkv", ".mov", ".avi"}
+THRESHOLDS = (0.8, 0.85, 0.9)   # police scores the crops are counted at; 0.85 is the shipped floor
+
+
+def police_calls(names, y, p_police, cls_index: int, floor: float) -> list:
+    """[name, police score] of the crops of class ``cls_index`` scored ``floor`` or more as police, highest first.
+    The scores are not rounded, so a count at a higher floor taken from this list matches ``at_threshold``."""
+    y, p_police = np.asarray(y), np.asarray(p_police, float)
+    idx = np.nonzero((y == cls_index) & (p_police >= floor))[0]
+    idx = idx[np.argsort(-p_police[idx], kind="stable")]
+    return [[names[i], float(p_police[i])] for i in idx]
 
 
 def eval_crops(args) -> dict:
@@ -38,10 +50,11 @@ def eval_crops(args) -> dict:
     # a comma list averages the models per class, as VehicleClassifier does with several models
     clfs = [OnnxClassifier(m, threads=8) for m in args.model.split(",")]
     names = clfs[0].labels
-    ys, ps, srcs = [], [], []
+    ys, ps, srcs, file_names = [], [], [], []
     for ci, cls in enumerate(names):
         files = sorted((root / cls).glob("*.jpg"))
         srcs += [f.name.split("_", 1)[0] for f in files]
+        file_names += [f.name for f in files]
         for i in range(0, len(files), 64):
             ims = [cv2.imread(str(f)) for f in files[i:i + 64]]
             acc = np.zeros((len(ims), len(names)), np.float32)
@@ -73,7 +86,7 @@ def eval_crops(args) -> dict:
         # look-alikes, tx = Commons taxis, mn = hand-checked dashcam crops, mt = hand-checked dashcam tracks), and how often an ambulance or fire engine is
         src = np.array(srcs)
         at = {}
-        for thr in (0.8, 0.85, 0.9):
+        for thr in THRESHOLDS:
             row = {"police_recall": round(float((pol >= thr).mean()), 4)}
             for prefix in sorted(set(src[y == ci])):
                 m = (y == ci) & (src == prefix)
@@ -85,6 +98,8 @@ def eval_crops(args) -> dict:
                     row[f"{other}_as_police"] = round(float((p[m, pi] >= thr).mean()), 4)
             at[str(thr)] = row
         out["at_threshold"] = at
+        # which civilian crops those are (the file name starts with the source prefix)
+        out["civilian_called_police"] = police_calls(file_names, y, p[:, pi], ci, min(THRESHOLDS))
         out["confusion"] = {names[a]: {names[b]: int(((y == a) & (pred == b)).sum()) for b in range(len(names))}
                             for a in range(len(names))}
     return out
@@ -103,6 +118,8 @@ def eval_clips(args) -> tuple[dict, int]:
     add_detector_args(ap)
     add_scene_args(ap)
     add_light_guard_args(ap)
+    ap.add_argument("--hood-sides", action="store_true",
+                    help="read the learnt hood line from the side quarters of the width (hood.py sides)")
     dargs = ap.parse_args(([] if args.hazard else ["--no-hazard"]) +
                           (["--vehicle-model", args.model] if args.model else []) + args.extra)
     spec = DetectorSpec.from_args(dargs)
@@ -145,7 +162,8 @@ def eval_clips(args) -> tuple[dict, int]:
             continue
         # the learnt hood zone, as in run_video.py and the app: without it a dashboard vent can pass as a pothole
         pipe = Pipeline(dets, mgr, [], on_frame=on_frame, vehicle_classifier=vehicle, scene_classifier=weather,
-                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac), light_guard=guard)
+                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac, sides=dargs.hood_sides),
+                        light_guard=guard)
         events = []
         mgr_update = mgr.update
 
