@@ -34,7 +34,10 @@ against the real macro.
 - **App to Waze, on the emulator.** The detector app replays a clip and broadcasts its events; Mock Waze's
   auto macro takes them through a copy of the 2024 report flow, one a minute (a Construction report a minute
   on the work-zone clip). The Waze reader reads Mock Waze's alert cards, and a police detection that the card
-  already shows is logged as confirmed, not sent ([tools/emulator/README.md](../tools/emulator/README.md)).
+  already shows is logged as confirmed, not sent ([tools/emulator/README.md](../tools/emulator/README.md)). On
+  the N10 with real Waze 5.28, parked and read only, the panels of 4 of 4 tapped map pins were read from
+  uiautomator dumps and report pins were found in screenshots; nothing has been read on a drive yet
+  ([waze-coverage.md](waze-coverage.md#reading-waze-before-reporting)).
 - **Pi to phone over TCP, on a desktop.** The Pi's command line on a recorded work-zone clip, into the Python
   port of the app's listener: 319 frames, 62.7 ms mean inference and 14.3 frames a second (a desktop's
   numbers), answered `ok sent`, then `ok cooldown` for the same clip within the minute
@@ -53,7 +56,7 @@ Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md
 | 10 | Pi camera path | Built; run end to end on a desktop only |
 | 11 | Stopped-vehicle heuristic | The Car on shoulder rule (`--shoulder-cars`, alias `--stopped-vehicle`), off by default; scored on Argoverse city clips; highway footage with cars on the shoulder is missing ([waze-coverage.md](waze-coverage.md#other-side-and-car-on-shoulder)) |
 | 13 | Weights release | Waiting for a licence answer from the StarLine dataset authors ([NOTICE.md](../NOTICE.md)) |
-| 15 | Waze reader | Tested against Mock Waze only |
+| 15 | Waze reader | Mock Waze on the emulator; real Waze 5.28 on the N10 parked and read only (4 of 4 tapped pin panels read from uiautomator dumps, report pins found in screenshots); not yet on a drive |
 
 ## Needs hardware
 

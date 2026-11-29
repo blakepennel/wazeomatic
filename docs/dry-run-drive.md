@@ -83,9 +83,19 @@ models: hazard, coco, vehicle, weather  ·  surface missing  ·  battery: unrest
 Turn on Settings > Accessibility > "Wazeomatic Waze reader". Until it is on, the app shows "Waze reader is off:
 turn on "Wazeomatic Waze reader" in Accessibility to skip alerts Waze already has" with an **Open** button. If
 Android shows the switch as a restricted setting, open App info for Wazeomatic, choose "Allow restricted settings"
-in its menu and try again. The reader only reads the Waze screen and never taps
-([android/detector/README.md](../android/detector/README.md#waze-reader-read-only)). Its setting, `waze_reader`, is
+in its menu and try again. The reader reads the window content of Waze only and never taps
+([android/detector/README.md](../android/detector/README.md#waze-reader-read-only)). During a run it also takes a
+screenshot every `waze_pins_s` (3 s) while Waze is in front, to find the report pins on the map; a screenshot holds
+the whole screen, notifications included, and is dropped after the search. Its setting, `waze_reader`, is
 on by default; an alert counts for 1200 m (`waze_skip_m`) and 120 s (`waze_skip_s`).
+
+The pin finder is tested in landscape on drawn pins only. With the phone in its mount in landscape and a report
+pin in view on the Waze map, start a run and check the log for a `WAZE_SHOT` line with `w` larger than `h` and
+that pin in its `pins` list:
+
+```powershell
+adb logcat -d -s WazeomaticWaze | Select-String 'WAZE_SHOT' | Select-Object -Last 3
+```
 
 ### 4. Camera geometry (item 16)
 
@@ -304,7 +314,8 @@ foreach ($f in (adb shell ls $dir)) {
 `adb pull $dir $out` takes the whole folder instead, clips included. Pull before any reinstall: uninstalling the
 app deletes the folder.
 
-With the Waze reader on, a line held back for `waze` keeps the text of the Waze alert card, which can name a
+With the Waze reader on, a line held back for `waze` keeps the text of the Waze alert card. From Waze's alert
+panel that is the type, distance, sub-type and age only; a card read by its place on the screen can still name a
 street or a place: read a drive log before sharing it outside the team.
 
 ### The report
@@ -404,10 +415,11 @@ Select-String -Path runs\drive\2026-12-05\logcat.txt -Pattern 'WAZE_ALERT|WAZE_U
 - `WAZE_UNKNOWN "<text>"` is a Waze text it could not place, logged once per text. For each one that is an alert,
   add a pattern to `ALERT_PATTERNS` in `wazeomatic/waze_reader.py` and the same pattern to `ALERT_PATTERNS` in
   `WazeText.kt`, with the logged text as a test case in `tests/test_waze_reader.py` and `WazeTextTest.kt` (street
-  names left out). `python -c "from wazeomatic.waze_reader import classify_text; print(classify_text('<text>'))"`
-  shows what the Python side makes of a text. A text that is not an alert gets a line in the results saying so.
+  names and other drivers' Waze names left out).
+  `python -c "from wazeomatic.waze_reader import classify_text; print(classify_text('<text>'))"` shows what the
+  Python side makes of a text. A text that is not an alert gets a line in the results saying so.
 - `WAZE_PIN {json}` is a report pin found in a screenshot of the Waze map (Android 11 and later, every
-  `waze_pins_s`): its colour, its category when the colour is confirmed, and where it was on the screen. The drive
+  `waze_pins_s` during a run): its colour, its category when the colour is confirmed, and where it was on the screen. The drive
   log has the same as `waze_pin` lines. A pin on the recording's map with no line near that time is one the finder
   missed; a line with no pin there is a false find. For an unnamed colour, note what the alert card said about it
   (sprint item 15, `docs/waze-coverage.md`).
