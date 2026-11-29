@@ -253,9 +253,10 @@ data class Settings(
             "source", "video", "frame_step", "realtime", "loop", "max_fps", "conf", "det_conf", "iou", "cooldown",
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
             "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "fusion_iou", "ensemble_weights",
-            "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood", "hood_sides",
+            "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
             "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
+            "hood_sides",
         )
 
         private const val TAG = "Wazeomatic"
