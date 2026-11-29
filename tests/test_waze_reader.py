@@ -1,7 +1,8 @@
-from wazeomatic.report_manager import ReportConfig, ReportManager
-from wazeomatic.schema import Detection, HAZARD_TYPES
+from wazeomatic.report_manager import ADMIT_CONFIRMED, ADMIT_SENT, ReportConfig, ReportManager
+from wazeomatic.schema import Detection, HAZARD_TYPES, HazardEvent
 from wazeomatic.waze_reader import (WazeAlert, WazeAlerts, WazeScreen, classify_text, group_cards, parse_cards,
-                                    parse_distance, parse_uiautomator_xml, takeover_card)
+                                    parse_cards_and_unknown, parse_distance, parse_uiautomator_xml, takeover_age,
+                                    takeover_card)
 
 
 def test_distances():
@@ -249,7 +250,7 @@ def test_pins_are_new_only_when_not_in_the_last_screenshot():
     w = WazeAlerts(clock=clk)
     a = _pin(300, 900)
     assert w.update_pins([a], 1080) == [a] and w.pins_seen_at == 5.0
-    moved = _pin(400, 950)                     # the map moved 112 px, within 15 % of the width: the same pin
+    moved = _pin(400, 950)                     # the map moved 112 px, within 15 % of the short side: the same pin
     other = _pin(400, 950, fill="orange", kind="closure", icon=None)
     far = _pin(400, 1400)                      # 450 px further down: another pin
     assert w.update_pins([moved, other, far], 1080) == [other, far]
@@ -285,14 +286,15 @@ def test_pin_skip_is_a_setting():
 
 
 # The panel real Waze opens for an alert (a pin tapped on the map, and likely the popup while driving): its texts
-# carry com.waze:id/genTakeOver* ids. Street, age and reporter here are invented.
-def _takeover_xml(line1, line4, dist="0.4 mi away"):
+# carry com.waze:id/genTakeOver* ids. Street, age and reporter here are invented. No Line4 node when line4 is None.
+def _takeover_xml(line1, line4, dist="0.4 mi away", street="Sample St", user="2 days ago by Tester"):
     def node(rid, text, top):
         return (f'<node index="0" text="{text}" resource-id="com.waze:id/{rid}" class="android.widget.TextView" '
                 f'package="com.waze" content-desc="" bounds="[60,{top}][1000,{top + 50}]" />')
-    rows = [node("genTakeOverLine4", line4, 1700), node("genTakeOverLine1", line1, 1500),
-            node("genTakeOverLine2", dist, 1560), node("genTakeOverLine3", "Sample St", 1620),
-            node("genTakeOverUser", "2 days ago by Tester", 1800),
+    rows = ([] if line4 is None else [node("genTakeOverLine4", line4, 1700)]) + [
+            node("genTakeOverLine1", line1, 1500),
+            node("genTakeOverLine2", dist, 1560), node("genTakeOverLine3", street, 1620),
+            node("genTakeOverUser", user, 1800),
             node("genTakeOverRight1ButtonText", "12", 1500), node("genTakeOverRight3ButtonText", "Not there", 1900),
             node("navBarEta", "1:05 h", 200)]
     return ('<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" text="" '
@@ -303,15 +305,65 @@ def test_takeover_card_orders_lines_and_drops_buttons():
     nodes = [("com.waze:id/genTakeOverLine4", "Pothole Detected"), ("com.waze:id/genTakeOverLine1", "Pothole"),
              ("com.waze:id/genTakeOverRight3ButtonText", "Not there"), ("com.waze:id/genTakeOverLine2", "1 mi away")]
     assert takeover_card(nodes) == ["Pothole", "1 mi away", "Pothole Detected"]
+    # the street (Line3) and the reporter's name are left out, the age is kept
+    nodes += [("com.waze:id/genTakeOverLine3", "Sample St"), ("com.waze:id/genTakeOverUser", "2 days ago by Tester"),
+              ("com.waze:id/genTakeOverHazardIcon", "Pothole icon")]
+    assert takeover_card(nodes) == ["Pothole", "1 mi away", "Pothole Detected", "2 days ago"]
+
+
+def test_takeover_age_drops_the_reporter():
+    # twin of takeoverAgeDropsTheReporter
+    assert takeover_age("2 days ago by Tester") == "2 days ago"
+    assert takeover_age("Reported 5 min ago BY A. Driver") == "Reported 5 min ago"
+    assert takeover_age("1 hour ago by\nTester") == "1 hour ago"
+    assert takeover_age("2 days ago by Bobby") == "2 days ago"
+    assert takeover_age("3 min ago") == "3 min ago"
+    assert takeover_age("by Tester") == ""
 
 
 def test_takeover_panel_of_real_waze_is_one_alert():
     screen = parse_uiautomator_xml(_takeover_xml("Pothole", "Pothole Detected"), now=0)
     assert [a.hazard_type for a in screen.alerts] == ["HAZARD_ON_ROAD_POTHOLE"]
     assert abs(screen.alerts[0].distance_m - 643.7) < 1
+    assert screen.alerts[0].text == "Pothole · 0.4 mi away · Pothole Detected · 2 days ago"
     assert screen.unknown == []
+
+
+def test_street_and_reporter_name_never_set_the_type_or_reach_the_log():
+    # twin of streetAndReporterNameNeverSetTheTypeOrReachTheLog: a street named "Police Plaza" is no police alert,
+    # and a reporter named like a crash is no crash; neither is in the text that is logged
+    unknown = parse_uiautomator_xml(_takeover_xml("Speed camera", None, street="Police Plaza",
+                                                  user="2 days ago by Crash Tester"), now=0)
+    assert unknown.alerts == []
+    assert unknown.unknown == ["Speed camera · 0.4 mi away · 2 days ago"]
+    hazard = parse_uiautomator_xml(_takeover_xml("Hazard", "Object on road", street="Police Plaza",
+                                                 user="1 hour ago by Crash Tester"), now=0)
+    assert [(a.hazard_type, a.text) for a in hazard.alerts] == [
+        ("HAZARD_ON_ROAD_OBJECT", "Hazard · 0.4 mi away · Object on road · 1 hour ago")]
 
 
 def test_closure_card_is_not_a_hazard():
     screen = parse_uiautomator_xml(_takeover_xml("Closed turn", "Construction - Please report when open"), now=0)
     assert screen.alerts == [] and screen.unknown == []
+
+
+def test_blocked_lane_cards_are_not_closures():
+    # twin of blockedLaneCardsAreNotClosures: "Left lane closed" is a Blocked lane report, which the app makes
+    for side in ("Left", "Center", "Right"):
+        (a,) = parse_cards([[f"{side} lane closed", "0.3 mi", "Reported 2 min ago"]], now=0)
+        assert a.hazard_type == f"BLOCKED_LANE_{side.upper()}"
+    for title in ("Closed turn", "Road closed", "Street closed", "Turn closed", "Closure"):
+        assert parse_cards_and_unknown([[title, "0.3 mi", "Reported 2 min ago"]], now=0) == ([], []), title
+
+
+def test_a_lane_card_confirms_the_blocked_lane_report():
+    # twin of aLaneCardConfirmsTheBlockedLaneReport: the card on screen holds back the same report from the Pi
+    clk = Clock()
+    screen = parse_uiautomator_xml(XML.replace('text="Police"', 'text="Left lane closed"', 1), now=0)
+    assert [a.hazard_type for a in screen.alerts] == ["BLOCKED_LANE_LEFT"]
+    w = WazeAlerts(clock=clk)
+    w.update(screen)
+    m = ReportManager(ReportConfig(), clock=clk, waze=w)
+    assert m.admit(HazardEvent("BLOCKED_LANE_LEFT", 0.9, source="pi")) == ADMIT_CONFIRMED
+    assert m.confirmations[0]["waze"]["hazard_type"] == "BLOCKED_LANE_LEFT"
+    assert ReportManager(ReportConfig(), clock=clk).admit(HazardEvent("BLOCKED_LANE_LEFT", 0.9)) == ADMIT_SENT

@@ -140,7 +140,7 @@ object SettingsSpec {
                 "An alert Waze showed at most this long ago counts as already reported.", 10f, 600f, 10f,
                 unit = " s", dependsOn = "waze_reader"),
             SettingSpec.Range("waze_pins_s", "Waze map pins",
-                "While Waze is in front, a screenshot this often to find the report pins on its map (Android 11 and later). The screenshot is searched and dropped, never stored.",
+                "During a run, while Waze is in front, a screenshot of the whole screen this often to find the report pins on Waze's map (Android 11 and later). It is searched and dropped, never stored.",
                 0f, 10f, 1f, unit = " s", zeroLabel = "off", dependsOn = "waze_reader"),
             SettingSpec.Toggle("waze_pin_skip", "Map pins hold back reports",
                 "A pin whose colour names its category counts as already reported. Off by default: a pin has no distance, and few colours are confirmed.",

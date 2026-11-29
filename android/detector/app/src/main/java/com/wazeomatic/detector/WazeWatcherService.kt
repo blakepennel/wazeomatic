@@ -32,12 +32,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * pipeline's ReportManager consults before it sends an event. New alerts go to logcat as
  * `WAZE_ALERT {json}` under tag [TAG].
  *
- * Report pins are drawn on Waze's map surface and are not in the tree. On Android 11 and later, while real Waze
- * is the active window and the reader is on, the service takes a screenshot every "waze_pins_s" seconds (0 = off;
- * the platform refuses two closer than about a second), searches a half-size copy for pins ([WazeVision]) and
- * drops it: no screenshot is stored, the buffer is closed and the bitmaps recycled. New pins go to
- * [WazeAlerts.shared] and to logcat as `WAZE_PIN {json}`, and to the drive log of a run in progress; one
- * `WAZE_SHOT` debug line per screenshot gives its cost. Older Android versions find no pins.
+ * Report pins are drawn on Waze's map surface and are not in the tree. On Android 11 and later, during a detector
+ * run ([DriveLog.current] set), while real Waze is the active window, the screen is on and the reader is on, the
+ * service takes a screenshot every "waze_pins_s" seconds (0 = off; 1 to 60, [WazeVision.pinIntervalMs]: the
+ * platform refuses two closer than about a second), searches a half-size copy for pins ([WazeVision]) and drops
+ * it: no screenshot is stored, the buffer is closed and the bitmaps recycled. A screenshot holds the whole
+ * screen (status bar, notifications, anything beside or over Waze), which is why the loop runs only during a run.
+ * New pins go to [WazeAlerts.shared], to logcat as `WAZE_PIN {json}` and to the run's drive log; one `WAZE_SHOT`
+ * debug line per screenshot gives its cost. Older Android versions find no pins.
  *
  * The user switches it on under Settings > Accessibility; the "waze_reader" setting turns the check off
  * without touching the system setting.
@@ -97,25 +99,30 @@ class WazeWatcherService : AccessibilityService() {
         return enabledCache
     }
 
-    /** Starts the screenshot loop if it is not running; it stops itself when Waze is no longer in front. */
+    /**
+     * Starts the screenshot loop if it is not running and a detector run is going; it stops itself when Waze is no
+     * longer in front or the run ends.
+     */
     private fun startPins() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pinLoopPosted || pinsS <= 0f) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pinLoopPosted) return
+        val every = WazeVision.pinIntervalMs(pinsS)
+        if (every <= 0L || DriveLog.current == null) return
         pinLoopPosted = true
-        handler.postDelayed(pinRunnable, intervalMs())
+        handler.postDelayed(pinRunnable, every)
     }
-
-    private fun intervalMs(): Long = (maxOf(pinsS, MIN_PINS_S) * 1000).toLong()
 
     private fun pinTick() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        if (!readerEnabled() || pinsS <= 0f || !wazeInFront()) {
+        val on = readerEnabled()                  // also re-reads waze_pins_s
+        val every = WazeVision.pinIntervalMs(pinsS)
+        if (!on || every <= 0L || DriveLog.current == null || !wazeInFront()) {
             pixels = null
             return
         }
         val interactive = try { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive } catch (e: Exception) { true }
         if (interactive && shotBusy.compareAndSet(false, true)) shoot()
         pinLoopPosted = true
-        handler.postDelayed(pinRunnable, intervalMs())
+        handler.postDelayed(pinRunnable, every)
     }
 
     /** Real Waze, not the mock: the active window's package. */
@@ -173,7 +180,7 @@ class WazeWatcherService : AccessibilityService() {
             val pins = WazeVision.screenPins(px, w, h)
             val searched = SystemClock.elapsedRealtimeNanos()
             shots++
-            for (p in WazeAlerts.shared.updatePins(pins, w)) {
+            for (p in WazeAlerts.shared.updatePins(pins, minOf(w, h))) {
                 Log.i(TAG, "WAZE_PIN ${p.toJson()}")
                 DriveLog.current?.wazePin(p, w, h)
             }
@@ -244,8 +251,6 @@ class WazeWatcherService : AccessibilityService() {
         private const val MAX_DEPTH = 40
         private const val MAX_NODES = 1500
         private const val MAX_UNKNOWN = 200
-        /** The platform refuses screenshots closer than about a second (ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT). */
-        private const val MIN_PINS_S = 1f
 
         @Volatile var connected = false
             private set

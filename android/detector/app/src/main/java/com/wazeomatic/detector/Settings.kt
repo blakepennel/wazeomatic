@@ -225,7 +225,7 @@ data class Settings(
             wazeReader = z("waze_reader", wazeReader),
             wazeSkipM = f("waze_skip_m", wazeSkipM),
             wazeSkipS = f("waze_skip_s", wazeSkipS),
-            wazePinsS = f("waze_pins_s", wazePinsS).coerceIn(0f, 60f),
+            wazePinsS = acceptedPinsS(f("waze_pins_s", wazePinsS), wazePinsS),
             wazePinSkip = z("waze_pin_skip", wazePinSkip),
             lightGuard = z("light_guard", lightGuard),
             vehicleClassifier = z("vehicle_classifier", vehicleClassifier),
@@ -274,6 +274,14 @@ data class Settings(
             if (t.any { it.isWhitespace() }) return "No spaces"
             return if (t.length >= 8) null else "At least 8 characters"
         }
+
+        /**
+         * A waze_pins_s value as kept: within 0..60 s. One that is not a finite number ("NaN", "Infinity") keeps
+         * [current], like any other value that does not read as a number; a NaN would otherwise get past the
+         * clamp and run the screenshot loop with no pause.
+         */
+        fun acceptedPinsS(value: Float, current: Float): Float =
+            if (value.isFinite()) value.coerceIn(0f, WazeVision.MAX_PINS_S) else current
 
         /**
          * A tcp_token extra, trimmed ("" turns the token off); one [tokenError] refuses is logged and [current] kept.
@@ -392,7 +400,7 @@ data class Settings(
                 wazeReader = p.getBoolean("waze_reader", d.wazeReader),
                 wazeSkipM = p.getFloat("waze_skip_m", d.wazeSkipM),
                 wazeSkipS = p.getFloat("waze_skip_s", d.wazeSkipS),
-                wazePinsS = p.getFloat("waze_pins_s", d.wazePinsS),
+                wazePinsS = acceptedPinsS(p.getFloat("waze_pins_s", d.wazePinsS), d.wazePinsS),
                 wazePinSkip = p.getBoolean("waze_pin_skip", d.wazePinSkip),
                 lightGuard = p.getBoolean("light_guard", d.lightGuard),
                 vehicleClassifier = p.getBoolean("vehicle_classifier", d.vehicleClassifier),

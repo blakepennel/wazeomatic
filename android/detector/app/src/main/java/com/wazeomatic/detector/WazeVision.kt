@@ -41,7 +41,10 @@ data class WazePin(
 object WazeVision {
     /** A rim pixel: every channel at least this. */
     const val WHITE_MIN = 236
-    /** Disc radius in px on a 1080-wide screen; scaled by width / 1080. */
+    /**
+     * Disc radius in px on a screen whose short side is 1080 px; scaled by the short side / 1080, so a landscape
+     * screenshot (2400 x 1080) gets the same window as a portrait one: Waze draws a pin at a fixed size in dp.
+     */
     const val MIN_R = 18
     const val MAX_R = 80
     /** Disc area / circle area: a disc, not a letter or a road gap. */
@@ -58,6 +61,20 @@ object WazeVision {
     const val TOP_FRAC = 0.04
     /** [screenPins] searches a copy this many times smaller in each direction. */
     const val FACTOR = 2
+    /**
+     * Seconds between two pin screenshots (waze_pins_s): Android refuses two less than about a second apart
+     * (ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT), and the setting stops at 60.
+     */
+    const val MIN_PINS_S = 1f
+    const val MAX_PINS_S = 60f
+
+    /**
+     * Milliseconds between two pin screenshots for a waze_pins_s value: 0 (off) for 0, a negative value or one
+     * that is not a finite number (a NaN would post the loop with no delay), else the value kept within
+     * [MIN_PINS_S]..[MAX_PINS_S] seconds. Twin of waze_vision.pins_interval_s.
+     */
+    fun pinIntervalMs(pinsS: Float): Long =
+        if (!pinsS.isFinite() || pinsS <= 0f) 0L else (pinsS.coerceIn(MIN_PINS_S, MAX_PINS_S) * 1000f).toLong()
 
     /** Disc colour to category, only what real cards confirmed (waze_vision.FILL_KIND). */
     val FILL_KIND: Map<String, String> = mapOf("orange" to "closure", "yellow" to "hazard")
@@ -87,7 +104,8 @@ object WazeVision {
 
     /**
      * Pins in [img], rows [top, bottom). [white] is the rim mask, row major like the image (every channel at
-     * least [WHITE_MIN] when null). Radii scale with the image width over 1080. See find_pins in waze_vision.py.
+     * least [WHITE_MIN] when null). Radii scale with the image's short side over 1080 (its width in portrait,
+     * its height in landscape). See find_pins in waze_vision.py.
      */
     fun findPins(img: RgbImage, top: Int = 0, bottom: Int = img.height, white: BooleanArray? = null): List<WazePin> {
         val w = img.width
@@ -99,7 +117,7 @@ object WazeVision {
         // the band's own arrays: rim mask and pixels, so every index below is band-relative
         val wb = BooleanArray(n) { white?.get(t * w + it) ?: isWhite(img.argb[t * w + it]) }
         val px = IntArray(n) { img.argb[t * w + it] }
-        val scale = w / 1080.0
+        val scale = min(w, img.height) / 1080.0
         val lo = MIN_R * scale
         val hi = MAX_R * scale
         val labels = IntArray(n)

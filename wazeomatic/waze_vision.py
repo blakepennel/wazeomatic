@@ -24,7 +24,9 @@ except ImportError:  # pragma: no cover
     cv2 = None
 
 WHITE_MIN = 236          # a rim pixel: every channel at least this
-MIN_R, MAX_R = 18, 80    # disc radius in px on a 1080-wide screen; scaled by width / 1080
+# disc radius in px on a screen whose short side is 1080 px; scaled by the short side / 1080, so a landscape
+# screenshot (2400 x 1080) gets the same window as a portrait one: Waze draws a pin at a fixed size in dp
+MIN_R, MAX_R = 18, 80
 MIN_FILL = 0.72          # disc area / circle area: a disc, not a letter or a road gap
 MIN_RIM = 0.55           # share of a thin ring just outside the disc that is white
 MIN_SAT = 90             # median HSV saturation of the disc: a coloured fill, not grey map
@@ -32,6 +34,9 @@ ICON_RED = 0.12          # share of red pixels in the middle of a yellow disc: a
 MIN_BAND_PX = 20         # coloured pixels needed in the band just inside the rim
 TOP_FRAC = 0.04          # screen_pins skips this share of the rows at the top: the status bar
 FACTOR = 2               # screen_pins searches a copy this many times smaller in each direction
+# seconds between two pin screenshots (waze_pins_s, --waze-pins): Android refuses two less than about a second
+# apart, and the phone's setting stops at 60
+MIN_PINS_S, MAX_PINS_S = 1.0, 60.0
 
 # Disc colour to category, from the pins seen on real Waze 5.28 (each one opened to read its card):
 #   orange disc, barrier icon           -> "Closed turn" (a closure, not a hazard)
@@ -66,6 +71,19 @@ class Pin:
                 "kind": self.kind, "score": round(self.score, 3), **self.extra}
 
 
+def pins_interval_s(pins_s) -> float:
+    """Seconds between two pin screenshots for a waze_pins_s / --waze-pins value: 0.0 (off) for 0, a negative
+    value or one that is not a finite number (a NaN would run the loop with no pause), else the value kept within
+    MIN_PINS_S..MAX_PINS_S. Twin of WazeVision.pinIntervalMs."""
+    try:
+        v = float(pins_s)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(v) or v <= 0:
+        return 0.0
+    return min(max(v, MIN_PINS_S), MAX_PINS_S)
+
+
 def fill_family(h: int, s: int, v: int) -> str:
     """OpenCV hue (0..179) to a colour family name."""
     if s < MIN_SAT:
@@ -88,7 +106,8 @@ def fill_family(h: int, s: int, v: int) -> str:
 def find_pins(bgr: np.ndarray, top: int = 0, bottom: int | None = None,
               white: np.ndarray | None = None) -> list[Pin]:
     """Pins in a BGR image. ``top``/``bottom`` limit the search to the map band (rows); ``white`` is the rim
-    mask (every channel at least WHITE_MIN when not given). Radii scale with the image width over 1080.
+    mask (every channel at least WHITE_MIN when not given). Radii scale with the image's short side over 1080
+    (its width in portrait, its height in landscape).
 
     A pin's disc is a 4-connected patch of non-white pixels walled in by white. For each such patch: the
     patch plus what it encloses (white parts of the icon) is the disc; the white pixels next to it are the
@@ -106,7 +125,7 @@ def find_pins(bgr: np.ndarray, top: int = 0, bottom: int | None = None,
     band = np.ascontiguousarray(bgr[top:bottom])
     wb = (band.min(axis=2) >= WHITE_MIN) if white is None else np.asarray(white[top:bottom], bool)
     hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
-    scale = w / 1080.0
+    scale = min(w, h) / 1080.0
     lo, hi = MIN_R * scale, MAX_R * scale
     n, labels, stats, _ = cv2.connectedComponentsWithStats((~wb).astype(np.uint8), connectivity=4)
     pins: list[Pin] = []

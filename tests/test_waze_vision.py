@@ -2,7 +2,7 @@
 same way in both, so both sides expect the same numbers."""
 import numpy as np
 
-from wazeomatic.waze_vision import downscale, fill_family, find_pins, screen_pins
+from wazeomatic.waze_vision import downscale, fill_family, find_pins, pins_interval_s, screen_pins
 
 WHITE = (255, 255, 255)
 YELLOW = (0, 200, 255)   # BGR; hue 24, real Waze's is 23
@@ -107,6 +107,40 @@ def test_scales_with_screen_width():
     assert _got(screen_pins(im)) == [(361, 801, 32, "yellow", (24, 255, 255), "hazard", "dark")]
 
 
+def _landscape_map_with_pins():
+    """The pins of _map_with_pins on a landscape screen (2400 x 1080), x and y swapped."""
+    im = _canvas(2400, 1080)
+    _pin(im, 900, 300, YELLOW, icon=DARK_ICON)
+    _pin(im, 900, 700, YELLOW, icon=RED_ICON)
+    _pin(im, 1400, 500, ORANGE, icon=CLOSURE_ICON)
+    _disc(im, 1600, 800, 40, (200, 120, 40))
+    _ring(im, 1900, 500, 120, WHITE)
+    return im
+
+
+def test_landscape_scales_with_the_short_side():
+    # twin of landscapeScalesWithTheShortSide: Waze draws a pin at the same size in either orientation, so the
+    # radius window follows the short side; scaled by the width (2400 / 1080) these pins were all missed
+    im = _landscape_map_with_pins()
+    pins = find_pins(im)
+    assert _got(pins) == [(900, 300, 46, "yellow", (24, 255, 255), "hazard", "dark"),
+                          (1400, 500, 46, "orange", (9, 194, 250), "closure", None),
+                          (900, 700, 46, "yellow", (24, 255, 255), "hazard", "vehicle")]
+    assert [p.extra["icon_red"] for p in pins] == [0.0, 0.253, 0.253]
+    assert _got(screen_pins(im)) == [(901, 301, 46, "yellow", (24, 255, 255), "hazard", "dark"),
+                                     (1401, 501, 46, "orange", (9, 194, 250), "closure", None),
+                                     (901, 701, 46, "yellow", (24, 255, 255), "hazard", "vehicle")]
+
+
+def test_pins_interval_is_off_for_zero_negative_or_not_a_number():
+    # twin of pinIntervalIsOffForZeroNegativeOrNotANumber: a NaN would run the screenshot loop with no pause
+    assert pins_interval_s(3) == 3.0
+    assert pins_interval_s(0.2) == 1.0          # the platform refuses two screenshots closer than a second
+    assert pins_interval_s(120) == 60.0
+    for off in (0, -1, float("nan"), float("inf"), float("-inf"), None, "x"):
+        assert pins_interval_s(off) == 0.0, off
+
+
 def test_red_disc_hue_wraps_around_zero():
     im = _canvas(1080, 2400)
     _pin(im, 500, 1000, (0, 10, 255))                    # hue 1
@@ -177,3 +211,31 @@ def test_the_adb_reader_searches_screenshots_of_real_waze_only():
     assert got == [(301, 901, "yellow", 1080, 2400), (701, 901, "yellow", 1080, 2400),
                    (501, 1401, "orange", 1080, 2400)]
     assert len(reader.pins_once()) == 3 and len(got) == 3 and reader.shots == 2
+
+
+def test_the_adb_reader_takes_no_screenshot_under_the_shade_or_with_the_screen_off():
+    # a screenshot holds the whole screen: none while the notification shade or the lock screen has the focus
+    # (the focused app is still Waze under it, which is all the alert read needs) or while the screen is off
+    from wazeomatic.waze_reader import AdbWazeReader, WazeAlerts
+    state = {"window": "  mCurrentFocus=Window{9a1b2c3 u0 NotificationShade}\n"
+                       "  mFocusedApp=ActivityRecord{4d5e6f7 u0 com.waze/.FreeMapAppActivity t12}",
+             "power": "  mWakefulness=Awake"}
+    calls = []
+
+    def run(*args, timeout=10.0, binary=False):
+        calls.append(args)
+        if args[:3] == ("shell", "dumpsys", "window"):
+            return state["window"]
+        if args[:3] == ("shell", "dumpsys", "power"):
+            return state["power"]
+        raise AssertionError(f"not expected: {args}")
+
+    reader = AdbWazeReader(WazeAlerts(), pins_s=3.0)
+    reader._run = run
+    assert reader.foreground_package() == "com.waze" and reader.focused_package() == ""
+    assert reader.pins_once() is None
+    state["window"] = "  mCurrentFocus=Window{1 u0 com.waze/com.waze.FreeMapAppActivity}"
+    for asleep in ("Asleep", "Dozing"):
+        state["power"] = "  mWakefulness=" + asleep
+        assert reader.screen_on() is False and reader.pins_once() is None
+    assert reader.shots == 0 and not any(a[0] == "exec-out" for a in calls)

@@ -98,6 +98,27 @@ def test_phone_waze_pin_settings_match_the_desktop():
     assert '"waze_pins_s"' in keys and '"waze_pin_skip"' in keys
 
 
+def test_waze_pin_interval_limits_match_the_phone():
+    # the screenshot interval stays within 1..60 s on both sides (WazeVision.pinIntervalMs, pins_interval_s), and a
+    # value that is not a finite number never reaches the loop: the phone keeps the value it had
+    # (Settings.acceptedPinsS), the command line refuses it
+    import re
+
+    from wazeomatic import waze_vision
+
+    kt = (ROOT / "android" / "detector" / "app" / "src" / "main" / "java" / "com" / "wazeomatic" / "detector"
+          / "WazeVision.kt").read_text(encoding="utf-8")
+    assert float(re.search(r"const val MIN_PINS_S = ([0-9.]+)f", kt).group(1)) == waze_vision.MIN_PINS_S == 1.0
+    assert float(re.search(r"const val MAX_PINS_S = ([0-9.]+)f", kt).group(1)) == waze_vision.MAX_PINS_S == 60.0
+    ap = run_video.build_parser()
+    for bad in ("nan", "inf", "-inf", "x"):
+        with pytest.raises(SystemExit):
+            ap.parse_args(["clip.mp4", "--waze-pins=" + bad])
+    assert ap.parse_args(["clip.mp4", "--waze-pins=120"]).waze_pins == 60.0
+    assert ap.parse_args(["clip.mp4", "--waze-pins=-1"]).waze_pins == 0.0
+    assert ap.parse_args(["clip.mp4", "--waze-pins=0.5"]).waze_pins == 0.5   # the loop waits at least 1 s
+
+
 def test_label_floor_only_raises_the_bar():
     cfg = ReportConfig(min_confidence=0.6, min_confidence_by_label={"pothole": 0.45}, global_cooldown_s=0)
     rm = ReportManager(cfg, clock=lambda: 1000.0)

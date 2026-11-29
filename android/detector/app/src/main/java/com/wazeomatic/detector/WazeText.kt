@@ -96,9 +96,12 @@ object WazeText {
         RegexOption.IGNORE_CASE,
     )
     private val REPORTED = Regex("reported", RegexOption.IGNORE_CASE)
-    /** A card titled as a closure is a Closure report (never automated), whatever its sub-line says. */
+    /**
+     * A card titled as a closure is a Closure report (never automated), whatever its sub-line says. "Left lane
+     * closed" is a Blocked lane report, not a closure, so "lane" is not in the list.
+     */
     private val CLOSURE_TITLE = Regex(
-        "^(closed|closure)\\b|\\b(road|street|lane|turn) closed$|^closure", RegexOption.IGNORE_CASE,
+        "^(closed|closure)\\b|\\b(road|street|turn) closed$|^closure", RegexOption.IGNORE_CASE,
     )
     /** Alert context without the bare distance: what makes an unclassified card worth logging. */
     private val WORDED_CONTEXT = Regex(
@@ -189,18 +192,37 @@ object WazeText {
     /**
      * Real Waze (5.28) shows an alert, both the one that pops up on the way and the one opened from a map pin,
      * in one "take-over" panel whose lines carry view ids: genTakeOverLine1 is the type ("Pothole"), Line2 the
-     * distance ("0.4 mi away"), Line3 the street, Line4 the sub-type, User the age and reporter. The panel's
-     * buttons (thumbs up and its count) are not part of the alert.
+     * distance ("0.4 mi away"), Line3 the street, Line4 the sub-type, User the age and reporter. The card keeps
+     * Line1, Line2, Line4 and the age only: the street and the reporter's name reach no log, and they cannot set
+     * the type (a street named "Police Plaza" is not a police alert). The panel's buttons (thumbs up and its
+     * count) and any other id are not part of the alert.
      */
     private val TAKEOVER_ID = Regex("TakeOver", RegexOption.IGNORE_CASE)
     private val TAKEOVER_SKIP = Regex("Button", RegexOption.IGNORE_CASE)
+    private val TAKEOVER_LINES = setOf(1, 2, 4)
     private val LINE_NO = Regex("Line(\\d+)")
+    private val TAKEOVER_USER = Regex("User", RegexOption.IGNORE_CASE)
+    private val BY_NAME = Regex("\\s*\\bby\\b.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
-    /** The texts of the take-over panel in reading order; buttons left out. */
-    fun takeoverCard(nodes: List<TextNode>): List<String> =
-        nodes.filter { TAKEOVER_ID.containsMatchIn(it.id) && !TAKEOVER_SKIP.containsMatchIn(it.id) }
-            .sortedWith(compareBy<TextNode>({ LINE_NO.find(it.id)?.groupValues?.get(1)?.toInt() ?: 99 }, { it.id }))
-            .map { it.text }
+    /** The User line without the reporter: "2 days ago by someone" -> "2 days ago" (waze_reader.takeover_age). */
+    fun takeoverAge(text: String): String = BY_NAME.replace(text, "").trim()
+
+    /**
+     * The alert's texts from the take-over panel: Line1, Line2 and Line4 in line order, then the age from the
+     * User line. The street (Line3), the reporter's name, the buttons and any other id are left out.
+     */
+    fun takeoverCard(nodes: List<TextNode>): List<String> {
+        val kept = nodes.filter { TAKEOVER_ID.containsMatchIn(it.id) && !TAKEOVER_SKIP.containsMatchIn(it.id) }
+        val lines = kept.mapNotNull { n -> LINE_NO.find(n.id)?.groupValues?.get(1)?.toIntOrNull()?.let { it to n } }
+            .filter { it.first in TAKEOVER_LINES }
+            .sortedWith(compareBy<Pair<Int, TextNode>>({ it.first }, { it.second.id }))
+            .map { it.second.text }
+        val ages = kept.filter { LINE_NO.find(it.id) == null && TAKEOVER_USER.containsMatchIn(it.id) }
+            .sortedBy { it.id }
+            .map { takeoverAge(it.text) }
+            .filter { it.isNotEmpty() }
+        return lines + ages
+    }
 
     /**
      * Does an alert of [alertKey] already stand for an event of [eventKey]? Same key, always. Traffic and
@@ -286,14 +308,15 @@ class WazeAlerts(
     }
 
     /**
-     * Merge the pins found in one screenshot [width] pixels wide. Returns the pins that are new: no pin of the
-     * same fill and icon within max(3 r, 15 % of the width) in the previous screenshot (the map moves between two).
+     * Merge the pins found in one screenshot whose short side is [side] pixels. Returns the pins that are new: no
+     * pin of the same fill and icon within max(3 r, 15 % of the short side) in the previous screenshot (the map
+     * moves between two).
      */
-    fun updatePins(pins: List<WazePin>, width: Int): List<WazePin> {
+    fun updatePins(pins: List<WazePin>, side: Int): List<WazePin> {
         val now = clock()
         synchronized(lock) {
             expire(now)
-            val new = pins.filter { p -> lastPins.none { q -> q.fill == p.fill && q.icon == p.icon && samePin(p, q, width) } }
+            val new = pins.filter { p -> lastPins.none { q -> q.fill == p.fill && q.icon == p.icon && samePin(p, q, side) } }
             lastPins = pins
             pinsSeenAt = now
             for (p in pins) p.kind?.let { pinSeen[it] = now }
@@ -371,9 +394,12 @@ class WazeAlerts(
         /** The process-wide instance: WazeWatcherService writes it, the detector's ReportManager reads it. */
         val shared = WazeAlerts()
 
-        /** Two finds in consecutive screenshots that are one pin (waze_reader._same_pin). */
-        fun samePin(p: WazePin, q: WazePin, width: Int): Boolean {
-            val tol = max(3.0 * max(p.r, q.r), 0.15 * width)
+        /**
+         * Two finds in consecutive screenshots that are one pin (waze_reader._same_pin); [side] is the screen's
+         * short side in pixels, so the tolerance is the same in portrait and in landscape.
+         */
+        fun samePin(p: WazePin, q: WazePin, side: Int): Boolean {
+            val tol = max(3.0 * max(p.r, q.r), 0.15 * side)
             val dx = (p.x - q.x).toDouble()
             val dy = (p.y - q.y).toDouble()
             return dx * dx + dy * dy <= tol * tol

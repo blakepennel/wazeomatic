@@ -147,7 +147,7 @@ class WazeTextTest {
         val a = pin(300, 900)
         assertEquals(listOf(a), w.updatePins(listOf(a), 1080))
         assertEquals(5.0, w.pinsSeenAt, 0.0)
-        val moved = pin(400, 950)                 // the map moved 112 px, within 15 % of the width: the same pin
+        val moved = pin(400, 950)                 // the map moved 112 px, within 15 % of the short side: the same pin
         val other = pin(400, 950, "orange", "closure", null)
         val far = pin(400, 1400)                  // 450 px further down: another pin
         assertEquals(listOf(other, far), w.updatePins(listOf(moved, other, far), 1080))
@@ -251,22 +251,38 @@ class WazeTextTest {
         assertNull(w.covering("POLICE", maxAge = 1000.0))
     }
 
-    /** Real Waze's alert panel: texts with com.waze:id/genTakeOver* ids (street, age, reporter invented). */
-    private fun takeover(line1: String, line4: String) = listOf(
+    /**
+     * Real Waze's alert panel: texts with com.waze:id/genTakeOver* ids (street, age, reporter invented). No Line4
+     * node when [line4] is null.
+     */
+    private fun takeover(line1: String, line4: String?, street: String = "Sample St", user: String = "2 days ago by Tester") = listOfNotNull(
         TextNode("1:05 h", 60, 200, 300, 250, "com.waze:id/navBarEta"),
-        TextNode(line4, 60, 1700, 1000, 1750, "com.waze:id/genTakeOverLine4"),
+        line4?.let { TextNode(it, 60, 1700, 1000, 1750, "com.waze:id/genTakeOverLine4") },
         TextNode(line1, 60, 1500, 1000, 1550, "com.waze:id/genTakeOverLine1"),
         TextNode("0.4 mi away", 60, 1560, 1000, 1610, "com.waze:id/genTakeOverLine2"),
-        TextNode("Sample St", 60, 1620, 1000, 1670, "com.waze:id/genTakeOverLine3"),
-        TextNode("2 days ago by Tester", 60, 1800, 1000, 1850, "com.waze:id/genTakeOverUser"),
+        TextNode(street, 60, 1620, 1000, 1670, "com.waze:id/genTakeOverLine3"),
+        TextNode(user, 60, 1800, 1000, 1850, "com.waze:id/genTakeOverUser"),
         TextNode("12", 900, 1500, 1000, 1550, "com.waze:id/genTakeOverRight1ButtonText"),
         TextNode("Not there", 60, 1900, 1000, 1950, "com.waze:id/genTakeOverRight3ButtonText"),
     )
 
     @Test
     fun takeoverCardOrdersLinesAndDropsButtons() {
-        assertEquals(listOf("Pothole", "0.4 mi away", "Sample St", "Pothole Detected", "2 days ago by Tester"),
-            WazeText.takeoverCard(takeover("Pothole", "Pothole Detected")))
+        // the street (Line3) and the reporter's name are left out, the age is kept; so is any other panel id
+        val icon = TextNode("Pothole icon", 60, 1500, 160, 1600, "com.waze:id/genTakeOverHazardIcon")
+        assertEquals(listOf("Pothole", "0.4 mi away", "Pothole Detected", "2 days ago"),
+            WazeText.takeoverCard(takeover("Pothole", "Pothole Detected") + icon))
+    }
+
+    @Test
+    fun takeoverAgeDropsTheReporter() {
+        // twin of test_takeover_age_drops_the_reporter
+        assertEquals("2 days ago", WazeText.takeoverAge("2 days ago by Tester"))
+        assertEquals("Reported 5 min ago", WazeText.takeoverAge("Reported 5 min ago BY A. Driver"))
+        assertEquals("1 hour ago", WazeText.takeoverAge("1 hour ago by\nTester"))
+        assertEquals("2 days ago", WazeText.takeoverAge("2 days ago by Bobby"))
+        assertEquals("3 min ago", WazeText.takeoverAge("3 min ago"))
+        assertEquals("", WazeText.takeoverAge("by Tester"))
     }
 
     @Test
@@ -274,7 +290,22 @@ class WazeTextTest {
         val screen = WazeText.parseNodes("com.waze", takeover("Pothole", "Pothole Detected"), now = 0.0)
         assertEquals(listOf("HAZARD_ON_ROAD_POTHOLE"), screen.alerts.map { it.hazardType })
         assertEquals(643.7, screen.alerts[0].distanceM!!, 1.0)
+        assertEquals("Pothole · 0.4 mi away · Pothole Detected · 2 days ago", screen.alerts[0].text)
         assertTrue(screen.unknown.isEmpty())
+    }
+
+    @Test
+    fun streetAndReporterNameNeverSetTheTypeOrReachTheLog() {
+        // twin of test_street_and_reporter_name_never_set_the_type_or_reach_the_log: a street named "Police Plaza"
+        // is no police alert, and a reporter named like a crash is no crash; neither is in the text that is logged
+        val unknown = WazeText.parseNodes("com.waze",
+            takeover("Speed camera", null, street = "Police Plaza", user = "2 days ago by Crash Tester"), now = 0.0)
+        assertTrue(unknown.alerts.isEmpty())
+        assertEquals(listOf("Speed camera · 0.4 mi away · 2 days ago"), unknown.unknown)
+        val hazard = WazeText.parseNodes("com.waze",
+            takeover("Hazard", "Object on road", street = "Police Plaza", user = "1 hour ago by Crash Tester"), now = 0.0)
+        assertEquals(listOf("HAZARD_ON_ROAD_OBJECT" to "Hazard · 0.4 mi away · Object on road · 1 hour ago"),
+            hazard.alerts.map { it.hazardType to it.text })
     }
 
     @Test
@@ -282,5 +313,33 @@ class WazeTextTest {
         val screen = WazeText.parseNodes("com.waze", takeover("Closed turn", "Construction - Please report when open"), now = 0.0)
         assertTrue(screen.alerts.isEmpty())
         assertTrue(screen.unknown.isEmpty())
+    }
+
+    @Test
+    fun blockedLaneCardsAreNotClosures() {
+        // twin of test_blocked_lane_cards_are_not_closures: "Left lane closed" is a Blocked lane report, which the app makes
+        for (side in listOf("Left", "Center", "Right")) {
+            val alerts = WazeText.parseCards(listOf(listOf("$side lane closed", "0.3 mi", "Reported 2 min ago")), now = 0.0)
+            assertEquals(side, listOf("BLOCKED_LANE_${side.uppercase()}"), alerts.map { it.hazardType })
+        }
+        for (title in listOf("Closed turn", "Road closed", "Street closed", "Turn closed", "Closure")) {
+            val (alerts, unknown) = WazeText.parseCardsAndUnknown(listOf(listOf(title, "0.3 mi", "Reported 2 min ago")), 0.0)
+            assertTrue(title, alerts.isEmpty() && unknown.isEmpty())
+        }
+    }
+
+    @Test
+    fun aLaneCardConfirmsTheBlockedLaneReport() {
+        // twin of test_a_lane_card_confirms_the_blocked_lane_report: the card on screen holds back the same report from the Pi
+        now = 0.0
+        val nodes = mockNodes.map { if (it.text == "Police") it.copy(text = "Left lane closed") else it }
+        val screen = WazeText.parseNodes("com.wazeomatic.mockwaze", nodes, now = 0.0)
+        assertEquals(listOf("BLOCKED_LANE_LEFT"), screen.alerts.map { it.hazardType })
+        val w = WazeAlerts(clock = { now })
+        w.update(screen)
+        val m = ReportManager(ReportConfig(), "phone", waze = w) { now }
+        assertEquals(Admit.CONFIRMED, m.admit(HazardEvent("BLOCKED_LANE_LEFT", 0.9, source = "pi")))
+        assertEquals("BLOCKED_LANE_LEFT", m.confirmations[0].waze.hazardType)
+        assertEquals(Admit.SENT, ReportManager(ReportConfig(), "phone") { now }.admit(HazardEvent("BLOCKED_LANE_LEFT", 0.9)))
     }
 }

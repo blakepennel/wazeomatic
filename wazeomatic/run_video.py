@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import signal
 import sys
@@ -39,6 +40,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def parse_res(s: str) -> tuple[int, int]:
     w, h = (int(v) for v in s.lower().split("x"))
     return w, h
+
+
+def parse_pins_s(s: str) -> float:
+    """--waze-pins: seconds kept within 0..60 like the phone's waze_pins_s (Settings.acceptedPinsS); a value that
+    is not a finite number is refused, as one that is not a number at all."""
+    v = float(s)
+    if not math.isfinite(v):
+        raise argparse.ArgumentTypeError(f"not a finite number of seconds: {s!r}")
+    return min(max(v, 0.0), 60.0)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -104,9 +114,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a Waze alert shown at most this far ahead counts as already reported")
     ap.add_argument("--waze-skip-s", type=float, default=120.0,
                     help="a Waze alert on screen at most this long ago counts as already reported")
-    ap.add_argument("--waze-pins", type=float, default=3.0, metavar="SECONDS",
-                    help="with --waze-reader: search a screenshot of real Waze for report pins this often, read "
-                         "only and never stored (0 = off; the phone's waze_pins_s)")
+    ap.add_argument("--waze-pins", type=parse_pins_s, default=3.0, metavar="SECONDS",
+                    help="with --waze-reader: while real Waze has the focus and the screen is on, search a "
+                         "screenshot of the whole screen for report pins this often (1 to 60), read only and never "
+                         "stored (0 = off; the phone's waze_pins_s)")
     ap.add_argument("--waze-pin-skip", action="store_true",
                     help="a Waze map pin of a known category counts as already reported too (waze_pin_skip)")
     # output

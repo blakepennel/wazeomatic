@@ -117,6 +117,47 @@ class WazeVisionTest {
         assertEquals(listOf(Got(361, 801, 32, "yellow", listOf(24, 255, 255), "hazard", "dark")), got(screen(img)))
     }
 
+    /** The pins of [mapWithPins] on a landscape screen (2400 x 1080), x and y swapped. */
+    private fun landscapeMapWithPins(): RgbImage {
+        val img = canvas(2400, 1080)
+        pin(img, 900, 300, yellow, icon = darkIcon)
+        pin(img, 900, 700, yellow, icon = redIcon)
+        pin(img, 1400, 500, orange, icon = closureIcon)
+        disc(img, 1600, 800, 40, Triple(40, 120, 200))
+        ring(img, 1900, 500, 120, white)
+        return img
+    }
+
+    @Test
+    fun landscapeScalesWithTheShortSide() {
+        // twin of test_landscape_scales_with_the_short_side: Waze draws a pin at the same size in either orientation,
+        // so the radius window follows the short side; scaled by the width (2400 / 1080) these pins were all missed
+        val img = landscapeMapWithPins()
+        val pins = WazeVision.findPins(img)
+        assertEquals(listOf(
+            Got(900, 300, 46, "yellow", listOf(24, 255, 255), "hazard", "dark"),
+            Got(1400, 500, 46, "orange", listOf(9, 194, 250), "closure", null),
+            Got(900, 700, 46, "yellow", listOf(24, 255, 255), "hazard", "vehicle"),
+        ), got(pins))
+        assertEquals(listOf(0.0, 0.253, 0.253), pins.map { Math.round(it.iconRed!! * 1000) / 1000.0 })
+        assertEquals(listOf(
+            Got(901, 301, 46, "yellow", listOf(24, 255, 255), "hazard", "dark"),
+            Got(1401, 501, 46, "orange", listOf(9, 194, 250), "closure", null),
+            Got(901, 701, 46, "yellow", listOf(24, 255, 255), "hazard", "vehicle"),
+        ), got(screen(img)))
+    }
+
+    @Test
+    fun pinIntervalIsOffForZeroNegativeOrNotANumber() {
+        // twin of test_pins_interval_is_off_for_zero_negative_or_not_a_number: a NaN would post the loop with no delay
+        assertEquals(3000L, WazeVision.pinIntervalMs(3f))
+        assertEquals(1000L, WazeVision.pinIntervalMs(0.2f))     // the platform refuses two screenshots closer than a second
+        assertEquals(60000L, WazeVision.pinIntervalMs(120f))
+        for (off in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertEquals("$off", 0L, WazeVision.pinIntervalMs(off))
+        }
+    }
+
     @Test
     fun redDiscHueWrapsAroundZero() {
         val img = canvas(1080, 2400)

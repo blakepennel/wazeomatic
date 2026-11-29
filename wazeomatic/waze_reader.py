@@ -150,7 +150,8 @@ def parse_cards(cards: Iterable[list[str]], now: Optional[float] = None) -> list
 
 # A card titled as a closure ("Closed turn", "Road closed") is a Closure report, which is never automated
 # (schema.NOT_AUTOMATED); its sub-line often says "Construction", which must not make it a construction alert.
-CLOSURE_TITLE = re.compile(r"^(closed|closure)\b|\b(road|street|lane|turn) closed$|^closure", re.I)
+# "Left lane closed" is a Blocked lane report, not a closure, so "lane" is not in the list.
+CLOSURE_TITLE = re.compile(r"^(closed|closure)\b|\b(road|street|turn) closed$|^closure", re.I)
 
 # alert context without the bare distance: what makes an unclassified card worth logging
 _WORDED_CONTEXT = re.compile(r"reported|ahead|still there|\bago\b|\bthanks\b|not there|on your route", re.I)
@@ -188,18 +189,40 @@ _BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 # Real Waze (5.28) shows an alert, both the one that pops up on the way and the one opened from a map pin, in
 # one "take-over" panel whose lines carry resource ids: genTakeOverLine1 is the type ("Pothole"), Line2 the
 # distance ("0.4 mi away"), Line3 the street, Line4 the sub-type ("Pothole Detected"), User the age and
-# reporter ("2 days ago by" and a user name). The panel's buttons (thumbs up and its count) are not part of the alert.
+# reporter ("2 days ago by" and a user name). The card keeps Line1, Line2, Line4 and the age only: the street
+# and the reporter's name reach no log, and they cannot set the type (a street named "Police Plaza" is not a
+# police alert). The panel's buttons (thumbs up and its count) and any other id are not part of the alert.
 TAKEOVER_ID = re.compile(r"TakeOver", re.I)
 TAKEOVER_SKIP = re.compile(r"Button", re.I)
+TAKEOVER_LINES = (1, 2, 4)
+_LINE_NO = re.compile(r"Line(\d+)")
+_TAKEOVER_USER = re.compile(r"User", re.I)
+_BY_NAME = re.compile(r"\s*\bby\b.*$", re.I | re.S)
+
+
+def takeover_age(text: str) -> str:
+    """The User line without the reporter: '2 days ago by someone' -> '2 days ago'."""
+    return _BY_NAME.sub("", text).strip()
 
 
 def takeover_card(nodes: list[tuple[str, str]]) -> list[str]:
-    """The texts of the take-over panel in reading order, from (resource id, text) pairs; buttons left out."""
-    def order(item: tuple[str, str]) -> tuple[int, str]:
-        rid = item[0]
-        m = re.search(r"Line(\d+)", rid)
-        return (int(m.group(1)) if m else 99, rid)
-    return [t for rid, t in sorted(nodes, key=order) if TAKEOVER_ID.search(rid) and not TAKEOVER_SKIP.search(rid)]
+    """The alert's texts from the take-over panel's (resource id, text) pairs: Line1, Line2 and Line4 in line
+    order, then the age from the User line. The street (Line3), the reporter's name, the buttons and any other
+    id are left out (twin of WazeText.takeoverCard)."""
+    lines, ages = [], []
+    for rid, text in nodes:
+        if not TAKEOVER_ID.search(rid) or TAKEOVER_SKIP.search(rid):
+            continue
+        m = _LINE_NO.search(rid)
+        if m:
+            if int(m.group(1)) in TAKEOVER_LINES:
+                lines.append((int(m.group(1)), rid, text))
+        elif _TAKEOVER_USER.search(rid):
+            age = takeover_age(text)
+            if age:
+                ages.append((rid, age))
+    return ([t for _, _, t in sorted(lines, key=lambda x: (x[0], x[1]))]
+            + [a for _, a in sorted(ages, key=lambda x: x[0])])
 
 
 def parse_uiautomator_xml(xml: str, now: Optional[float] = None) -> WazeScreen:
@@ -261,9 +284,10 @@ def _same_report(alert_key: str, event_key: str) -> bool:
     return a.waze_category in ("Traffic", "Bad weather", "Police", "Crash")
 
 
-def _same_pin(p, q, width: int) -> bool:
-    """Two finds in consecutive screenshots that are one pin (WazeAlerts.samePin)."""
-    tol = max(3.0 * max(p.r, q.r), 0.15 * width)
+def _same_pin(p, q, side: int) -> bool:
+    """Two finds in consecutive screenshots that are one pin (WazeAlerts.samePin); ``side`` is the screen's short
+    side in pixels, so the tolerance is the same in portrait and in landscape."""
+    tol = max(3.0 * max(p.r, q.r), 0.15 * side)
     return (p.x - q.x) ** 2 + (p.y - q.y) ** 2 <= tol * tol
 
 
@@ -308,14 +332,14 @@ class WazeAlerts:
                     new.append(a)
         return new
 
-    def update_pins(self, pins: list, width: int) -> list:
-        """Merge the pins (waze_vision.Pin) found in one screenshot ``width`` pixels wide. Returns the pins that
-        are new: no pin of the same fill and icon within max(3 r, 15 % of the width) in the previous screenshot
-        (the map moves between two)."""
+    def update_pins(self, pins: list, side: int) -> list:
+        """Merge the pins (waze_vision.Pin) found in one screenshot whose short side is ``side`` pixels. Returns
+        the pins that are new: no pin of the same fill and icon within max(3 r, 15 % of the short side) in the
+        previous screenshot (the map moves between two)."""
         now = self.clock()
         with self._lock:
             self._expire(now)
-            new = [p for p in pins if not any(q.fill == p.fill and q.icon == p.icon and _same_pin(p, q, width)
+            new = [p for p in pins if not any(q.fill == p.fill and q.icon == p.icon and _same_pin(p, q, side)
                                               for q in self._last_pins)]
             self._last_pins = list(pins)
             self.pins_seen_at = now
@@ -379,14 +403,19 @@ class WazeAlerts:
         return "Waze ahead: " + ", ".join(one(a) for a in items)
 
 
+_CURRENT_FOCUS = re.compile(r"mCurrentFocus=Window\{[^ ]+ [^ ]+ ([\w.]+)/")
+
+
 class AdbWazeReader:
     """Polls the screen of an adb device while Waze (or the mock) is in front. Read only: ``uiautomator dump``,
-    ``screencap`` and ``dumpsys window`` observe, nothing is injected. Runs in a daemon thread.
+    ``screencap``, ``dumpsys window`` and ``dumpsys power`` observe, nothing is injected. Runs in a daemon thread.
 
-    With ``pins_s`` > 0, while real Waze (not the mock) is in front, a screenshot is taken every ``pins_s``
-    seconds and searched for report pins (``waze_vision.screen_pins``), as WazeWatcherService does on the phone.
-    The image is decoded in memory and dropped; nothing is written to disk. New pins go to
-    ``WazeAlerts.update_pins`` and to ``on_pin(pin, width, height)``."""
+    With ``pins_s`` > 0, while real Waze (not the mock) has the input focus and the screen is on, a screenshot is
+    taken every ``pins_s`` seconds (1 to 60; ``waze_vision.pins_interval_s``) and searched for report pins
+    (``waze_vision.screen_pins``), as WazeWatcherService does on the phone. A screenshot holds the whole screen,
+    so none is taken while the notification shade or the lock screen covers Waze. The image is decoded in memory
+    and dropped; nothing is written to disk. New pins go to ``WazeAlerts.update_pins`` and to
+    ``on_pin(pin, width, height)``."""
 
     def __init__(self, alerts: WazeAlerts, serial: Optional[str] = None, adb: str = "adb",
                  interval_s: float = 2.0, on_new: Optional[Callable[[WazeAlert], None]] = None,
@@ -414,9 +443,20 @@ class AdbWazeReader:
 
     def foreground_package(self) -> str:
         out = self._run("shell", "dumpsys", "window", "displays")
-        m = re.search(r"mCurrentFocus=Window\{[^ ]+ [^ ]+ ([\w.]+)/", out) or \
-            re.search(r"mFocusedApp=.*? ([\w.]+)/", out)
+        m = _CURRENT_FOCUS.search(out) or re.search(r"mFocusedApp=.*? ([\w.]+)/", out)
         return m.group(1) if m else ""
+
+    def focused_package(self) -> str:
+        """The package of the window that has the input focus (mCurrentFocus), with no fallback to the focused
+        app: '' while a system window has the focus (``NotificationShade`` is the pulled-down shade and the lock
+        screen, and names no package) or nothing does. The focused app is still Waze under the shade."""
+        m = _CURRENT_FOCUS.search(self._run("shell", "dumpsys", "window", "displays"))
+        return m.group(1) if m else ""
+
+    def screen_on(self) -> bool:
+        """False when ``dumpsys power`` says the device is not awake (screen off, dozing); True when it cannot tell."""
+        m = re.search(r"mWakefulness=(\w+)", self._run("shell", "dumpsys", "power"))
+        return m is None or m.group(1) == "Awake"
 
     def read_once(self) -> Optional[WazeScreen]:
         if self.foreground_package() not in WAZE_PACKAGES:
@@ -435,9 +475,10 @@ class AdbWazeReader:
         return screen
 
     def pins_once(self) -> Optional[list]:
-        """One screenshot of real Waze searched for report pins; the new ones (``WazeAlerts.update_pins``) go to
-        ``on_pin``. Returns all pins found, or None when real Waze is not in front or the image is unreadable."""
-        if self.foreground_package() != WAZE_PACKAGES[0]:
+        """One screenshot, taken while real Waze has the focus, searched for report pins; the new ones
+        (``WazeAlerts.update_pins``) go to ``on_pin``. Returns all pins found, or None when real Waze does not have
+        the focus (the shade or the lock screen over it included), the screen is off, or the image is unreadable."""
+        if self.focused_package() != WAZE_PACKAGES[0] or not self.screen_on():
             return None
         from .waze_vision import cv2, screen_pins
         if cv2 is None:
@@ -452,28 +493,30 @@ class AdbWazeReader:
         pins = screen_pins(img)
         del img
         self.shots += 1
-        for p in self.alerts.update_pins(pins, w):
+        for p in self.alerts.update_pins(pins, min(w, h)):
             if self.on_pin:
                 self.on_pin(p, w, h)
         return pins
 
     def _loop(self) -> None:
+        from .waze_vision import pins_interval_s
         next_read = next_pins = 0.0
         while not self._stop.is_set():
             now = time.monotonic()
+            pins_every = pins_interval_s(self.pins_s)   # 0 = off, also for a NaN or a negative value
             if now >= next_read:
                 next_read = now + self.interval_s
                 try:
                     self.read_once()
                 except Exception:  # noqa: BLE001 - a missed read is not fatal; the counter shows it
                     self.errors += 1
-            if self.pins_s > 0 and now >= next_pins:
-                next_pins = now + max(self.pins_s, 1.0)
+            if pins_every > 0 and now >= next_pins:
+                next_pins = now + pins_every
                 try:
                     self.pins_once()
                 except Exception:  # noqa: BLE001
                     self.errors += 1
-            wake = next_read if self.pins_s <= 0 else min(next_read, next_pins)
+            wake = next_read if pins_every <= 0 else min(next_read, next_pins)
             self._stop.wait(max(wake - time.monotonic(), 0.05))
 
     def start(self) -> "AdbWazeReader":

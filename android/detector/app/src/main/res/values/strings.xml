@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="waze_watcher_label">Wazeomatic Waze reader</string>
-    <string name="waze_watcher_description">Reads the alerts Waze shows on screen (for example \"Police, 0.3 mi\") so Wazeomatic does not send a report Waze already has. It only reads Waze\'s screen. It never taps, types, scrolls or changes anything in Waze or any other app, and it reads no other app.</string>
+    <string name="waze_watcher_description">Reads the alerts Waze shows on screen (for example \"Police, 0.3 mi\") so Wazeomatic does not send a report Waze already has. It reads the window content of Waze and Mock Waze only. On Android 11 and later, during a Wazeomatic run and while Waze is in front with the screen on, it also takes a screenshot every few seconds (setting waze_pins_s, 3 s by default, 0 = off) to find the report pins on Waze\'s map. A screenshot holds the whole screen: the status bar, notifications and anything shown next to or over Waze. It is searched on the phone and dropped, never saved or sent. It never taps, types, scrolls or changes anything in Waze or any other app.</string>
 </resources>
