@@ -97,3 +97,36 @@
 241223_133326_108 82.58 moving     # car coming the other way round a bend
 241223_133819_111 160.66 other     # shop signs read as a car
 250222_161919_035 90.42 moving     # van and car coming the other way round a bend
+# The tracks of the same search that came nearer at 0.45-0.6 times our GPS speed (stops --ratio 0.45,0.6: 61 tracks;
+# the parked cars above read at a median of 0.705), by eye the same way: the 32 not on town clips.
+# 241220_130501_006 132.13 and 241221_104640_048 134.8 above cover two of them.
+241220_125301_002 106.94 parked    # pickup at the kerb facing us in a village street
+241220_125301_002 164.16 moving    # car on a bend ahead, gone 1.5 s later
+241220_130201_005 145.81 parked    # car on a drive behind a hedge
+241220_131102_008 62.4 parked      # car at the kerb of a residential street
+241220_131102_008 88.92 parked     # grey van on a drive by a side road
+241220_131102_008 93.59 parked     # car on a drive in front of a house
+241220_132302_012 50.22 moving     # car in lane 1 of a dual carriageway in rain, ahead of us
+241220_134103_018 117.78 moving    # car in lane 1 of slow motorway traffic
+241220_145346_032 55.89 parked     # the car on hard standing of the report at 58.73
+241220_145646_033 41.54 moving     # car ahead on a country lane
+241220_145646_033 84.58 moving     # car ahead on a country road
+241220_145646_033 95.09 moving     # car ahead on a country road
+241220_145646_033 96.93 moving     # the same car
+241220_150546_036 42.88 parked     # car on a gravel forecourt in front of a house
+241220_150546_036 43.88 parked     # the same car
+241220_150546_036 91.42 junction   # the car pulling out of the hospital entrance (89.09 above)
+241220_150546_036 132.8 junction   # SUV at the mouth of a side road
+241220_150847_037 129.63 moving    # car ahead towards a roundabout
+241220_151147_038 0.5 other        # car on a service road beyond the verge, moving or waiting: the frames do not settle it
+241221_141318_072 119.95 junction  # car at the give-way of a side road on the left
+241223_133026_107 36.7 parked      # car at the kerb facing us
+241223_133026_107 37.54 parked     # the same car
+241223_133026_107 45.21 parked     # car on a drive in front of a house
+241223_133026_107 117.12 parked    # van on the verge of a lit road at 46 km/h, under the rule's 50 km/h
+241223_133026_107 131.8 parked     # car in a pub car park
+241223_133026_107 132.13 parked    # cars in a pub car park
+241223_133026_107 133.8 parked     # car in a pub car park
+241223_133026_107 134.8 parked     # car in a pub car park
+241223_133326_108 79.25 moving     # car ahead round a bend
+241223_133819_111 23.86 junction   # car waiting at a side road on the left

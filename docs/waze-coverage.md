@@ -14,7 +14,7 @@ by label). The `hazard_type` keys are the contract with the macro (`wazeomatic/s
 | Hazard > Pothole | `HAZARD_ON_ROAD_POTHOLE` | hazard model, class pothole, floor 0.55 | on |
 | Hazard > Construction | `HAZARD_ON_ROAD_CONSTRUCTION` | hazard model: cone, sign, delineator, barricade, worker (a worker needs 0.6) | on |
 | Hazard > Object | `HAZARD_ON_ROAD_OBJECT` | hazard model class debris (0.5), lying on the road: the box reaches below the horizon less 0.15 and is not mostly inside a person or vehicle box | on |
-| Hazard > Car on shoulder | `HAZARD_SHOULDER_CAR_STOPPED` | a COCO car, truck or bus read as standing still (optical flow against the road, as for Police) whose ground point lies 8-60 m ahead and 2.5-8 m to the right, while we drive at 50 km/h or more on 80 % of the last 15 s: GPS speed, or without GPS the camera's own speed (12 m/s, it reads low). See Measured | off (`--shoulder-cars`) |
+| Hazard > Car on shoulder | `HAZARD_SHOULDER_CAR_STOPPED` | nothing on the phone or the desktop: the rule (a car, truck or bus read as standing beside the road while we drive at 50 km/h or more) was removed on 2026-11-29 after 6.3 hours of UK drives gave 20 reports with GPS and none of a car on a shoulder (see Measured, Car on shoulder). The key stays for the macro, the Waze reader and events over TCP | removed |
 | Hazard > Broken traffic light | `HAZARD_ON_ROAD_TRAFFIC_LIGHT` | two or more signal heads close ahead, none lit, for 4 s; any lit head vetoes | on |
 | Hazard (animal) | `HAZARD_SHOULDER_ANIMALS` | COCO animal classes; deer show up as sheep, cow, horse or giraffe. A dog or cat beside a person on the same ground line is a pet on a walk and does not count | on |
 | Police | `POLICE` | vehicle classifier says police (0.85 or more) on one of the four largest COCO car / truck / bus boxes, 2 hits in 10 frames, and the car is read as standing still (Waze's Police is for a police car that stands; see Measured, `--police-any-motion` turns the check off) | on |
@@ -307,15 +307,15 @@ still while we stand and ends the scene as soon as they leave the frame, which t
 clips to 13 with v3, and the dashcam clips have none. There is no public dashcam footage of real crash scenes
 to measure recall on; that is item 17 of the sprint 2 plan.
 
-### Other side and Car on shoulder
+### Other side
 
-Both rules need to know where a vehicle is on the road, which the boxes alone do not say. Argoverse 2 has a
+The rule needs to know where a vehicle is on the road, which the boxes alone do not say. Argoverse 2 has a
 vector map with every lane polygon for each log: `tools/fetch_argoverse_hazards.py --stage maps` fetches them,
 `tools/label_vehicle_motion_argoverse.py` adds to each detector box matched to a 3D track whether it lies in a
 lane and which way the nearest lane runs against ours (ours, other, cross), and `tools/eval_road_side.py` scores
-the rules (`runs/eval/road_side_h1.json`, the held-out half: 163 logs, 38 minutes).
+the rule (`runs/eval/road_side_h1.json`, the held-out half: 163 logs, 38 minutes).
 
-**Other side.** Vehicle boxes 8-60 m ahead whose nearest lane runs our way or the other way:
+Vehicle boxes 8-60 m ahead whose nearest lane runs our way or the other way:
 
 | Rule | Right when it says "other side" | Finds of those on the other side |
 |---|---|---|
@@ -329,25 +329,192 @@ The ground point is where the box meets the road in the flat-road camera model, 
 rule uses, so it needs the right `--camera-geometry`. Police > Other side keeps the standing-still check of
 Police. On the 43 Commons emergency clips the crash results did not change (11 CRASH, no CRASH_OTHER_SIDE).
 
-**Car on shoulder.** Argoverse is city driving: our speed is 50 km/h or more on 0.2 % of the frames, so the
-fast-road condition would keep the rule silent and was turned off to score the rest (where the box meets the
-road, and whether the vehicle stands). What the 2,439 boxes it marked are:
+### Car on shoulder (removed 2026-11-29)
 
-| | All | While we drove 8 m/s or faster |
-|---|---|---|
-| parked on our side, outside every lane | 39 % | 41 % |
-| standing in a lane on our side (queues, double parking) | 47 % | 48 % |
-| moving | 4 % | 5 % |
-| speed unclear (0.5-2 m/s) | 3 % | 5 % |
-| no 3D track to compare with | 7 % | (no speed known) |
+**The rule as it was** (`wazeomatic/shoulder.py`, `ShoulderCars.kt`; off by default: `--shoulder-cars` or
+`--stopped-vehicle`, app setting `shoulder_cars`). A COCO car, truck or bus at 0.35 or more and 28 px or more on
+its short side, whose ground point lies 8-60 m ahead and 2.5-8 m to the drive side, read as standing still by
+the police check's tracker (`motion.StandingTracker`: the box's flow against the flow the road fit predicts for a
+standing object), while we drive on a fast road: 13.9 m/s (50 km/h) or more on 80 % of the GPS samples of the
+last 15 s, or, with no GPS sample in that time, 12 m/s or more on 80 % of the camera's own speed readings, one
+every 0.5 s from the road fit (`--no-shoulder-camera-speed`, setting `shoulder_camera_speed`, turned those off).
 
-It marks at least once 105 of the 269 vehicles parked on our side in its range. In town nearly every mark is a
-parked or queuing car, which is why the rule runs only on a fast road. There a vehicle standing in the right
-lane is as much a hazard as one on the shoulder, and the rule does not tell the two apart. The camera's own speed
-never opened the fast-road condition on these clips (0.0 % of frames), so town driving does not fool it, but it
-has not been seen to open on a highway either: the camera speedometer reads 0.87 of the true speed at the median
-and Argoverse has only a few frames above 14 m/s. With GPS (`use_gps_speed`) the condition is plain. What is
-missing is highway footage with cars on the shoulder, to measure both the condition and the rule.
+**Argoverse 2, before.** Argoverse is city driving: our speed is 50 km/h or more on 0.2 % of the frames, so the
+fast-road condition was turned off to score the rest. Of the 2,439 boxes the rule then marked, 39 % were parked
+on our side outside every lane, 47 % stood in a lane on our side (queues, double parking), 4 % were moving, 3 %
+of unclear speed and 7 % without a 3D track to compare with; it marked 105 of the 269 vehicles parked on our
+side in its range. The camera's own speed never opened the condition on these clips (0.0 % of frames), and
+Argoverse has too few frames above 14 m/s to see whether it opens on a fast road. That left highway footage to
+find.
+
+**Footage.** The UK Road DashCam set
+([huggingface.co/datasets/aap9002/UK-Road-DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam), MIT
+licence): 137 front-camera clips, 6.28 hours, of drives in England in December 2024 and February 2025, from a
+Nextbase dashcam at 3840x2160 and 29.97 fps with a 10 Hz GPS fix (UTC time and speed) in its subtitle track;
+left-hand traffic. `configs/shoulder_footage.csv` lists every clip with its length and the road type seen in
+it, by eye. The clips stay in `<datasets>/dashcam_uk` and are not committed; no position is kept.
+
+| Road type | Clips | Hours | Time at 13.9 m/s or more (GPS) |
+|---|---|---|---|
+| town (cars parked along the kerb) | 25 | 1.13 | 4.5 % |
+| car park | 3 | 0.11 | 0 |
+| stopped (parked, at a house) | 5 | 0.10 | 0 |
+| rural (A and B roads) | 71 | 3.32 | 64 % |
+| dual carriageway | 13 | 0.63 | 54 % |
+| motorway | 20 | 0.99 | 68 % |
+
+Five of the clips (0.14 h) are at night. No vehicle stopped on a shoulder was found in this set (the search
+below), and Argoverse is city driving: footage with one is still to be found.
+
+**Method** (commit 485c0f0, "Measure the shoulder rule on UK drives"). `tools/eval_shoulder.py prep` downloads
+the clips, reads their GPS speed and makes 6 fps 1080p copies, the phone's 6 inferences a second. `run` played
+the clips of each of the 20 recordings one after the other on one clock through the pipeline that
+`run_video.py` builds (hazard model off, it plays no part in the rule), each frame cut to the centre crop
+0.205,0.16,0.795,0.75 (about 70 degrees across with the horizon on its middle row, the shipped camera geometry
+70,1.3,0.5) and resized to 1280x720, the phone's analysis size. Five copies of the rule ran on the same frames,
+each with its own report manager (shipped settings, no global cooldown):
+
+| Branch | What the fast-road condition sees |
+|---|---|
+| gps | the GPS speed once a second, as the app with `use_gps_speed`; the camera's speed while GPS is missing |
+| gps_nocam | the same with `--no-shoulder-camera-speed` |
+| camera | no GPS: the camera's road-fit speed (the app's default) |
+| off | no GPS and no camera speed: the condition never opens |
+| nogate | no condition (`require_highway` off): what the condition keeps out |
+
+```
+python -I tools/eval_shoulder.py prep
+python -I tools/eval_shoulder.py run --out runs/shoulder --part k/4 --branches gps,gps_nocam,camera,off,nogate \
+    --crop 0.205,0.16,0.795,0.75 --no-hazard --drive-side left        # k = 0..3, side by side
+python -I tools/eval_shoulder.py report --run runs/shoulder --truth configs/shoulder_truth.txt --json runs/shoulder/report.json
+```
+
+`run` and `report` are the tool as of 485c0f0. Every gps report and 26 of the nogate ones were looked at by eye
+in their frames (the dashcam's caption band blacked out). With the frames of the search for standing vehicles
+below, `configs/shoulder_truth.txt` labels 43 of the 95 nogate reports: 35 at the same moment as a frame looked
+at, 8 within 2.2 s of one.
+
+**Reports** (count, and per hour):
+
+| Road type | Hours | gps | gps_nocam | camera | off | nogate |
+|---|---|---|---|---|---|---|
+| town | 1.13 | 2 (1.8) | 2 (1.8) | 0 | 0 | 38 (33.5) |
+| car park | 0.11 | 0 | 0 | 0 | 0 | 7 (63) |
+| stopped | 0.10 | 0 | 0 | 0 | 0 | 2 (19.4) |
+| rural | 3.32 | 6 (1.8) | 5 (1.5) | 0 | 0 | 29 (8.7) |
+| dual carriageway | 0.63 | 3 (4.8) | 3 (4.8) | 0 | 0 | 6 (9.6) |
+| motorway | 0.99 | 9 (9.1) | 9 (9.1) | 0 | 0 | 13 (13.1) |
+| all | 6.28 | 20 (3.2) | 19 (3.0) | 0 | 0 | 95 (15.1) |
+
+What they show, by eye:
+
+| | gps | gps_nocam | nogate, 43 labelled |
+|---|---|---|---|
+| a vehicle on a shoulder | 0 | 0 | 0 |
+| moving: overtaken slowly (9 in lane 1 of a motorway, 3 of those in rain) or slowing with traffic | 10 | 10 | 6 |
+| parked (kerb, drive, forecourt, car park) | 5 | 4 | 25 |
+| waiting at a junction, roundabout or entrance | 3 | 3 | 7 |
+| in a lay-by | 2 | 2 | 1 |
+| in a queue | 0 | 0 | 3 |
+| other | 0 | 0 | 1 |
+
+**The fast-road condition.** The drives have 85 stretches of 30 s or more at 13.9 m/s or more by GPS (2.86 h):
+
+| Branch | Stretches it opened on | Wait to open: median / 90th pct / most | Their time open | Open outside them |
+|---|---|---|---|---|
+| gps | 85 of 85 | 11.9 / 12.9 / 21.0 s | 88.6 % | 730 s |
+| gps_nocam | 85 of 85 | 11.9 / 12.9 / 21.0 s | 88.6 % | 712 s |
+| camera | 12 of 85 | 45.5 / 135.9 / 167.5 s | 0.4 % | 3 s |
+| off | 0 of 85 | | 0 | 0 |
+
+In town the gps condition was open 2.8 % of the time and the camera one never; in the car parks and stops
+neither opened. The camera reads well under the GPS speed, and the faster we drive the further under (24,491 of
+its 26,796 readings had a GPS speed at the same moment):
+
+| GPS speed | Readings | Camera / GPS: 25th pct / median / 75th pct | Camera at 12 m/s or more |
+|---|---|---|---|
+| 3-8 m/s | 3,753 | 0.46 / 0.60 / 0.75 | 0.6 % |
+| 8-13.9 m/s | 8,014 | 0.34 / 0.50 / 0.69 | 4.3 % |
+| 13.9-20 m/s | 8,563 | 0.23 / 0.37 / 0.53 | 8.3 % |
+| 20-40 m/s | 4,161 | 0.10 / 0.21 / 0.41 | 15.7 % |
+
+The same fit read 0.87 at the median on Argoverse, mostly under 14 m/s at 5 fps. Two causes likely add up,
+neither settled. The parked vehicles of the search below come nearer at a median 0.62 of our GPS speed (41
+tracks), where a right camera model gives 1.0: the flat-road scale on this crop of a wide dashcam lens is likely
+short by about that much, and the camera speed carries the same scale, which would account for most of the low
+reading at town speed. The further drop with speed is likely the frame step: at 6 frames a second the near road
+moves further between two frames the faster we drive, past what the flow search follows. The standing test
+predicts a standing object's flow from the same fit, so it likely errs the same way: a vehicle we overtake slowly
+moves in the picture about as the low fit says a standing one would, which fits the 10 moving vehicles among the
+20 gps reports.
+
+**Standing vehicles by GPS, without the rule.** To find what the rule should have reported, `boxes` kept every
+car, truck and bus box past the rule's floors, 6-70 m ahead and 1.5-10 m to the left, on the 85,487 frames at
+11 m/s or more by GPS (3.96 h), and `stops` linked them into tracks on the ground plane and kept those that came
+nearer at 0.6-1.5 times our GPS speed over 4 boxes and 0.5 s or more:
+
+```
+python -I tools/eval_shoulder.py boxes --out runs/shoulder_boxes --part k/4 --crop 0.205,0.16,0.795,0.75 \
+    --no-hazard --drive-side left                                     # k = 0..3, side by side
+python -I tools/eval_shoulder.py stops --boxes runs/shoulder_boxes --truth configs/shoulder_truth.txt
+python -I tools/eval_shoulder.py stops --boxes runs/shoulder_boxes --truth configs/shoulder_truth.txt \
+    --ratio 0.45,0.6 --out runs/shoulder_boxes/stops_low.jsonl
+```
+
+That gave 47 standing tracks. By eye from four frames each: 24 parked (14 in town, 10 on rural roads), 13
+moving (4 in slow lane-1 motorway traffic, 1 in slow town traffic, 3 ahead of us in our lane, 5 coming the
+other way round bends), 7 at junctions or entrances, 3 signs read as vehicles, and none on a shoulder. 40 pass
+through the rule's zone. The rule reported one of them with GPS (a car at the kerb, 241220_141410_027 at
+74.4 s) and two others without the condition (a car on a paved strip, shop signs); its own standing test read
+15 of them as standing at some frame without the condition and 3 with GPS.
+
+Their closing speed was 0.61-1.21 times our GPS speed, 30 of them at 0.75 or less, so a standing vehicle could
+fall under the window. The window 0.45-0.6 (the last command) holds 61 more tracks. The 32 not on town clips were
+looked at the same way: 17 parked, 9 moving, 5 at junctions, 1 unclear (a car on a service road beyond the
+verge), and none on a shoulder; the 29 on town clips were not. The nearest to a stop on a shoulder in both
+windows are two vans parked on the verge of slower roads, at 45 and 46 km/h (241223_110546_101 at 151.8 s,
+241223_133026_107 at 117.1 s). Under 0.45 the tracks run on down to vehicles keeping pace with us without a gap,
+and were not looked at. The search sees only what the detector boxes: a stop it misses is not counted.
+
+**Cost.** The rule's own time a frame on the desktop (Python, the four parts side by side), over all 135,612
+frames; the whole pipeline took 23.1 ms a frame on the mean:
+
+| Branch | Mean | Condition closed: median / 90th pct | Open: median / 90th pct / most |
+|---|---|---|---|
+| gps | 0.78 ms | 0.18 / 0.31 ms | 0.19 / 0.38 / 110 ms |
+| gps_nocam | 0.61 ms | 0.16 / 0.28 ms | 0.17 / 0.35 / 125 ms |
+| camera | 3.48 ms | 0.19 / 12.0 ms | 0.17 / 8.8 / 38 ms |
+| off | 0.24 ms | 0.14 / 0.26 ms | |
+| nogate | 4.42 ms | | 0.20 / 14.6 / 248 ms |
+
+Without GPS the camera's speed costs a road fit every 0.5 s (the camera row). The rule was not timed on a phone;
+the police check, which follows boxes with the same tracker, costs 28-36 ms a frame on the N10 at 1x with its
+helper threads and a police box in view (Cost on the phone, above).
+
+**Decision: removed.** On by default needed no false reports on the parked-car footage and real finds; it has
+neither. With GPS it made 20 reports in 6.28 h (1.8 an hour in town, 9.1 on motorways), none of a vehicle on a
+shoulder, and the footage holds no stop on a shoulder to find (none of the 79 standing tracks looked at).
+Without GPS, the app's default, the condition opened on 12 of 85 fast stretches and the rule made no report.
+Kept off, it would stay a setting that reports nothing without GPS and only false reports with it. Removed on
+both pipelines:
+
+* `wazeomatic/shoulder.py`, `ShoulderCars.kt` and their tests; the scene analyzer no longer runs it, and the
+  odometer takes the camera's speed from the police check alone;
+* the flags `--shoulder-cars` (`--stopped-vehicle`) and `--no-shoulder-camera-speed`;
+* the app settings `shoulder_cars` and `shoulder_camera_speed`: the settings step to version 2 drops their
+  stored values (`Settings.migrate`, `SettingsTest`);
+* the `scene_car_on_shoulder` label, and the type in the light guard's dark list (the status line now says
+  "Dark: pothole, crash, signal, traffic reports paused").
+
+The key `HAZARD_SHOULDER_CAR_STOPPED` stays in the schema, the macro, the mock Waze and the Waze reader, so an
+event over TCP (the Pi) can still carry it. `tools/eval_shoulder.py` keeps `prep`, `boxes` and `stops`; `run`
+and `report` went with the rule and are in 485c0f0.
+
+A new attempt needs, first, footage with vehicles stopped on a shoulder or verge at speed; then a standing test
+on the GPS speed rather than the road fit (the search above is one), with the camera geometry checked on that
+footage (parked cars read at 0.62 of the GPS speed here); a way to tell a shoulder from a lay-by, a junction
+mouth or a drive (12 of the 79 tracks looked at were at junctions, 2 of the 20 reports in lay-bys); and night
+footage (the 5 night clips are dark to the light guard on every frame and gave no standing vehicle).
 
 ### Blocked lane
 
@@ -545,8 +712,8 @@ python tools/eval_conditions.py --out runs/eval/conditions.json --sheets runs/ev
 
 The weather rules are single frames above the thresholds (fog 0.70, rain 0.65), before the smoothing and the
 20 s and 60 s holds of the reports. "dark" is the share of frames whose light level (below) is under the
-guard's threshold of 40; on a still there is no smoothing or hold time. Crash, Broken traffic light, Traffic,
-Car on shoulder and Blocked lane need video and are not in the table.
+guard's threshold of 40; on a still there is no smoothing or hold time. Crash, Broken traffic light, Traffic
+and Blocked lane need video and are not in the table.
 
 What the firings are, by eye:
 
@@ -623,7 +790,6 @@ hold up there:
 | Crash, Crash > Other side | held | the rule is flashing red and blue light; at night every lamp is a bright blob and there is no night video to measure it on |
 | Broken traffic light | held | the rule is "no head lit", read from the lamps; not measured at night |
 | Traffic > Heavy, Standstill | held | ego motion from frame differences, which headlights and noise change at night; not measured at night |
-| Car on shoulder (off by default) | held | optical flow against the road; not measured at night |
 | Construction, Blocked lane | reported | Construction fires a quarter as often at night; Blocked lane is built on the same cone detections |
 | Object, Animal | reported | no firing at night |
 | Police, Police > Other side | reported | no firing at night on 1,452 frames; the two-hit and standing-still rules apply as by day |
@@ -635,7 +801,7 @@ frame sets the state at once, so a run that starts at night is guarded from its 
 held type that qualifies is not sent and is counted once per its cooldown as `dark` in
 `ReportManager.held_back_by_reason` / `heldBackByReason`, and its hits are dropped so that evidence gathered in
 the dark does not report the moment it lifts. The status line and the notification say "Dark: pothole, crash,
-signal, traffic, shoulder reports paused"; the held count names it beside the cooldown and Waze counts, as in
+signal, traffic reports paused"; the held count names it beside the cooldown and Waze counts, as in
 "held back 2 (cooldown 1, dark 1)". Events from the Pi over TCP are not held: the guard reads the phone's camera,
 and the Pi's has its own light. The setting `light_guard` (on by default) and `--no-light-guard` in `run_video.py`,
 `tools/eval_events.py` and `tools/eval_vehicle.py clips` turn it off; the evaluation tools apply it by default,
