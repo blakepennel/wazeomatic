@@ -51,6 +51,9 @@ The alert wording is from the mock app. Real Waze words alerts differently betwe
 an alert whose text matches no pattern is kept as "unknown" in the log rather than dropped; that log is how the
 patterns get extended after a real drive.
 
+The Waze live-map feed and Waze's logcat were checked as other sources and are not usable: the feed needs
+a bot-check token and returns only road closures, and logcat holds no alert data ([waze-feed.md](waze-feed.md)).
+
 ## Measured
 
 Every number names the data it comes from and the command that produced it. None of this data was used to
