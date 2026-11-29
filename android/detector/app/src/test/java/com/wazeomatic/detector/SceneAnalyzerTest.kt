@@ -157,6 +157,33 @@ class SceneAnalyzerTest {
         assertEquals("stationary", ego.state(1.0))
     }
 
+    /** (first frame, second frame) gradient of each 16 px column segment in [mixedBand]; MIXED_ROWS in the Python. */
+    private val mixedRows: Map<Int, List<Pair<Int, Int>>> = mapOf(
+        24 to List(6) { 130 to 130 } + List(8) { 100 to 90 } + List(5) { 4 to 1 },
+        25 to List(9) { 20 to 14 } + listOf(2 to -2, 2 to -2, 3 to -1, 1 to -1),
+    )
+
+    /** Flat grey except rows 24-25 of 45: each 16 px segment a square wave of 8 px bars of that segment's gradient. */
+    private fun mixedBand(second: Int, h: Int = 180, w: Int = 320): RgbImage {
+        val out = IntArray(w * h) { RgbImage.pack(120, 120, 120) }
+        for ((r, segs) in mixedRows) for (x in 0 until minOf(w, 16 * segs.size)) {
+            val amp = if (second == 0) segs[x / 16].first else segs[x / 16].second
+            val g = 120 + amp * ((x / 8) % 2)
+            for (y in 4 * r until 4 * r + 4) out[y * w + x] = RgbImage.pack(g, g, g)
+        }
+        return RgbImage(w, h, out)
+    }
+
+    @Test
+    fun texturedEgoMotionFloorAndMedian() {
+        // test_textured_ego_motion_floor_and_median: relative changes 0, 0.1, 0.3 and 0.75 (gradient exactly 4) with a
+        // median of 0.2; moving gradients of 1-3 are under the floor. Same number as the Python.
+        val ego = EgoMotion(textured = true)
+        for (i in 0 until 10) ego.update(i * 0.1, mixedBand(i % 2), emptyList())
+        assertEquals(0.2 * (1 - 0.6.pow(9)), ego.flow, 1e-5)
+        assertEquals("slow", ego.state(1.0))
+    }
+
     @Test
     fun texturedEgoMotionIsOptInWithItsOwnThresholds() {
         // test_textured_ego_motion_is_opt_in_with_its_own_thresholds, and the ego_textured setting reaches it
