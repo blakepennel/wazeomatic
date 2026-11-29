@@ -98,10 +98,13 @@ object ScreenRules {
 
     /**
      * Whether coming back to the main screen should start the detector again: it is [running] on the camera with
-     * "camera permission missing" on its [status], and the camera is [granted] now (allowed in App info meanwhile).
+     * "camera permission missing" on its [status], the camera is [granted] now (allowed in App info meanwhile), and
+     * no start is already on its way ([requested]: what the last DetectorService.start read, null once the service
+     * has picked it up). That start checks the camera again; the permission prompt's answer sends one before the
+     * screen resumes, and a second start would load the models twice and leave an empty drive log.
      */
-    fun restartForCamera(running: Boolean, status: String, source: String, granted: Boolean): Boolean =
-        running && granted && source == "camera" && "camera permission missing" in StatusLine.split(status)
+    fun restartForCamera(running: Boolean, status: String, source: String, granted: Boolean, requested: Settings?): Boolean =
+        running && granted && requested == null && source == "camera" && "camera permission missing" in StatusLine.split(status)
 
     enum class ToggleStep { NONE, WRITE, ASK_LIVE }
 

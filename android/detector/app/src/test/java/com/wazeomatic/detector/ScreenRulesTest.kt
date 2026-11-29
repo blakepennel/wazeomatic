@@ -128,12 +128,22 @@ class ScreenRulesTest {
     @Test
     fun aCameraAllowedInAppInfoStartsTheRunAgain() {
         val refused = "$models | camera permission missing"
-        assertTrue(ScreenRules.restartForCamera(running = true, status = refused, source = "camera", granted = true))
+        assertTrue(ScreenRules.restartForCamera(running = true, status = refused, source = "camera", granted = true, requested = null))
         // still refused, stopped, or some other source: nothing to do
-        assertFalse(ScreenRules.restartForCamera(true, refused, "camera", granted = false))
-        assertFalse(ScreenRules.restartForCamera(false, refused, "camera", granted = true))
-        assertFalse(ScreenRules.restartForCamera(true, refused, "video", granted = true))
-        assertFalse(ScreenRules.restartForCamera(true, "$models | battery: unrestricted", "camera", granted = true))
+        assertFalse(ScreenRules.restartForCamera(true, refused, "camera", granted = false, requested = null))
+        assertFalse(ScreenRules.restartForCamera(false, refused, "camera", granted = true, requested = null))
+        assertFalse(ScreenRules.restartForCamera(true, refused, "video", granted = true, requested = null))
+        assertFalse(ScreenRules.restartForCamera(true, "$models | battery: unrestricted", "camera", granted = true, requested = null))
+    }
+
+    @Test
+    fun aCameraAllowedAtThePromptStartsTheRunOnce() {
+        // the prompt's answer comes before onResume and has already asked for a start, which the service has not
+        // picked up yet: the screen does not ask again (that loaded the models twice and left an empty drive log)
+        val refused = "$models | camera permission missing"
+        assertFalse(ScreenRules.restartForCamera(true, refused, "camera", granted = true, requested = dry))
+        // once the service has started it (requested back to null) and still reports the camera refused, it may
+        assertTrue(ScreenRules.restartForCamera(true, refused, "camera", granted = true, requested = null))
     }
 
     @Test

@@ -111,8 +111,10 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         // back from Settings by any route (back, or Home and then the launcher or the notification, which clears
         // it without a result), or after launch extras: the running detector must run what is saved now
         if (restartIfStale("Restarting with the new settings")) return
-        // back from App info with the camera allowed: the run that had no camera starts again
-        if (ScreenRules.restartForCamera(PipelineBus.running, PipelineBus.status, Settings.load(this).source, cameraGranted())) {
+        // back from App info with the camera allowed: the run that had no camera starts again (not when the
+        // permission prompt's answer has just started it)
+        if (ScreenRules.restartForCamera(PipelineBus.running, PipelineBus.status, Settings.load(this).source, cameraGranted(),
+                PipelineBus.requestedSettings)) {
             Toast.makeText(this, "Camera allowed: starting", Toast.LENGTH_SHORT).show()
             requestStart()
         }
