@@ -35,8 +35,12 @@ object ScreenRules {
         PROBLEM("PROBLEM"),
     }
 
-    /** Status parts that mean the run cannot detect anything until someone acts (see [runState]). */
-    private val BLOCKING_PREFIXES = listOf("init failed", "camera error", "video not found", "video error", "no video track")
+    /**
+     * Status parts that mean the run cannot detect anything until someone acts (see [runState]). The playing clip's
+     * part is "video <file name>", and a file name can hold any word: the player's failures are matched with their
+     * colon, so a clip named error_case.mp4 is still just the clip.
+     */
+    private val BLOCKING_PREFIXES = listOf("init failed", "camera error", "video not found:", "video error:", "no video track")
     private val BLOCKING = setOf("model missing", "camera permission missing")
 
     /**
@@ -54,7 +58,7 @@ object ScreenRules {
         return when {
             blockingPart(status, source) != null -> RunState.PROBLEM
             parts.any { it.startsWith("stalled ") } -> RunState.STALLED
-            parts.any { it.startsWith("video finished") } -> RunState.FINISHED
+            parts.any { it.startsWith("video finished (") } -> RunState.FINISHED
             parts.firstOrNull()?.startsWith("loading models") == true -> RunState.STARTING
             source == "tcp" -> RunState.LISTENING
             !sawFrame -> RunState.STARTING
@@ -79,8 +83,8 @@ object ScreenRules {
         fun find(p: (String) -> Boolean) = parts.firstOrNull(p)
         find { it == "camera permission missing" }?.let { return "Camera not allowed" to "Tap App info and allow the camera; detection then starts" }
         find { it.startsWith("camera error") }?.let { return "Camera error" to it }
-        find { it.startsWith("video not found") }?.let { return "Clip not found" to "Choose another clip" }
-        find { it.startsWith("video error") || it.startsWith("no video track") }?.let {
+        find { it.startsWith("video not found:") }?.let { return "Clip not found" to "Choose another clip" }
+        find { it.startsWith("video error:") || it.startsWith("no video track") }?.let {
             // the player's own words stay, after what to do: "Failed to instantiate extractor" alone says nothing
             return "Cannot play the clip" to "Choose another clip (${it.removePrefix("video error: ").trimEnd('.')})"
         }

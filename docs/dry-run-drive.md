@@ -207,7 +207,8 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --ez reset_settings 
    macro's taps come through its accessibility service and may not be drawn.
 4. In the detector, press Start and check:
    - the state pill reads RUNNING and the frame rate pill shows close to 6 fps;
-   - the Status card has no amber line (`gps speed: no location permission`, `portrait frames`, `stalled`), and
+   - the Status card has no amber line (`gps speed: no location permission`, `portrait frames`, `stalled`, a
+     `send error` in the counts), and
      **Show all** under Models and setup shows `hazard: ... 7 cls`, `gps speed` and `battery: unrestricted`;
    - the laptop's log shows `drive log: .../files/drive_<yyyyMMdd_HHmmss>.jsonl`. Write the name down.
 5. Switch to Waze, set the destination, and leave Waze in front for the whole drive.
@@ -244,7 +245,7 @@ under **Models and setup**, two lines until **Show all**.
 | stall | `stalled 12s` | no frame for that long; it shows after 5 s without one |
 | light | `Dark: pothole, crash, signal, traffic, shoulder reports paused` | the light guard holds those five types back |
 | Waze | `Waze ahead: Police 483 m` | alerts the Waze reader sees on the Waze screen |
-| counts | `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)` | see below; until the first hazard qualifies the card says `nothing qualified yet`, and only reasons with a count are listed |
+| counts | `qualified 5 = broadcast 3 (dry run) + held back 2 (cooldown 1, on Waze 1)` | see below; until the first hazard qualifies the card says `nothing qualified yet`, and only reasons with a count are listed; amber once a `send error` is counted |
 | scene | `ego moving` | our own motion (`stationary`, `slow`, `moving`) and any scene label active on the last frame |
 | battery | `battery: unrestricted` | amber `battery: restricted` means Android may stop the app behind Waze |
 

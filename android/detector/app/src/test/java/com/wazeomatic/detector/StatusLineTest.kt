@@ -40,9 +40,23 @@ class StatusLineTest {
         val now = StatusLine.parts(running).filter { it.kind == Kind.NOW }.map { it.text }
         assertEquals(listOf("video uk006.mp4", "qualified 2 = broadcast 1 (dry run) + held back 1 (cooldown 1)", "ego moving"), now)
         for (p in listOf("loading models...", "tcp only, listening on 8765, no token", "video finished (1200 frames)",
-            "Dark: pothole, crash, signal, traffic, shoulder reports paused", "Waze ahead: Police 483 m")) {
+            "Dark: pothole, crash, signal, traffic, shoulder reports paused", "Waze ahead: Police 483 m",
+            // held back by the cooldown or for a report already on Waze: the run works as meant
+            "qualified 1 = broadcast 1 (dry run) + held back 0", "qualified 4 = broadcast 0 + held back 4 (cooldown 2, on Waze 2)",
+            // a clip's name is any word: only the player's failures (with their colon) are alerts
+            "video error_case.mp4", "video not found_clip.mp4", "video load failed.mp4")) {
             assertEquals(p, Kind.NOW, StatusLine.kindOf(p))
         }
+    }
+
+    @Test
+    fun aSendErrorPutsTheCountsWithTheAlerts() {
+        val failed = "qualified 3 = broadcast 1 (dry run) + held back 2 (cooldown 1, send error 1)"
+        val c = StatusLine.card(running.replace("qualified 2 = broadcast 1 (dry run) + held back 1 (cooldown 1)", failed),
+            running = true, idle = idle, counting = true)
+        assertEquals(listOf(failed), c.alerts)
+        // something has qualified: no "nothing qualified yet" under the alert
+        assertEquals(listOf("video uk006.mp4", "ego moving"), c.now)
     }
 
     @Test
@@ -51,8 +65,11 @@ class StatusLineTest {
             "portrait frames 720x1280 (model is trained on landscape)", "camera permission missing",
             "camera error: CAMERA_DISABLED", "video not found: /sdcard/x.mp4", "video error: decoder died",
             "no video track in x.mp4", "tcp: could not listen on 8765 (Address already in use)",
-            "init failed: out of memory", "model missing", "no model bundled", "hazard: missing", "coco: missing",
+            "init failed: out of memory", "model missing", "hazard: missing", "coco: missing",
             "vehicle: load failed (bad model)", "could not start foreground service: not allowed",
+            // a broadcast that failed never reaches the macro (DriveTally lists a reason only above 0)
+            "qualified 3 = broadcast 1 (dry run) + held back 2 (send error 2)",
+            "qualified 14 = broadcast 2 + held back 12 (cooldown 1, on Waze 1, send error 10)",
             "stopped: Android's time limit for a background video/tcp run was reached (about 6 h a day), press Start to run again")) {
             assertEquals(p, Kind.ALERT, StatusLine.kindOf(p))
         }
@@ -100,8 +117,8 @@ class StatusLineTest {
         val limit = "stopped: Android's time limit for a background video/tcp run was reached (about 6 h a day), press Start to run again"
         assertEquals(listOf(limit), StatusLine.card(limit, running = false, idle = idle).alerts)
         val refused = StatusLine.card("could not start foreground service: not allowed", running = false,
-            idle = listOf("no model bundled", "battery: restricted"))
-        assertEquals(listOf("could not start foreground service: not allowed", "no model bundled", "battery: restricted"), refused.alerts)
+            idle = listOf("model missing", "battery: restricted"))
+        assertEquals(listOf("could not start foreground service: not allowed", "model missing", "battery: restricted"), refused.alerts)
         assertEquals(emptyList<String>(), refused.setup)
         // a stopped run's counts and models are not shown as if it still ran
         assertEquals(idle, StatusLine.card(running, running = false, idle = idle).setup)
@@ -119,8 +136,11 @@ class StatusLineTest {
         val noDetector = StatusLine.idle({ it == "vehicle_cls.onnx" || it == "weather_cls.onnx" }, batteryUnrestricted = false)
         assertEquals(listOf("model missing", "models: vehicle, weather", "surface missing", "battery: restricted"), noDetector)
         assertEquals(listOf("model missing", "battery: restricted"), StatusLine.card("stopped", running = false, idle = noDetector).alerts)
-        assertEquals(listOf("no model bundled", "vehicle, weather, surface missing", "battery: unrestricted"),
+        // no model at all: the same words as after Start and on the picture, as the docs give them
+        assertEquals(listOf("model missing", "vehicle, weather, surface missing", "battery: unrestricted"),
             StatusLine.idle({ false }, batteryUnrestricted = true))
+        assertEquals(listOf("model missing"),
+            StatusLine.card("stopped", running = false, idle = StatusLine.idle({ false }, batteryUnrestricted = true)).alerts)
     }
 
     @Test

@@ -71,8 +71,8 @@ frames with their boxes (hazard model in orange, police cars in blue, other COCO
 pill (stopped, starting, running, listening, clip ended, stalled or problem), the frame rate, the last
 report, a **Status** card and the reports of this session. The Status
 card sorts the service's status line: what needs a hand first, in amber (the camera refused, a clip that
-cannot be played, a missing model, battery restricted), then what the run is doing, one item a line (the
-clip, the dark pause, Waze alerts ahead, the counts, ego motion), or `nothing qualified yet` while a run
+cannot be played, a missing model, battery restricted, counts with a send error), then what the run is doing,
+one item a line (the clip, the dark pause, Waze alerts ahead, the counts, ego motion), or `nothing qualified yet` while a run
 looks for hazards and none has qualified. The models and the setup follow under **Models and setup**, two
 lines until **Show all**. In the problem state the picture names the problem and what to do instead of a
 stale frame, for example "Camera not allowed" with "Tap App info and allow the camera; detection then

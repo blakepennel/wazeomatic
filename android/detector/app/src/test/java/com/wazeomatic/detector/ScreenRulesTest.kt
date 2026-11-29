@@ -95,6 +95,22 @@ class ScreenRulesTest {
     }
 
     @Test
+    fun aClipNamedLikeAnErrorIsStillJustTheClip() {
+        // the player's failures have a colon ("video error: ...", "video not found: ..."); a file name can hold any word
+        for (clip in listOf("video error_case.mp4", "video not found_clip.mp4", "video finished_run.mp4",
+            "video no video track.mp4", "video load failed.mp4")) {
+            val line = "$models | $clip | battery: unrestricted"
+            assertEquals(clip, RunState.RUNNING, ScreenRules.runState(true, line, "video", sawFrame = true))
+            assertEquals(clip, null, ScreenRules.blockingPart(line, "video"))
+            assertEquals(clip, RunHealth.WATCHING, RunHealth.notification(line, "video", "source: video", emptyList()).first)
+            assertEquals(clip, StatusLine.Kind.NOW, StatusLine.kindOf(clip))
+        }
+        // the failures themselves still stop the run
+        assertEquals(RunState.PROBLEM, ScreenRules.runState(true, "$models | video error: decoder died", "video", sawFrame = true))
+        assertEquals(RunState.PROBLEM, ScreenRules.runState(true, "$models | video not found: /x/error.mp4", "video", false))
+    }
+
+    @Test
     fun thePictureNamesTheProblemAndWhatToDo() {
         assertEquals("Camera not allowed" to "Tap App info and allow the camera; detection then starts",
             ScreenRules.problemText("$models | battery: restricted | camera permission missing"))

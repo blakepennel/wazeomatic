@@ -30,19 +30,25 @@ object StatusLine {
     fun parts(status: String): List<Part> = split(status).map { Part(it, kindOf(it)) }.sortedBy { it.kind.ordinal }
 
     /** Core models; a missing optional classifier (vehicle, weather, surface) is part of the setup, not an alert. */
-    private val CORE_MISSING = setOf("hazard: missing", "coco: missing", "model missing", "no model bundled")
+    private val CORE_MISSING = setOf("hazard: missing", "coco: missing", "model missing")
 
+    /** The clip's part is "video <file name>": the player's failures are matched with their colon (ScreenRules). */
     private val ALERT_PREFIXES = listOf(
-        "init failed", "camera error", "video not found", "video error", "no video track", "tcp: could not listen",
+        "init failed", "camera error", "video not found:", "video error:", "no video track", "tcp: could not listen",
         "could not start foreground service", "portrait frames", "stalled ", "stopped: ",
     )
     private val ALERTS = setOf("camera permission missing", "battery: restricted", "gps speed: no location permission")
     private val NOW_PREFIXES = listOf("loading models", "tcp only, listening", "video ", "Dark:", "Waze ahead:", "qualified ", "ego ")
 
+    /** A count of broadcasts that failed (DriveTally lists a reason only once it is above 0): those never reach the macro. */
+    private val SEND_ERROR = Regex("\\bsend error [1-9]")
+
     fun kindOf(part: String): Kind {
         val p = part.trim()
         return when {
+            p.startsWith("video ") -> if (ALERT_PREFIXES.any { p.startsWith(it) }) Kind.ALERT else Kind.NOW
             p in ALERTS || p in CORE_MISSING || "load failed" in p || ALERT_PREFIXES.any { p.startsWith(it) } -> Kind.ALERT
+            p.startsWith("qualified ") && SEND_ERROR.containsMatchIn(p) -> Kind.ALERT
             NOW_PREFIXES.any { p.startsWith(it) } -> Kind.NOW
             else -> Kind.SETUP
         }
@@ -63,16 +69,14 @@ object StatusLine {
 
     /**
      * The lines for the card before a start, from the model files the build carries ([bundled]): "model missing" (the
-     * service's own words, an alert) when neither detector is there, the models that are, the optional ones left out,
-     * and the battery setting ([batteryUnrestricted]).
+     * service's own words, an alert, as after Start and on the picture) when neither detector is there, the models
+     * that are, the optional ones left out, and the battery setting ([batteryUnrestricted]).
      */
     fun idle(bundled: (String) -> Boolean, batteryUnrestricted: Boolean): List<String> {
         val (have, missing) = BUNDLED.partition { bundled(it.first) }
         val out = ArrayList<String>()
-        if (have.isEmpty()) out.add("no model bundled") else {
-            if (!bundled("hazard.onnx") && !bundled("coco.onnx")) out.add("model missing")
-            out.add("models: " + have.joinToString(", ") { it.second })
-        }
+        if (!bundled("hazard.onnx") && !bundled("coco.onnx")) out.add("model missing")
+        if (have.isNotEmpty()) out.add("models: " + have.joinToString(", ") { it.second })
         val optional = missing.filter { it.second in setOf("vehicle", "weather", "surface") }
         if (optional.isNotEmpty()) out.add(optional.joinToString(", ") { it.second } + " missing")
         out.add(if (batteryUnrestricted) "battery: unrestricted" else "battery: restricted")
@@ -89,7 +93,8 @@ object StatusLine {
         val parts = if (running) parts(status) else
             (parts(status).filter { it.kind == Kind.ALERT } + idle.map { Part(it, kindOf(it)) }).sortedBy { it.kind.ordinal }
         val now = parts.filter { it.kind == Kind.NOW }.map { it.text }.toMutableList()
-        if (running && counting && now.none { it.startsWith("qualified ") }) now.add(NOTHING_YET)
+        // the counts may sit with the alerts (a send error), and then something has qualified
+        if (running && counting && parts.none { it.text.startsWith("qualified ") }) now.add(NOTHING_YET)
         return Card(
             alerts = parts.filter { it.kind == Kind.ALERT }.map { it.text }.distinct(),
             now = now,
