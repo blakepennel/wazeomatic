@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,6 +31,13 @@ object ReportFormat {
         if (ev.source != "phone") "from ${ev.source}" else null,
         if (withTime) time(ev) else null,
     ).joinToString("  ·  ")
+
+    /** The title as TalkBack reads it, "Hazard, Pothole": it reads the › sign out by its name. */
+    fun spokenTitle(ev: HazardEvent): String = title(ev).replace(" › ", ", ")
+
+    /** A report row read as one: "Hazard, Pothole. 87%, pothole, 12:03:44. Dry run". */
+    fun spoken(ev: HazardEvent, dryRun: Boolean): String =
+        spokenTitle(ev) + ". " + detail(ev, withTime = true).replace("  ·  ", ", ") + ". " + if (dryRun) "Dry run" else "Sent"
 
     /** Badge colour per Waze category. */
     fun color(ev: HazardEvent): Int = when (Schema.HAZARD_TYPES[ev.hazardType]?.wazeCategory) {
@@ -74,6 +82,9 @@ class ReportsAdapter : RecyclerView.Adapter<ReportsAdapter.Holder>() {
         h.icon.setImageResource(ReportFormat.icon(ev))
         h.title.text = ReportFormat.title(ev)
         h.sub.text = ReportFormat.detail(ev, withTime = true)
+        // TalkBack: one stop per report, read as a sentence
+        h.itemView.contentDescription = ReportFormat.spoken(ev, dry)
+        ViewCompat.setScreenReaderFocusable(h.itemView, true)
         val ctx = h.itemView.context
         if (dry) {
             h.tag.text = "DRY"

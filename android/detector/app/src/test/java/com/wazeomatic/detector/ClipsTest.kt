@@ -46,4 +46,25 @@ class ClipsTest {
         assertEquals("Hazard › Pothole", ReportFormat.title(HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.7)))
         assertEquals("90%  ·  police vehicle", ReportFormat.detail(HazardEvent("POLICE", 0.9, label = "police_vehicle"), withTime = false))
     }
+
+    @Test
+    fun aReportReadsAsOneSentence() {
+        val pothole = HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.873, label = "pothole")
+        assertEquals("Hazard, Pothole", ReportFormat.spokenTitle(pothole))
+        assertEquals("Police", ReportFormat.spokenTitle(HazardEvent("POLICE", 0.9)))
+        val t = ReportFormat.time(pothole)
+        assertEquals("Hazard, Pothole. 87%, pothole, $t. Dry run", ReportFormat.spoken(pothole, dryRun = true))
+        val pi = HazardEvent("POLICE", 0.9, source = "pi", label = "police_vehicle")
+        assertEquals("Police. 90%, police vehicle, from pi, ${ReportFormat.time(pi)}. Sent", ReportFormat.spoken(pi, dryRun = false))
+    }
+
+    @Test
+    fun thePictureReadsItsBestBoxesFirst() {
+        assertEquals("Analysed picture, nothing detected", OverlayText.describe(emptyList()))
+        val box = BBox(0.5f, 0.5f, 0.1f, 0.1f)
+        val dets = listOf(Detection("cone", 0.6f, box), Detection("pothole", 0.87f, box), Detection("scene_fog", 0.7f, box, "scene"),
+            Detection("police_vehicle", 0.91f, box, "vehicle"), Detection("cone", 0.41f, box))
+        assertEquals("Analysed picture: police vehicle 91%, pothole 87%, cone 60%, cone 41%, and 1 more", OverlayText.describe(dets))
+        assertEquals("Analysed picture: pothole 87%, fog 70%", OverlayText.describe(dets.subList(1, 3)))
+    }
 }
