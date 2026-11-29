@@ -35,9 +35,12 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
     private val dp = resources.displayMetrics.density
     private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
     private val box = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; isAntiAlias = true }
+    /** The scene labels, white on their dark blue tags. */
     private val text = Paint().apply {
         color = Color.WHITE; textSize = 14f * dp; isAntiAlias = true; typeface = Typeface.DEFAULT_BOLD
     }
+    /** The box labels, black on the box colour: white on teal or orange was under 2.1:1, black is 7:1 or more. */
+    private val boxText = Paint(text).apply { color = Color.BLACK }
     private val textBg = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
     private val msgPaint = TextPaint().apply {
         color = Color.WHITE; textSize = sp(22f); isAntiAlias = true; typeface = Typeface.DEFAULT_BOLD
@@ -156,7 +159,7 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
             placed.add(RectF(tag))
             textBg.color = colorFor(d)
             c.drawRoundRect(tag, 4f * dp, 4f * dp, textBg)
-            c.drawText(label, l + pad, ty - pad - text.descent() / 2, text)
+            c.drawText(label, l + pad, ty - pad - boxText.descent() / 2, boxText)
         }
         var by = oy + h - 10f * dp
         for (d in scene) {
