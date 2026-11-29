@@ -533,12 +533,17 @@ Real footage, v3 nano, learnt hood zone, every 6th frame, clean and camera-degra
 | 0.40, pothole 0.45, v3 small | 0 | |
 
 The UK clips (`uk_dashcam_002/006`, overcast suburban and rural England, dashboard in the bottom 15 % of the
-frame, wiper in view) are the first footage from a different car and country; the learnt hood zone settles
-at about 25 % on them and nothing is reported. On the Argoverse work-zone clip
-(`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure with a "Right lane closed ahead"
-sign, a barrel line and cones) the live pipeline emits exactly one Construction event and draws the sign, the
-barrels and the distant markers (`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the
-rest of the zone.
+frame, wiper in view) are the first footage from a different car and country; nothing is reported on them.
+The learnt hood zone is far larger than their dashboard (this paragraph said about 25 % until 2026-11-29).
+Measured that day with `HoodEstimator` alone on the clean 1080p clips at the pipeline's 10 frames a second,
+its median from 10 s on is 40 % on 006, which is its maximum, and 39 % on 002; at every 6th frame it is 33 %
+and 39 %. A hazard box that ends below the zone's line is ignored, so on these clips hazards on the nearest
+stretch of road are not reported; the demo at the top of the [README](../README.md) shows the line.
+
+On the Argoverse work-zone clip (`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure
+with a "Right lane closed ahead" sign, a barrel line and cones) the live pipeline emits exactly one
+Construction event and draws the sign, the barrels and the distant markers
+(`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the rest of the zone.
 
 The small model is better everywhere (overall event F1 0.851 against 0.816, pothole recall 0.65 against
 0.59 with fewer false events) at 3.4x the model time. It is exported as `models/hazard_yolo11s_v3.onnx`;
@@ -595,7 +600,7 @@ The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`
 | Cooldowns | 60 s per hazard type and 60 s between any two events |
 | Spatial tracking | off (`track_iou` 0) |
 | Light guard | on: Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are held back while the smoothed median luma of the upper picture stays below 40 for 3 s, until it stays above 55 for 3 s (`light_guard`, `--no-light-guard`) |
-| Waze reader | phone: on (`waze_reader`; needs the accessibility service); desktop: off unless `--waze-reader`. A Waze alert counts for 1200 m and 120 s (`waze_skip_m`, `waze_skip_s`) |
+| Waze reader | phone: on (`waze_reader`; needs the accessibility service); desktop: off unless `--waze-reader`. A Waze alert counts for 1200 m and 120 s (`waze_skip_m`, `waze_skip_s`). Map pins: a screenshot every 3 s during a run while Waze is in front, Android 11 and later (`waze_pins_s` 3, 0 = off; `--waze-pins` with `--waze-reader`); a pin holds nothing back (`waze_pin_skip` off, `--waze-pin-skip`) |
 | Phone only | at most 6 frames a second (`max_fps`), dry run on, GPS speed off (`use_gps_speed`), TCP listener off (`tcp`) |
 
 Two things changed after the 2026-11-06 pass. The global cooldown went from 5 s to 60 s so that it matches the macro's one report per minute; a hazard that qualifies during another report's cooldown is counted as held back instead of being sent and dropped by the macro ([pipeline-to-macro.md](pipeline-to-macro.md#cooldown-responsibilities)). And the pothole floor is now the default of the command-line tools as well as of the app (`--report-class-conf` defaulted to `pothole=0.45`; 0.55 since 2026-11-22), so `run_video.py` and `tools/eval_events.py` run the shipped operating point without extra flags. The tables above were measured before these changes; the event tables use single-hazard synthetic clips and name their floors explicitly.

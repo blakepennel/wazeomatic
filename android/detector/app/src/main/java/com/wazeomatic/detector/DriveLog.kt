@@ -21,6 +21,8 @@ import java.util.Locale
 //    "event":{..},"waze":{..}}
 //   {"record":"summary","ts":..,"ended":..,"frames":..,"qualified":..,"broadcast":..,"held_back_by_reason":{..},
 //    "travelled_m":..,"speed_known_s":..,"frame_time_s":..}
+//   {"record":"waze_pin","ts":..,"kind":..,"fill":..,"icon":..,"x":..,"y":..,"r":..,"w":..,"h":..}: a report pin the
+//    Waze reader found in a screenshot (WazeWatcherService), in screen pixels of a w x h screen
 // tools/drive_report.py turns them into a table. No positions are written: an event's lat / lon are written empty
 // whatever it holds (and the TCP listener drops a sender's before the event gets here).
 
@@ -116,6 +118,15 @@ class DriveLog(
             (waze?.let { ",\"waze\":" + it.toJson() } ?: "") + "}")
     }
 
+    /** A report pin the Waze reader found in a screenshot [w] x [h] pixels (WazeVision); not a qualified hazard. */
+    @Synchronized
+    fun wazePin(pin: WazePin, w: Int, h: Int) {
+        if (closed) return
+        write("{\"record\":\"waze_pin\",\"ts\":${num(clock(), 3)},\"kind\":${pin.kind?.let { WazeText.quote(it) } ?: "null"}," +
+            "\"fill\":${WazeText.quote(pin.fill)},\"icon\":${pin.icon?.let { WazeText.quote(it) } ?: "null"}," +
+            "\"x\":${pin.x},\"y\":${pin.y},\"r\":${pin.r},\"w\":$w,\"h\":$h}")
+    }
+
     /** The summary line; returns it. */
     @Synchronized
     fun summary(ended: String, frames: Int, odometer: Odometer? = null): String {
@@ -146,6 +157,9 @@ class DriveLog(
     companion object {
         const val LOG_VERSION = 1
         private const val TAG = "Wazeomatic"
+
+        /** The log of the run in progress, if any (DetectorService sets it), for the Waze reader's waze_pin lines. */
+        @Volatile var current: DriveLog? = null
 
         /** drive_20261128_141503.jsonl: one file per run, named by its start time (local). */
         fun fileName(epochS: Double): String =

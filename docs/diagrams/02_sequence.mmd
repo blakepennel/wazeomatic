@@ -2,6 +2,7 @@ sequenceDiagram
     autonumber
     participant Src as Camera / video
     participant Det as Detectors (hazard + COCO)
+    participant S2 as Second stage
     participant RM as ReportManager
     participant App as Detector app
     participant MD as MacroDroid macro
@@ -10,25 +11,32 @@ sequenceDiagram
     loop every inference frame
         Src->>Det: frame (BGR)
         Det->>Det: letterbox, ONNX Runtime, NMS<br/>hazard model: full frame + zoom crop
-        Det->>RM: detections (label, conf, bbox)
+        Det->>S2: detections (label, conf, bbox)
+        S2->>S2: vehicle classifier on the largest vehicles, scene rules,<br/>police motion check: police boxes relabelled unless the car stands
+        S2->>RM: detections + scene_* labels
         RM->>RM: drop boxes in the hood zone, map label to hazard_type,<br/>count hits in last 10 frames
     end
 
-    alt 3+ hits at conf >= 0.40 (pothole 0.55) and no cooldown active
-        RM->>App: HazardEvent (JSON)
-        Note over RM,App: On phone: in-process. Pi variant: NDJSON over TCP :8765
-        App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED<br/>extras: hazard_type, confidence, ts, source, dry_run
-        MD->>MD: hazard_type, dry_run into local variables
-        alt unknown hazard_type, Waze not in foreground, previous run still tapping, or live and report in last 60 s
-            MD->>MD: stop, nothing tapped
-        else dry run on real Waze
-            MD->>Waze: tap the Report button, then Back<br/>(no tile: a tile opens the confirm sheet, which sends by itself)
-        else dry run on Mock Waze
-            MD->>Waze: tap the Report button, category, subcategory, Cancel
-        else live
-            MD->>Waze: tap the Report button, category, subcategory, Report (send)
+    alt 3+ hits at conf >= 0.40 and the label's floor (Police 2 at 0.85), type not in its own cooldown
+        alt another report in the last 60 s, Waze already shows it, or dark and not trusted at night
+            RM->>RM: held back (cooldown, waze or dark)
+        else sent
+            RM->>App: HazardEvent (JSON)
+            Note over RM,App: On phone: in-process. Pi variant: NDJSON over TCP :8765,<br/>admitted by the phone's ReportManager (one budget for both)
+            App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED<br/>extras: hazard_type, confidence, ts, source,<br/>waze_category, waze_subcategory, dry_run
+            Note over App: a broadcast that fails is held back (send_error)
+            MD->>MD: hazard_type, dry_run into local variables
+            alt unknown hazard_type, Waze not in foreground, previous run still tapping, or live and report in last 60 s
+                MD->>MD: stop, nothing tapped
+            else dry run on real Waze
+                MD->>Waze: tap the Report button, then Back<br/>(no tile: a tile opens the confirm sheet, which sends by itself)
+            else dry run on Mock Waze
+                MD->>Waze: tap the Report button, category, subcategory, Cancel
+            else live
+                MD->>Waze: tap the Report button, category, subcategory, Report (send)
+            end
         end
     else otherwise
-        RM->>RM: keep counting (per-type 60 s, global 60 s cooldown)<br/>qualified during another report's cooldown: counted as held back
+        RM->>RM: keep counting
     end
-    Note over RM,App: every qualified hazard, broadcast or held back (cooldown, waze, dark, send_error),<br/>is one line of the run's drive log
+    Note over RM,App: every qualified hazard, broadcast or held back (cooldown, waze, dark, send_error),<br/>is one line of the run's drive log. On the emulator, mock Waze's auto macro takes the macro's place

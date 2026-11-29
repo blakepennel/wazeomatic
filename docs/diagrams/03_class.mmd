@@ -2,8 +2,8 @@ classDiagram
     direction TB
 
     class FrameSource {
-        <<interface>>
-        +nextFrame() Frame
+        <<iterable>>
+        +#95;#95;iter#95;#95;() Iterator~Frame~
     }
     class CameraSource
     class VideoSource
@@ -25,6 +25,22 @@ classDiagram
         +weights: List~Float~
         +detect(frame) List~Detection~
     }
+    class VehicleClassifier {
+        +labels = ambulance, civilian, fire, police
+        +#95;#95;call#95;#95;(frame, detections) List~Detection~
+    }
+    class SceneAnalyzer {
+        +update(t, frame, detections, weather) List~Detection~
+        +gate_police(t, frame, detections, hood_frac) List~Detection~
+        +shoulder_cars(t, frame, detections, hood_frac) List~Detection~
+    }
+    class PoliceMotion {
+        +update(t, frame, detections, ego_state, hood_frac, gps_mps) List~Detection~
+    }
+    class ShoulderCars {
+        <<off by default>>
+        +update(t, frame, detections, ego_state) List~Detection~
+    }
     class HoodEstimator {
         +min_frac = 0.10
         +max_frac = 0.40
@@ -37,7 +53,7 @@ classDiagram
         +model: String
     }
     class Pipeline {
-        +process(frame) List~HazardEvent~
+        +process(frame) detections, events
         +run(source) PipelineStats
     }
     class LightGuard {
@@ -56,11 +72,14 @@ classDiagram
     class ReportConfig {
         +window = 10
         +min_hits = 3
+        +min_hits_by_hazard = POLICE 2
         +min_confidence = 0.40
-        +min_confidence_by_label = pothole 0.55
+        +min_confidence_by_label = pothole 0.55, police_vehicle 0.85, worker 0.6, debris 0.5
         +hood_frac = 0.10
         +cooldown_s = 60
         +global_cooldown_s = 60
+        +waze_skip_m = 1200
+        +waze_skip_s = 120
         +track_iou = 0
         +road_top = 0.35
     }
@@ -70,6 +89,18 @@ classDiagram
         +set_hood_frac(frac)
         +update(detections, frame_index, ego) List~HazardEvent~
         +admit(event) String
+    }
+    class WazeAlerts {
+        +update(screen) List~WazeAlert~
+        +covering(hazard_type) WazeAlert
+    }
+    class AdbWazeReader {
+        +read_once() WazeScreen
+    }
+    class TcpEventListener {
+        +port: Int
+        +token: String
+        +answer(line) reply
     }
     class HazardType {
         +key: String
@@ -81,6 +112,8 @@ classDiagram
         +confidence: Float
         +source: String
         +ts: Float
+        +label: String
+        +bbox: xywh normalized
         +since_first_seen_s: Float
         +speed_mps: Float
         +travelled_m: Float
@@ -92,13 +125,19 @@ classDiagram
         <<interface>>
         +send(event) Boolean
     }
-    class BroadcastSink
-    class TcpSink
+    class TcpSink {
+        +token: String
+    }
     class StdoutSink
     class JsonlSink
     class HttpSink
     class AdbBroadcastSink {
         +dry_run = true
+    }
+    class Reporter {
+        <<phone app>>
+        +report(event) Boolean
+        +heldBack(held)
     }
     class MacroDroidMacro {
         <<external>>
@@ -111,6 +150,8 @@ classDiagram
     PiCameraSource ..|> FrameSource
     Pipeline --> FrameSource : reads
     Pipeline --> OnnxDetector : runs
+    Pipeline --> VehicleClassifier : second stage
+    Pipeline --> SceneAnalyzer : scene rules
     Pipeline --> HoodEstimator
     Pipeline --> ReportManager
     Pipeline --> LightGuard
@@ -120,17 +161,25 @@ classDiagram
     ZoomDetector --> OnnxDetector : full frame + crop
     EnsembleDetector --> ZoomDetector : optional second hazard model
     OnnxDetector ..> Detection : creates
+    VehicleClassifier ..> Detection : police_vehicle, ambulance, fire_truck
+    SceneAnalyzer --> PoliceMotion : gate_police
+    SceneAnalyzer --> ShoulderCars : shoulder_cars
+    PoliceMotion ..> Detection : relabels police boxes not read as standing
     HoodEstimator ..> ReportManager : hood zone
     ReportManager --> ReportConfig
     ReportManager --> LightGuard : dark holds
+    ReportManager --> WazeAlerts : already on the Waze screen
+    AdbWazeReader ..> WazeAlerts : screens
+    TcpEventListener --> ReportManager : admit
     DriveLog ..> HazardEvent : outcome, reason
     ReportManager --> Detection : consumes
     ReportManager ..> HazardEvent : creates
     HazardEvent --> HazardType : maps to
-    BroadcastSink ..|> EventSink
     TcpSink ..|> EventSink
     StdoutSink ..|> EventSink
     JsonlSink ..|> EventSink
     HttpSink ..|> EventSink
     AdbBroadcastSink ..|> EventSink
-    BroadcastSink ..> MacroDroidMacro : Intent
+    TcpSink ..> TcpEventListener : NDJSON over TCP, port 8765
+    Reporter ..> MacroDroidMacro : broadcast Intent
+    AdbBroadcastSink ..> MacroDroidMacro : broadcast over adb

@@ -323,6 +323,7 @@ class DetectorService : LifecycleService() {
             source = if (s.source == "video") "video:" + File(s.video).name else s.source, dryRun = s.dryRun,
             gpsSpeed = useGps, wazeReader = s.wazeReader, targetPackage = s.targetPackage)
         driveLog = log
+        DriveLog.current = log
         Log.i(TAG, "drive log: ${log.file}")
         val rep = Reporter(this, s.dryRun, s.targetPackage, log)
         reporter = rep
@@ -458,6 +459,7 @@ class DetectorService : LifecycleService() {
             Log.i(TAG, "drive log closed ($ended): ${log.tally.statusText(log.dryRun == true) ?: "nothing qualified"}")
         }
         driveLog = null
+        DriveLog.current = null
         tcpRun = null
         reporter = null
         synchronized(statusLock) { frameWarning = null; stallNote = null; sceneNote = null; lightNote = null; tcpError = null }
