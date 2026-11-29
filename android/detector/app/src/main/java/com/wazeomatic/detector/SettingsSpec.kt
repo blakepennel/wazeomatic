@@ -185,6 +185,8 @@ object SettingsSpec {
             SettingSpec.Toggle("shoulder_cars", "Car on shoulder", "A vehicle standing beside the road while you drive above 50 km/h."),
             SettingSpec.Toggle("shoulder_camera_speed", "Camera speed for the shoulder rule",
                 "Without GPS, the camera's own speed estimate may open the 50 km/h condition.", dependsOn = "shoulder_cars"),
+            SettingSpec.Toggle("ego_textured", "Speed from textured road only",
+                "Judge stopped, slow or moving from the textured part of the road. Fewer cars at speed read as stopped, a crawl more often."),
             SettingSpec.Choice("drive_side", "Traffic drives on the", "Which side the far carriageway is on.",
                 listOf("right" to "Right (US, Europe)", "left" to "Left (UK, Japan)")),
             SettingSpec.Geometry("camera_geometry", "Camera geometry", "Field of view, mount height and where the horizon sits; used for distances on the road."),

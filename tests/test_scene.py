@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from wazeomatic.scene import EgoMotion, EmergencyLights, SceneAnalyzer, SceneConfig, _alternations, lamp_fractions
 from wazeomatic.schema import DEFAULT_CLASS_TO_HAZARD, HAZARD_TYPES, Detection
@@ -65,6 +66,56 @@ def test_ego_motion_stationary_vs_moving():
     gps = EgoMotion()
     gps.set_gps_speed(20.0, 0.0)
     assert gps.state(1.0) == "moving"
+
+
+def road_band(shift, h=180, w=320):
+    """Flat grey (overcast sky, smooth asphalt) over all but the bottom 40 %: 8 px stripes moved by shift px."""
+    img = np.full((h, w), 120, np.uint8)
+    x = np.arange(w) + shift
+    img[h * 3 // 5:] = np.where((x // 8) % 2 == 0, 60, 200).astype(np.uint8)
+    return np.dstack([img, img, img])
+
+
+def test_textured_ego_motion_counts_only_textured_pixels():
+    # most of the frame is flat and never changes, at any speed: the median change over every pixel is 0 here
+    # (the default reads stationary); over the textured pixels it is large. SceneAnalyzerTest.kt pins the same number
+    plain, moving, still = EgoMotion(), EgoMotion(textured=True), EgoMotion(textured=True)
+    for i in range(10):
+        plain.update(i * 0.1, road_band(i * 6), [])
+        moving.update(i * 0.1, road_band(i * 6), [])
+        still.update(i * 0.1, road_band(0), [])
+    assert plain.flow == 0.0 and plain.state(1.0) == "stationary"
+    assert moving.flow == pytest.approx(1.48488, abs=1e-4)
+    assert moving.state(1.0) == "moving"
+    assert still.flow == 0.0 and still.state(1.0) == "stationary"
+
+
+def test_textured_ego_motion_scales_a_long_frame_gap_by_a_power():
+    # the same change per frame at 2 fps instead of 10: the score is scaled by (0.1 / 0.5) ** 0.8, not by
+    # 0.1 / 0.5, as the change grows less than in proportion to the gap. SceneAnalyzerTest.kt pins the same number
+    ego = EgoMotion(textured=True)
+    for i in range(10):
+        ego.update(i * 0.5, road_band(i * 6), [])
+    assert ego.flow == pytest.approx(1.48488 * 0.2 ** 0.8, abs=1e-4)
+    assert ego.state(5.0) == "moving"
+
+
+def test_textured_ego_motion_ignores_the_top_of_the_frame():
+    # texture moving only in the top third (clouds, treetops far away) is not the car moving
+    ego = EgoMotion(textured=True)
+    for i in range(10):
+        img = road_band(0)
+        img[:60] = texture(i * 6)[:60]
+        ego.update(i * 0.1, img, [])
+    assert ego.state(1.0) == "stationary"
+
+
+def test_textured_ego_motion_is_opt_in_with_its_own_thresholds():
+    assert not SceneAnalyzer().ego.textured
+    assert (SceneAnalyzer().ego.stationary_thr, SceneAnalyzer().ego.slow_thr) == (0.6, 2.5)
+    ego = SceneAnalyzer(SceneConfig(ego_textured=True)).ego
+    assert ego.textured and (ego.stationary_thr, ego.slow_thr) == (0.15, 0.35)
+    assert EgoMotion(textured=True, stationary_thr=0.1).stationary_thr == 0.1
 
 
 def run_scene(cfg, frames, dets_fn, weather_fn=None, dt=0.5, image=None):

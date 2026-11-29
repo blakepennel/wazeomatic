@@ -59,9 +59,9 @@ def what(lab: dict) -> str:
         lab.get("side"), "parked, no lane near")
 
 
-def run_clip(path: Path, rows: list[dict], truth: dict, cfg: ShoulderConfig) -> dict:
+def run_clip(path: Path, rows: list[dict], truth: dict, cfg: ShoulderConfig, ego_textured: bool = False) -> dict:
     cap = cv2.VideoCapture(str(path))
-    ego = EgoMotion()
+    ego = EgoMotion(textured=ego_textured)
     sc = ShoulderCars(cfg, horizon_y=GEOMETRY[2], hfov_deg=GEOMETRY[0], cam_height_m=GEOMETRY[1])
     marked, cands, speeds = [], [], []
     for r in sorted(rows, key=lambda r: r["t"]):
@@ -90,6 +90,8 @@ def main() -> None:
     ap.add_argument("--root", default=None)
     ap.add_argument("--max-clips", type=int, default=0)
     ap.add_argument("--set", action="append", default=[], help="ShoulderConfig field=value")
+    ap.add_argument("--ego-textured", action="store_true", help="the ego state of EgoMotion(textured=True), as "
+                    "--ego-textured gives the pipeline")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     root = Path(args.root) if args.root else datasets_root() / "argoverse2"
@@ -142,7 +144,7 @@ def main() -> None:
     marked, cands = [], []
     gate_open, gate_n, true_fast = 0, 0, 0
     for i, clip in enumerate(clips):
-        r = run_clip(root / "clips" / clip, frames[clip], truth[clip], cfg)
+        r = run_clip(root / "clips" / clip, frames[clip], truth[clip], cfg, args.ego_textured)
         marked += r["marked"]
         cands += r["candidates"]
         ego = {round(x["t"], 1): x["ego_speed"] for x in truth[clip].values()}
@@ -163,7 +165,7 @@ def main() -> None:
                           "of_them_marked": len(parked & tracks_marked),
                           "camera_fast_road_share": round(gate_open / max(1, gate_n), 4),
                           "true_fast_share": round(true_fast / max(1, gate_n), 4), "by_our_speed": by_speed,
-                          "config": vars(cfg)}
+                          "config": vars(cfg), "ego_textured": args.ego_textured}
     print("Car on shoulder, fast-road condition off; what the marked boxes are:")
     for k, n in kinds.most_common():
         print(f"  {k:24s} {n} ({n / max(1, len(marked)):.0%})")

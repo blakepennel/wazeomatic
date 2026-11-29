@@ -63,6 +63,7 @@ data class Settings(
     val shoulderCameraSpeed: Boolean = true, // without GPS, the camera's own speed may open the fast-road condition
     val driveSide: String = "right",        // right | left (which side the far carriageway is on)
     val useGpsSpeed: Boolean = false,       // feed the GPS speed into the ego-motion estimate (asks for location)
+    val egoTextured: Boolean = false,       // the camera's speed state from textured ground pixels only, like --ego-textured
     val cameraGeometry: String = "70,1.3,0.5", // HFOV deg, mount height m, horizon row (fraction), like --camera-geometry
 ) {
     /** Camera geometry (hfov degrees, height metres, horizon fraction); the default when the string is malformed. */
@@ -80,6 +81,7 @@ data class Settings(
             policeStoppedOnly = policeStoppedOnly,
             shoulderCars = shoulderCars,
             shoulderCameraSpeed = shoulderCameraSpeed,
+            egoTextured = egoTextured,
             hfovDeg = g[0],
             camHeightM = g[1],
             horizonY = g[2],
@@ -163,6 +165,7 @@ data class Settings(
             .putBoolean("shoulder_camera_speed", shoulderCameraSpeed)
             .putString("drive_side", driveSide)
             .putBoolean("use_gps_speed", useGpsSpeed)
+            .putBoolean("ego_textured", egoTextured)
             .putString("camera_geometry", cameraGeometry)
             .putInt(VERSION_KEY, SETTINGS_VERSION)
             .apply()
@@ -231,6 +234,7 @@ data class Settings(
             shoulderCameraSpeed = z("shoulder_camera_speed", shoulderCameraSpeed),
             driveSide = str("drive_side")?.trim()?.lowercase() ?: driveSide,
             useGpsSpeed = z("use_gps_speed", useGpsSpeed),
+            egoTextured = z("ego_textured", egoTextured),
             cameraGeometry = str("camera_geometry")?.trim() ?: cameraGeometry,
         )
     }
@@ -253,6 +257,7 @@ data class Settings(
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
             "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
+            "ego_textured",
         )
 
         private const val TAG = "Wazeomatic"
@@ -396,6 +401,7 @@ data class Settings(
                 shoulderCameraSpeed = p.getBoolean("shoulder_camera_speed", d.shoulderCameraSpeed),
                 driveSide = p.getString("drive_side", d.driveSide) ?: d.driveSide,
                 useGpsSpeed = p.getBoolean("use_gps_speed", d.useGpsSpeed),
+                egoTextured = p.getBoolean("ego_textured", d.egoTextured),
                 cameraGeometry = p.getString("camera_geometry", d.cameraGeometry) ?: d.cameraGeometry,
             )
         }

@@ -199,17 +199,35 @@ class EgoMotion:
     when the grey conversion matches: the Kotlin uses OpenCV 5's BGR2GRAY formula (OpenCV 4 differs by one
     level on some colours, which moves the score by far less than the thresholds). A GPS speed, when there is
     one, replaces it.
+
+    Where sky, smooth asphalt and grass fill most of the frame, that median stays near zero at any speed: on 22 UK
+    dashcam drives a car above 6 m/s reads stationary on 41 % of frames at 10 fps and 50 % at 6 fps
+    (``tools/eval_ego_dashcam.py``). ``textured`` (off by default, ``SceneConfig.ego_textured``) counts only
+    textured pixels in the lower part of the picture: the top 35 % is masked too, and so is every pixel whose
+    gradient is under 4 grey levels in both frames. Its score is the median of the gradient's change relative to
+    its size, times ``(0.1 s / frame gap) ** gap_power`` (at most 3; the change grows less than in proportion to
+    the gap, and a full ``0.1 / gap`` read a car above 6 m/s as stationary on 75 % of frames at 2 fps, 37 % with
+    the power 0.8), with its own thresholds: a stop's change is about 0.02 of the gradient, driving about 0.3 at
+    10 fps. On the same drives a car above 6 m/s reads stationary on 7 % and 8 % of frames, but a crawl under
+    3 m/s reads stationary more often, and the event checks gain a false Crash and lose a true Police report with
+    it (docs/waze-coverage.md, "Traffic: what the camera can tell about our own speed").
     """
 
     W, H = 80, 45
 
-    def __init__(self, stationary_thr: float = 0.6, slow_thr: float = 2.5,
-                 stationary_mps: float = 0.8, slow_mps: float = 6.0, hood_frac: float = 0.15):
-        self.stationary_thr = stationary_thr
-        self.slow_thr = slow_thr
+    def __init__(self, stationary_thr: Optional[float] = None, slow_thr: Optional[float] = None,
+                 stationary_mps: float = 0.8, slow_mps: float = 6.0, hood_frac: float = 0.15,
+                 textured: bool = False, top_frac: float = 0.35, texture_min: float = 4.0, gap_power: float = 0.8):
+        self.textured = bool(textured)
+        # the textured score is a relative change, the other one grey levels: each has its own thresholds
+        self.stationary_thr = stationary_thr if stationary_thr is not None else 0.15 if self.textured else 0.6
+        self.slow_thr = slow_thr if slow_thr is not None else 0.35 if self.textured else 2.5
         self.stationary_mps = stationary_mps
         self.slow_mps = slow_mps
         self.hood_frac = hood_frac
+        self.top_frac = top_frac
+        self.texture_min = texture_min
+        self.gap_power = gap_power
         self._prev: Optional[np.ndarray] = None
         self._prev_t = 0.0
         self.flow = 0.0
@@ -233,6 +251,8 @@ class EgoMotion:
         gx = g[:, 2:] - g[:, :-2]
         if self._prev is not None and t > self._prev_t:
             mask = np.ones(gx.shape, bool)
+            if self.textured:
+                mask[: int(self.H * self.top_frac), :] = False
             mask[int(self.H * (1 - self.hood_frac)):, :] = False
             for d in dets:
                 if d.label in VEHICLE_LABELS + EMERGENCY_LABELS + ("person",):
@@ -240,10 +260,18 @@ class EgoMotion:
                     y1, y2 = int(max(0, (cy - bh / 2) * self.H)), int(min(self.H, np.ceil((cy + bh / 2) * self.H)))
                     x1, x2 = int(max(0, (cx - bw / 2) * self.W) - 1), int(min(self.W - 2, np.ceil((cx + bw / 2) * self.W)))
                     mask[y1:y2, max(0, x1):x2] = False
-            vals = np.abs(gx - self._prev)[mask]
-            if vals.size >= 200:
-                score = float(np.median(vals)) * min(3.0, 0.1 / (t - self._prev_t))
-                self.flow = 0.6 * self.flow + 0.4 * score
+            if self.textured:
+                tex = np.maximum(np.abs(gx), np.abs(self._prev))
+                mask &= (tex >= self.texture_min) & (tex > 0)
+                if mask.sum() >= 50:
+                    rel = np.abs(gx - self._prev)[mask] / tex[mask]
+                    score = float(np.median(rel)) * min(3.0, (0.1 / (t - self._prev_t)) ** self.gap_power)
+                    self.flow = 0.6 * self.flow + 0.4 * score
+            else:
+                vals = np.abs(gx - self._prev)[mask]
+                if vals.size >= 200:
+                    score = float(np.median(vals)) * min(3.0, 0.1 / (t - self._prev_t))
+                    self.flow = 0.6 * self.flow + 0.4 * score
         self._prev, self._prev_t = gx, t
         return self.flow
 
@@ -261,6 +289,7 @@ class EgoMotion:
 class SceneConfig:
     enabled: tuple[str, ...] = ("traffic", "crash", "lanes", "signals", "weather")
     drive_side: str = "right"             # right-hand traffic (US); "left" mirrors the side rules
+    ego_textured: bool = False            # the speed state from textured ground pixels only (EgoMotion textured)
     # traffic
     standstill_s: float = 75.0            # longer than a long red light
     standstill_stationary_frac: float = 0.9   # share of standstill_s read as stationary
@@ -317,7 +346,7 @@ class SceneConfig:
 class SceneAnalyzer:
     def __init__(self, cfg: SceneConfig | None = None):
         self.cfg = cfg or SceneConfig()
-        self.ego = EgoMotion()
+        self.ego = EgoMotion(textured=self.cfg.ego_textured)
         self.lights = EmergencyLights()
         self.motion = None
         if self.cfg.police_stopped_only:
