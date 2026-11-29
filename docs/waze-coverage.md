@@ -406,7 +406,10 @@ jittered frames each), 66 of 120 obstacles are reported and 8 of the 120 frames 
 ### Traffic: what the camera can tell about our own speed
 
 Both Traffic reports rest on the camera-only speed estimate (`EgoMotion`; GPS speed replaces it only when
-`use_gps_speed` is on, and it is off by default). Argoverse 2 logs carry the car's true pose, so every frame of
+`use_gps_speed` is on, and it is off by default). The same speed state decides when a lit responder counts for
+Crash (approaching while we are not stopped, or standing while we are not moving), whether the Police and Car on
+shoulder checks judge a car against the road (we move) or against its own box (we stand), and whether the road
+fit that gives the camera's own speed is tried. Argoverse 2 logs carry the car's true pose, so every frame of
 the 163 held-out clips has a true speed (`tools/eval_ego_argoverse.py --cache runs/cache/argo_h1.jsonl`, 5 fps
 like the phone, first second of each clip and speeds within 0.3 m/s of a cut-off not scored):
 
@@ -416,8 +419,8 @@ like the phone, first second of each clip and speeds within 0.3 m/s of a cut-off
 | slow (0.8-6 m/s) | 3,482 | 11.2 % | 59.1 % | 29.6 % |
 | moving (> 6 m/s) | 5,216 | 5.5 % | 69.9 % | 24.6 % |
 
-The estimate tells stopped from moving, but not slow from moving: its score stops rising above about 3 m/s
-(median 1.6-1.8 at every speed from 3 to 15 m/s). The rules as first written leaned on exactly that. Replayed on
+In city driving the estimate tells stopped from moving, but not slow from moving: its score stops rising above
+about 3 m/s (median 1.6-1.8 at every speed from 3 to 15 m/s). The rules as first written leaned on exactly that. Replayed on
 150 s windows chained from held-out clips (no red-light veto, so a worst case), the old Heavy rule fired on
 293 of 462 windows of free-flowing traffic (mean true speed above 6 m/s), and the old Standstill rule, which
 wanted every frame of 75 s read as stopped, fired on 1 of 500 75 s windows chained from real stops. Both rules now count stopped time
@@ -442,6 +445,96 @@ to end, and none of this is a real jam: it measures the speed estimate under the
 on a real jam, which still needs footage of one. The eight dashcam drives of `assets/videos` (14.6 min)
 give no Traffic report before or after the change. Turning on `use_gps_speed` is the bigger gain where the phone has a
 fix.
+
+The replay behind these two tables is not in the repo. `tools/eval_ego_argoverse.py --windows 500 --seed 0` now
+replays the shipped rules through `SceneAnalyzer` on windows chained the same way, once with the vehicles the
+clips show and once with a vehicle ahead and three in view held on every frame, so that only the speed state
+decides. With the vehicles held, Standstill fires on 128 of 500 stop windows (500 on the true speed) and on none
+of 500 driving windows; Heavy on 264 of 500 slow windows (221 on the true speed) and on none of 500
+free-flowing ones. Its stop windows hold every frame under 0.8 m/s, the first frames of each stop and creeping
+at 0.5-0.8 m/s included, and those read stopped on 87.6 % of frames, under the 90 % Standstill wants: that is
+why it fires far less often here than in the table above. With the vehicles the clips show, Standstill fires on
+9 of the 500 stop windows (25 on the true speed): a stop chained from these clips seldom has a vehicle ahead on
+70 % of its frames. On the first-100 cache, with the vehicles held: Standstill on 234 of 500 stop windows,
+Heavy on 470 of 500 slow and 2 of 500 free-flowing windows.
+
+**Open roads.** Argoverse is city driving. On open roads the estimate also reads a moving car as stopped. The
+UK Road DashCam clips (Nextbase, 30 fps, three minutes each) carry the car's GPS speed in the MP4, a `$GPRMC`
+sentence every 0.1 s, and the camera burns the same speed into the strip at the bottom of the picture in mph;
+by eye the two agree within about 1 mph (104 readings on five clips, three more on clip 006). `tools/eval_ego_dashcam.py` scores 22
+clips of four kinds against it with the same cut-offs (not scored: the first second, 2 s around each change of
+the true state, since the GPS reads a start late, and speeds within 0.3 m/s of a cut-off). Share of frames
+read stopped:
+
+| true state (clips) | frames at 10 fps | 10 fps | 6 fps | 3 fps | 2 fps |
+|---|---|---|---|---|---|
+| stopped, all 22 | 5,389 | 97.6 % | 99.2 % | 99.3 % | 99.3 % |
+| slow (0.8-6 m/s), all 22 | 7,075 | 45.7 % | 48.2 % | 50.7 % | 57.0 % |
+| moving (> 6 m/s), all 22 | 20,735 | 40.6 % | 50.2 % | 63.1 % | 73.9 % |
+| moving: dual carriageways at 25-31 m/s (5) | 8,950 | 50.9 % | 64.6 % | 83.6 % | 93.9 % |
+| moving: open roads at 14-23 m/s (6) | 9,947 | 38.5 % | 46.0 % | 55.1 % | 65.0 % |
+| moving: town (6) | 1,299 | 1.0 % | 1.8 % | 5.6 % | 28.7 % |
+| moving: queues and lights (5) | 539 | 3.5 % | 4.3 % | 7.2 % | 16.7 % |
+
+UK 006, the open-road drive in `assets/videos` (median 40 mph), reads stopped on 504 of its 1,715 scored frames
+at 10 fps and 406 of 1,029 at 6 fps. The score is a median over everything outside the hood band and the vehicle and person
+boxes; on an open road most of that is sky, smooth asphalt and grass, which hardly change from one frame to the
+next at any speed.
+
+**The textured option.** `--ego-textured` on the desktop, `ego_textured` on the phone, off by default: the
+score counts only the textured part of the lower picture (the top 35 % is masked as well, and so is every pixel
+whose gradient is under 4 grey levels in both frames) and is the median change of the gradient relative to its
+size, with its own thresholds (0.15 and 0.35). Both pipelines compute it, with mirrored tests. The same clips
+with `--ego textured=1`, share read stopped:
+
+| true state | shipped, 10 fps | textured, 10 fps | shipped, 6 fps | textured, 6 fps |
+|---|---|---|---|---|
+| stopped | 97.6 % | 98.2 % | 99.2 % | 99.2 % |
+| slow | 45.7 % | 59.3 % | 48.2 % | 60.7 % |
+| moving | 40.6 % | 6.7 % | 50.2 % | 8.3 % |
+| moving: dual carriageways | 50.9 % | 0.7 % | 64.6 % | 2.3 % |
+| moving: open roads | 38.5 % | 13.4 % | 46.0 % | 15.3 % |
+
+At 3 and 2 fps a moving car reads stopped on 21.6 % and 37.1 % of frames; UK 006 reads stopped on no frame at
+10 and 6 fps. Slow frames,
+most of them a crawl in town, read stopped more often (town: 68.8 % against 51.0 % at 10 fps). On Argoverse it
+reads 96.0 % of stopped frames stopped, 8.2 % of slow ones and none of the moving ones (shipped: 91.4, 11.2 and
+5.5 %), but it does not tell slow from moving either (median score 0.22 at 0.8-3 m/s, 0.34-0.40 from 3 to
+15 m/s). On the replayed windows with the vehicles held, Standstill fires on 314 of 500 stop windows (shipped
+128) and none of the driving ones, Heavy on 374 of 500 slow windows (shipped 264, true speed 221) and none of the
+free-flowing ones; on the first-100 cache Standstill on 298 (234), Heavy on 489 slow (470) and 0 free-flowing
+(2) windows.
+
+It stays off by default because of the event checks. Without GPS, the shipped estimate against `--ego-textured`
+(after `--` for `tools/eval_vehicle.py`), the same commands on the same machine:
+
+| check | shipped | `--ego-textured` |
+|---|---|---|
+| the 12-minute clip check and a 227-clip synthetic recall run (`tools/eval_events.py`; neither builds the scene layer) | 2 events (UK 006's cones and one on the daylight clip); recall 0.555, precision 0.942 | identical |
+| UK 006 drive log (`run_video ... --drive-side left --clip-clock`) | one Construction at 1:15.7; camera road fit 27 s of 180 s | the same |
+| eight dashcam drives of `assets/videos` (14.6 min, `clips --hazard`) | 5 Construction, 2 Blocked lane, 1 Police | the same |
+| Mendeley pothole clip (`--hazard --step 1`, next section) | none | none |
+| the 22 UK clips (63.9 min, `--hazard --step 5`, `--shoulder-cars --drive-side left`) | 12 Construction, 6 Pothole, 1 Crash, 2 Standstill, 2 Heavy | one Crash more (clip 009, false), one Construction fewer (clip 025) |
+| Argoverse held-out half (37.9 min, every rule and `--shoulder-cars`, `--step 1`) | 110 Construction, 6 Blocked lane, Police 11 of 13, none false | Police 10 of 13 (931b76ee lost) |
+| Argoverse 20 Hz police logs sped up 1x, 2x, 3x | Police 11, 10, 6 of 13, none false | the same |
+| Commons responder videos (12.8 min) | 10 Crash, 2 Police | 9 Crash (an ambulance in Edinburgh) |
+| Police standing check per track (`tools/eval_police_motion.py`, 1x): standing cars passed at 0-30 / 30-60 / 60+ m; moving cars passed | 0.52 / 0.49 / 0.16; 0.09 / 0.13 / 0.05 | 0.52 / 0.50 / 0.19; 0.10 / 0.15 / 0.05 |
+| Other side and Car on shoulder (`tools/eval_road_side.py`) | other-side precision and recall as in Other side above; 133 of 269 parked cars marked | other side the same; 136 of 269 |
+
+No Traffic report and no Car on shoulder report appears or disappears. What changes:
+
+- A false Crash appears on UK clip 241220_131402_009 at 42-43 s, where we slow from 2 to 1 m/s behind an
+  orange van that the vehicle classifier takes for an ambulance with lights. The shipped estimate reads us
+  stopped there, which keeps the van out of the Crash rule; the textured one reads slow, which is right. Any
+  estimate that reads this stretch correctly reports it: the error is the classifier's.
+- A true Police report is lost on Argoverse 931b76ee. We pull away past a standing police car, and the textured
+  estimate reads us stopped up to 3.4 s into the clip, at 2.5-3.4 m/s (the shipped one reads slow from 2.8 s).
+  While we read stopped, the check compares the car with its own box, which moves because we do, so the car
+  never reads as standing.
+- One of the two Construction reports on UK clip 241220_140810_025 is lost. Nothing on the Construction path
+  reads the speed state, and this one is not traced.
+- One Crash fewer on the Commons videos, an ambulance driving past in Edinburgh: the Commons Crash events are
+  responders driving towards a camera, not scenes (see Crash above), so this is one false report fewer.
 
 ### Pothole on a real dashcam
 
