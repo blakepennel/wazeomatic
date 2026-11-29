@@ -135,7 +135,7 @@ its thresholds and how well it is measured, is [docs/waze-coverage.md](docs/waze
 | A pothole in the lane ahead | hazard model | Hazard › Pothole |
 | Debris lying on the road | hazard model | Hazard › Object |
 | An animal on or near the road | COCO model | Hazard (no animal subtype since 2024) |
-| A car stopped on the shoulder: not reported (the rule gave only false reports on 6.3 h of UK drives and was removed) | nothing; the key stays for events over TCP | Hazard › Car on shoulder |
+| A car stopped on the shoulder of a highway (off by default, `--shoulder-cars`) | COCO model + flat-road camera model | Hazard › Car on shoulder |
 | Two or more signal heads ahead, none lit | COCO model + lamp check | Hazard › Broken traffic light |
 | A police car standing still | COCO vehicle + vehicle classifier + motion check (optical flow) | Police (› Other side, off by default) |
 | An ambulance or fire engine with flashing lights, at the scene | vehicle classifier + light flicker + ego motion | Crash (› Other side) |
