@@ -24,6 +24,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -516,11 +517,16 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         setupText.text = StatusLine.setupText(setup)
         setupText.maxLines = if (setupOpen) 40 else 2
         setupToggle.text = if (setupOpen) "Show less" else "Show all"
-        // the button only when there is more to show (or to fold away again)
+        // the button only when there is more to show (or to fold away again); a tap on the text does the same then,
+        // and only then (it used to bring up a stray "Show less" on text that was not cut), and TalkBack names it
         setupText.post {
             val l = setupText.layout
             val cut = l != null && l.lineCount > 0 && l.getEllipsisCount(l.lineCount - 1) > 0
-            setupToggle.visibility = if (setupOpen || cut) View.VISIBLE else View.INVISIBLE
+            val canToggle = setupOpen || cut
+            setupToggle.visibility = if (canToggle) View.VISIBLE else View.INVISIBLE
+            setupText.isClickable = canToggle
+            ViewCompat.replaceAccessibilityAction(setupText, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                if (canToggle) setupToggle.text else null, null)
         }
     }
 
