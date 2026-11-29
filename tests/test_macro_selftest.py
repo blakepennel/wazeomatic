@@ -1,9 +1,10 @@
 import importlib.util
+import shlex
 from pathlib import Path
 
 import pytest
 
-from wazeomatic.schema import HAZARD_TYPES
+from wazeomatic.schema import HAZARD_TYPES, INTENT_ACTION
 from wazeomatic.sinks import AdbBroadcastSink
 from wazeomatic.schema import HazardEvent
 
@@ -101,3 +102,57 @@ def test_broadcast_echo_check():
 def test_every_selftest_broadcast_is_a_dry_run(key):
     cmd = AdbBroadcastSink(adb="adb", serial="x", dry_run=True).command(HazardEvent(hazard_type=key, confidence=0.9))
     assert cmd[cmd.index("dry_run") + 1] == "true"
+
+
+def am_options(words):
+    """Read `am broadcast` words the way am does: options up to the first bare word."""
+    assert words[:2] == ["am", "broadcast"], words
+    rest, opts, es = words[2:], {}, {}
+    while rest:
+        opt = rest.pop(0)
+        assert opt.startswith("-"), f"bare word {opt!r} ends am's options: {words}"
+        if opt == "--es":
+            key = rest.pop(0)
+            es[key] = rest.pop(0)
+        else:
+            opts[opt] = rest.pop(0)
+    return opts, es
+
+
+def through_both_shells(line):
+    # A pasted line goes through the PC's shell first. shlex.split stands in for PowerShell, bash and
+    # cmd.exe alike: the line holds only plain double and single quotes, which all three read the same
+    # way. adb then joins the words after `shell` into one line, and the phone's shell (shlex.split
+    # again) splits that.
+    pc = shlex.split(line)
+    i = pc.index("shell")
+    return pc[:i + 1], shlex.split(" ".join(pc[i + 1:]))
+
+
+@pytest.mark.parametrize("key", list(HAZARD_TYPES))
+def test_printed_command_survives_the_pc_shell_and_the_phone_shell(key):
+    ev = HazardEvent(hazard_type=key, confidence=0.9, source="sim")
+    cmd = AdbBroadcastSink(adb="adb", serial="emulator-5554", dry_run=True).command(ev)
+    pc, phone = through_both_shells(st.paste_line(cmd))
+    assert pc == ["adb", "-s", "emulator-5554", "shell"]
+    opts, es = am_options(phone)
+    assert opts["-a"] == INTENT_ACTION and "-p" not in opts
+    assert es["hazard_type"] == key
+    assert es["dry_run"] == "true"
+    for name, value in ev.intent_extras().items():
+        if value:
+            assert es[name] == value, name
+
+
+def test_printing_the_command_bare_splits_a_two_word_label():
+    # What --print showed before: for 12 of the 20 types am took the label's second word for the
+    # target package, and the pasted broadcast reached nobody.
+    cmd = AdbBroadcastSink(adb="adb", dry_run=True).command(HazardEvent(hazard_type="WEATHER_FOG", confidence=0.9))
+    _, phone = through_both_shells(" ".join(cmd))
+    with pytest.raises(AssertionError, match="bare word 'weather'"):
+        am_options(phone)
+
+
+def test_paste_line_refuses_a_value_a_pc_shell_would_change():
+    with pytest.raises(ValueError):
+        st.paste_line(["adb", "shell", "am", "broadcast", "--es", "x", "'$HOME'"])

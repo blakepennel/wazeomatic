@@ -76,6 +76,23 @@ def adb_cmd(adb: str, serial: str | None, *args: str) -> list[str]:
     return [adb] + (["-s", serial] if serial else []) + list(args)
 
 
+def paste_line(cmd: list[str]) -> str:
+    """The adb command `cmd` as one line to paste into PowerShell, cmd.exe or bash.
+
+    The values in `cmd` are already quoted for the phone's shell ('Bad weather'). Printed as they
+    are, PowerShell and bash take those quotes off before adb sees them, adb hands the phone
+    `--es waze_category Bad weather`, and the phone's shell splits it: am takes "weather" for the
+    target package and nobody gets the broadcast. So everything after `shell` goes into one pair of
+    double quotes, which all three shells pass to adb as one argument with the inner quotes kept.
+    """
+    i = cmd.index("shell")
+    remote = " ".join(cmd[i + 1:])
+    # Inside double quotes these mean something to one of the three shells.
+    if any(c in remote for c in '"$`\\!%'):
+        raise ValueError(f"cannot print this command for pasting: {remote}")
+    return " ".join(cmd[:i + 1]) + f' "{remote}"'
+
+
 def read_jsonl(adb: str, serial: str | None, path: str) -> list[dict]:
     r = subprocess.run(adb_cmd(adb, serial, "shell", f"cat {path} 2>/dev/null"),
                        capture_output=True, text=True, timeout=30)
@@ -223,7 +240,7 @@ def main() -> int:
         assert cmd[cmd.index("dry_run") + 1] == "true"
         print(f"[{i}/{len(keys)}] {key}\n    {expectation(key)}")
         if args.print_only:
-            print("    " + " ".join(cmd))
+            print("    " + paste_line(cmd))
             continue
         before = len(mock_reports(adb, args.serial)) if args.check_mock else 0
         sent = time.time()
