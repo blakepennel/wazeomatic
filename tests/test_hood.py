@@ -82,14 +82,20 @@ def _hash32(a):
     return (a.astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
 
 
-def drive_frame(i, w=640, h=360, road=24, pillar=False, stripes=0):
+def drive_frame(i, w=640, h=360, road=24, pillar=False, stripes=0, still_sides=False, busy=0, dim=1):
     """Scrolling road (texture 0..255, or 0..15 with road=28), a smooth dashboard over the bottom quarter and +-24
     sensor noise, from integer hashes only; optionally faint still stripes over the near road just above the dash (a
     reflection in the glass) or a still mount texture in the outermost 40 px column from 200 px down (the A-pillar
-    and the phone mount). HoodEstimatorTest.driveFrame builds the same pixels."""
+    and the phone mount). With still_sides the side blocks of the middle third (rows 120-240 px, x 40-200 and 440-600 px)
+    stand still, with busy the middle third has a texture of 0..255 >> busy, and dim divides every pixel (dusk).
+    HoodEstimatorTest.driveFrame builds the same pixels."""
     y, x = np.mgrid[0:h, 0:w].astype(np.int64)
     off = (i * 7) % (h * 2)
-    tex = (_hash32((x // 4) * 7919 + ((y + off) // 4) * 104729) >> np.uint64(road)).astype(np.int64)
+    mid = (y >= 120) & (y < 240)
+    if still_sides:
+        off = np.where(mid & (((x >= 40) & (x < 200)) | ((x >= 440) & (x < 600))), 0, off)
+    shift = np.where(mid, busy, road) if busy else road
+    tex = (_hash32((x // 4) * 7919 + ((y + off) // 4) * 104729) >> np.asarray(shift, dtype=np.uint64)).astype(np.int64)
     dash = 60 + (_hash32((x // 4) * 31 + (y // 4) * 1009 + 5) >> np.uint64(24)).astype(np.int64) % 12
     g = np.where(y >= 270, dash, tex)
     if stripes:
@@ -98,7 +104,7 @@ def drive_frame(i, w=640, h=360, road=24, pillar=False, stripes=0):
         mount = (_hash32((x // 4) * 131 + (y // 4) * 7 + 11) >> np.uint64(24)).astype(np.int64)
         g = np.where((x < 40) & (y >= 200), mount, g)
     noise = (_hash32(x * 73 + y * 151 + i * 997 + 1) >> np.uint64(16)).astype(np.int64) % 49 - 24
-    g = np.clip(g + noise, 0, 255).astype(np.uint8)
+    g = (np.clip(g + noise, 0, 255) // dim).astype(np.uint8)
     return np.dstack([g, g, g])
 
 
@@ -168,3 +174,42 @@ def test_side_rule_takes_a_dashboard_much_smoother_than_the_scene_for_road():
     # the price of the floor: beside a busy road (texture 0..255) the same dash has under a tenth of the scene's
     # edges and the line stays at the minimum, where the whole-width rule finds four bands
     assert _drive(HoodEstimator(sides=True)) == 0.10
+
+
+def test_side_rule_ignores_a_standing_car():
+    # the hold of the default rule, on the side rule too: standing still, nothing in the picture moves, every band
+    # looks like car and without the hold the zone would go to the 40 % maximum at every red light
+    est = HoodEstimator(sides=True)
+    for fr in _frames(60, dash_frac=0.25, still=True):
+        frac = est.update(fr)
+    assert frac == 0.10
+
+
+def test_side_rule_learns_nothing_in_the_dark():
+    # the same drive at a sixteenth of the light: too little edge energy to judge, the zone stays at the minimum
+    est = HoodEstimator(sides=True)
+    for i in range(60):
+        frac = est.update(drive_frame(i, road=28, dim=16))
+    assert frac == 0.10
+
+
+def test_side_rule_takes_standstill_from_the_whole_width():
+    # still side blocks over the middle third while the middle of the picture streams past: the whole width says
+    # we are moving and the line is read; judged on the side blocks alone it would be held at the minimum
+    est = HoodEstimator(sides=True)
+    assert abs(_drive(est, road=28, still_sides=True) - 5.5 / 18) < 1e-6
+
+
+def test_side_rule_takes_the_floor_from_the_middle_third():
+    # a busier road ahead (texture 0..63 over the middle third) lifts the floor above the smooth dash, which then
+    # counts as road; a floor from the whole frame, two thirds of it smooth, would find the dash
+    assert _drive(HoodEstimator(sides=True), road=28, busy=26) == 0.10
+
+
+def test_side_rule_rides_out_a_burst_of_still_stripes():
+    # ten frames of strong still stripes over the near road after 150 frames of driving: the upper quartile of the
+    # last 300 counts keeps the line on the dash, the highest count would hold the 40 % maximum for 30 s
+    est = HoodEstimator(sides=True)
+    trace = [est.update(drive_frame(i, road=28, stripes=40 if 150 <= i < 160 else 0)) for i in range(260)]
+    assert max(trace) < 5.5 / 18 + 1e-6
+    assert abs(trace[-1] - 5.5 / 18) < 1e-6
