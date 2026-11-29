@@ -70,12 +70,24 @@ class ClipsTest {
     }
 
     @Test
+    fun theLastReportCardReadsAsOneSentence() {
+        // the main screen's card is one TalkBack stop, read like a row of the list
+        assertEquals("Last report: none yet", ReportFormat.spokenLast(null))
+        val pothole = HazardEvent("HAZARD_ON_ROAD_POTHOLE", 0.873, label = "pothole")
+        assertEquals("Last report: Hazard, Pothole. 87%, pothole, ${ReportFormat.time(pothole)}. Dry run",
+            ReportFormat.spokenLast(pothole to true))
+    }
+
+    @Test
     fun thePictureReadsItsBestBoxesFirst() {
         assertEquals("Analysed picture, nothing detected", OverlayText.describe(emptyList()))
         val box = BBox(0.5f, 0.5f, 0.1f, 0.1f)
         val dets = listOf(Detection("cone", 0.6f, box), Detection("pothole", 0.87f, box), Detection("scene_fog", 0.7f, box, "scene"),
             Detection("police_vehicle", 0.91f, box, "vehicle"), Detection("cone", 0.41f, box))
-        assertEquals("Analysed picture: police vehicle 91%, pothole 87%, cone 60%, cone 41%, and 1 more", OverlayText.describe(dets))
-        assertEquals("Analysed picture: pothole 87%, fog 70%", OverlayText.describe(dets.subList(1, 3)))
+        // names only: the percentages change with every frame, and every new description is read out again
+        assertEquals("Analysed picture: police vehicle, pothole, cone, cone, and 1 more", OverlayText.describe(dets))
+        assertEquals("Analysed picture: pothole, fog", OverlayText.describe(dets.subList(1, 3)))
+        val nextFrame = dets.map { it.copy(confidence = it.confidence * 0.97f) }
+        assertEquals(OverlayText.describe(dets), OverlayText.describe(nextFrame))
     }
 }

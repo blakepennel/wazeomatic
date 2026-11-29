@@ -136,43 +136,51 @@
             android:orientation="vertical"
             android:padding="14dp">
 
+            <!-- the last report, one TalkBack stop read as a sentence like a report row (contentDescription in code) -->
             <LinearLayout
+                android:id="@+id/lastReport"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Last report"
-                    android:textAppearance="@style/Text.Wazeomatic.Label"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Last report"
+                        android:textAppearance="@style/Text.Wazeomatic.Label"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/lastReportTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/Text.Wazeomatic.Small"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
 
                 <TextView
-                    android:id="@+id/lastReportTime"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/lastReportText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="None yet"
+                    android:textAppearance="@style/Text.Wazeomatic.Big"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/lastReportSub"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/Text.Wazeomatic.Small"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/lastReportText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="None yet"
-                android:textAppearance="@style/Text.Wazeomatic.Big"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/lastReportSub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textAppearance="@style/Text.Wazeomatic.Small"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
 
             <com.google.android.material.divider.MaterialDivider
                 android:layout_width="match_parent"

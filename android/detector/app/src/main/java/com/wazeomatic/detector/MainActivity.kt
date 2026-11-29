@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
     private lateinit var clipCard: View
     private lateinit var clipName: TextView
     private lateinit var clipInfo: TextView
+    private lateinit var lastReport: View
     private lateinit var lastReportText: TextView
     private lateinit var lastReportSub: TextView
     private lateinit var lastReportTime: TextView
@@ -142,6 +143,9 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         clipCard = findViewById(R.id.clipCard)
         clipName = findViewById(R.id.clipName)
         clipInfo = findViewById(R.id.clipInfo)
+        lastReport = findViewById(R.id.lastReport)
+        // TalkBack: one stop for the label, time, title and detail, read as a sentence like a report row
+        ViewCompat.setScreenReaderFocusable(lastReport, true)
         lastReportText = findViewById(R.id.lastReportText)
         lastReportSub = findViewById(R.id.lastReportSub)
         lastReportTime = findViewById(R.id.lastReportTime)
@@ -546,16 +550,15 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         reportsEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         reportsCount.text = if (list.isEmpty()) "" else "${list.size} this session"
         val last = list.firstOrNull()
+        lastReport.contentDescription = ReportFormat.spokenLast(last)
         if (last == null) {
             lastReportText.text = "None yet"
-            lastReportText.contentDescription = null
             lastReportSub.visibility = View.GONE
             lastReportTime.text = ""
             return
         }
         val (ev, dry) = last
         lastReportText.text = ReportFormat.title(ev)
-        lastReportText.contentDescription = ReportFormat.spokenTitle(ev)
         lastReportSub.visibility = View.VISIBLE
         lastReportSub.text = ReportFormat.detail(ev, withTime = false) + if (dry) "  ·  dry run" else "  ·  sent"
         lastReportTime.text = ReportFormat.time(ev)

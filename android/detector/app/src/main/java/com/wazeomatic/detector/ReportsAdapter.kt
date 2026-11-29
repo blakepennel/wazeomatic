@@ -39,6 +39,10 @@ object ReportFormat {
     fun spoken(ev: HazardEvent, dryRun: Boolean): String =
         spokenTitle(ev) + ". " + detail(ev, withTime = true).replace("  ·  ", ", ") + ". " + if (dryRun) "Dry run" else "Sent"
 
+    /** The main screen's Last report card read as one, like a row: "Last report: Hazard, Pothole. 87%, ...". */
+    fun spokenLast(last: Pair<HazardEvent, Boolean>?): String =
+        "Last report: " + (last?.let { (ev, dry) -> spoken(ev, dry) } ?: "none yet")
+
     /** Badge colour per Waze category. */
     fun color(ev: HazardEvent): Int = when (Schema.HAZARD_TYPES[ev.hazardType]?.wazeCategory) {
         "Police" -> Color.rgb(64, 120, 230)

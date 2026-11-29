@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -15,9 +16,13 @@ import android.util.TypedValue
 import android.view.View
 import java.util.Locale
 
+/** The shortest time between two descriptions of the boxes (OverlayView.describeSoon). */
+private const val DESCRIBE_EVERY_MS = 2000L
+
 /**
  * Shows the last analysed frame (fit-center) with detection boxes on top, or a message while there is none. The
- * message and its hint wrap to the view's width; TalkBack reads them, or the boxes' labels while frames show.
+ * message and its hint wrap to the view's width; TalkBack reads them, or the boxes' labels while frames show (those
+ * at most every [DESCRIBE_EVERY_MS]: the boxes change with every frame).
  */
 class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     private var frame: Bitmap? = null
@@ -43,6 +48,9 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
     private var msgLayout: StaticLayout? = null
     private var hintLayout: StaticLayout? = null
     private var layoutWidth = 0
+    // before init, which describes the view (describe() uses both)
+    private var describedAtMs = 0L
+    private val describeLater = Runnable { describe() }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -59,7 +67,7 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         frame = bmp
         dets = detections
         invalidate()
-        if (!had || detections.isNotEmpty() || describedBoxes) describe()
+        if (!had) describe() else describeSoon()
     }
 
     /** Back to the message (the detector stopped). */
@@ -70,13 +78,24 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         describe()
     }
 
-    private var describedBoxes = false
+    /**
+     * The boxes again, at most every [DESCRIBE_EVERY_MS]: each new description goes to every accessibility service
+     * (MacroDroid's is on for a drive), and TalkBack reads it out while the picture has its focus; at 6 fps that was a
+     * new one before the last was read. The latest boxes are described when the time is up, also when no frame
+     * comes after them.
+     */
+    private fun describeSoon() {
+        removeCallbacks(describeLater)
+        val wait = describedAtMs + DESCRIBE_EVERY_MS - SystemClock.uptimeMillis()
+        if (wait <= 0) describe() else postDelayed(describeLater, wait)
+    }
 
     /** What TalkBack reads: the message and hint, or the labels on the picture; set only when it changes. */
     private fun describe() {
+        removeCallbacks(describeLater)
+        describedAtMs = SystemClock.uptimeMillis()
         val d = if (frame == null) listOf(message, hint).filter { it.isNotEmpty() }.joinToString(". ")
         else OverlayText.describe(dets)
-        describedBoxes = frame != null && dets.isNotEmpty()
         if (d != contentDescription?.toString()) contentDescription = d
     }
 
@@ -152,10 +171,12 @@ class OverlayView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
     }
 }
 
-/** What TalkBack reads for the picture while frames show (OverlayView), best boxes first, the scene labels last. */
+/**
+ * What TalkBack reads for the picture while frames show (OverlayView), best boxes first, the scene labels last. The
+ * names only: the percentages change with every frame and would make a new description each time.
+ */
 object OverlayText {
-    fun label(d: Detection): String =
-        String.format(Locale.US, "%s %.0f%%", d.label.removePrefix("scene_").replace('_', ' '), d.confidence * 100)
+    fun label(d: Detection): String = d.label.removePrefix("scene_").replace('_', ' ')
 
     fun describe(dets: List<Detection>, limit: Int = 4): String {
         if (dets.isEmpty()) return "Analysed picture, nothing detected"
