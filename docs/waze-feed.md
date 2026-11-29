@@ -18,6 +18,11 @@ check and keeps working unchanged.
 3. **Terms.** Waze's Terms of Use forbid automated access, mass download and bypassing protection measures
    (details below, and [responsible-use.md](responsible-use.md#wazes-terms)).
 
+Reasons 1 and 2 decide it: the feed cannot be reached honestly and would hold none of the reports we need.
+The terms question is not unique to the feed. The screen reader also reads Waze content automatically (the
+alert cards Waze draws on the user's own screen, over adb or an accessibility service), and whether that counts
+as automated access is open in the same way.
+
 ## Endpoint (from the live map's own scripts)
 
 - Page `https://www.waze.com/live-map/` loads a content-hashed script
@@ -68,7 +73,7 @@ restrictions, you may not: use automated means to access content; mass download 
 of it; bypass or disable Waze's security or protection measures; reverse engineer the service; use it
 commercially or combine it with other products without written consent. Polling `georss` from the phone or
 the PC is unofficial, undocumented, can change without notice (the user-report flag already changed what it
-returns) and is against these terms.
+returns) and is against these terms; with the reCAPTCHA gate it would also be a circumvention.
 
 ## Type mapping, if a feed ever becomes available
 
@@ -94,7 +99,7 @@ category, the same rule the screen reader uses.
 | HAZARD | other HAZARD_WEATHER* (rain, hail, ...) | `WEATHER_SLIPPERY` (category) |
 | HAZARD | LANE_CLOSURE_LEFT_LANE / _CENTER_LANE / _RIGHT_LANE | `BLOCKED_LANE_LEFT` / `_CENTER` / `_RIGHT` |
 | HAZARD | "", HAZARD_ON_ROAD, HAZARD_ON_SHOULDER, lane closed with no side, car stopped on road, oil, emergency vehicle, missing sign | none (a plain hazard would stand for an animal only by guess) |
-| ROAD_CLOSED, SYSTEM_ROAD_CLOSED | any | none: closures are skipped, as in the screen reader (a closure's "Construction" is not a cone report) |
+| ROAD_CLOSED, SYSTEM_ROAD_CLOSED | any | none: closures should be skipped (a closure's "Construction" is not a cone report). The screen reader does not do this yet: a card such as "Road closed: Construction" matches its construction pattern and counts as `HAZARD_ON_ROAD_CONSTRUCTION` |
 | CHIT_CHAT, MISC, CAMERA, PARKED, PARKING, DYNAMIC, SOS, TRAFFIC_INFO | any | none |
 
 ## The official route
