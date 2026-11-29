@@ -1,0 +1,10 @@
+# Crops of <datasets>/vehicle_crops/val/civilian that show a marked police vehicle, checked by eye. The BDD100K
+# civilian crops are every vehicle the detector found in the frames (tools/build_vehicle_crops.py), so a few are
+# police cars, and a classifier that calls them police is right.
+# Checked: every BDD civilian val crop that vehicle v8, v9, v10 or v10_oc scores 0.85 or more as police
+# (tools/eval_vehicle.py crops lists them as civilian_called_police); the other crops were not looked at.
+# tools/study_hidden_police.py gate --not-civilian leaves these out of the BDD count.
+bdd_2627ac7f-a842fa63_2.jpg  # white sedan with POLICE on the door
+bdd_2f26b25d-3de74369_3.jpg  # NYPD sedan, side, close
+bdd_6b7c238a-7e8efb03_1.jpg  # NYPD sedan, side, a striped van behind
+bdd_6b7c238a-7e8efb03_3.jpg  # NYPD sedan, side, the same frame as _1
