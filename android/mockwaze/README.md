@@ -118,7 +118,8 @@ Settings button (top-left) or launch extras or a broadcast, all with the same ke
 | `require_foreground` | true | only tap when on screen |
 | `bring_to_front` | false | see above |
 
-One-shot extras: `clear_reports`, `reset_rate_limit`.
+One-shot extras: `clear_reports`, `reset_rate_limit`. `share_target` (true / false) turns the share-sheet
+target on or off ([below](#rehearsing-the-real-macrodroid-macro)).
 
 ```powershell
 adb shell am start -n com.wazeomatic.mockwaze/.MainActivity --ez auto_macro true --ei sheet_ms 300 --ez clear_reports true
@@ -157,6 +158,27 @@ cleared with it by `clear_reports`) and in logcat tag `MockWazeAlert`.
 ## Rehearsing the real MacroDroid macro
 
 On a real phone with MacroDroid, install this APK next to Waze, point the macro's
-"application in foreground" check at `com.wazeomatic.mockwaze` instead of `com.waze`, leave
-`auto_macro` off, and the macro's taps land on the mock. Coordinates were laid out for a
-1280x2856 screen (Pixel 9 Pro); recheck them against the real Waze before going live.
+"application in foreground" check (and its Launch Application action, if it has one) at
+`com.wazeomatic.mockwaze` instead of `com.waze`, leave `auto_macro` off, and the macro's taps land
+on the mock. Coordinates were laid out for a 1280x2856 screen (Pixel 9 Pro); taps by coordinate
+need rechecking on another screen and against the real Waze before going live, taps by label do not.
+
+[android_setup/wazeomatic_mock.macro](../../android_setup/wazeomatic_mock.macro) is such a macro,
+ready to import: it launches the mock, checks that the mock is in front, and taps by label, so it
+works on any screen size. With `auto_macro` on as well, the mock's own macro and MacroDroid both
+act on every broadcast, and `tools/macro_selftest.py --check-mock` reports two confirm sheets for
+one broadcast. On a dry run the mock is the only app where the macro goes on to the confirm sheet
+and taps Cancel; on real Waze it closes the report menu before any tile
+([docs/pipeline-to-macro.md](../../docs/pipeline-to-macro.md#dry_run-semantics)).
+
+The mock can also take a file from the Android share sheet: *Save to Mock Waze* writes it to
+`files/shared/` next to `reports.jsonl`, where `adb pull` reaches it. That is how a MacroDroid macro
+is exported to the PC without a file picker
+([macro_setup_guide.md](../../android_setup/macro_setup_guide.md#exporting-a-macro)). The share
+target is off after install, so it does not show up in every share sheet; turn it on only while
+exporting (`adb shell pm enable` is not allowed to switch it, so the mock does it):
+
+```powershell
+adb shell am broadcast -a com.wazeomatic.mockwaze.SET_TIMING -p com.wazeomatic.mockwaze --ez share_target true
+adb shell am broadcast -a com.wazeomatic.mockwaze.SET_TIMING -p com.wazeomatic.mockwaze --ez share_target false
+```
