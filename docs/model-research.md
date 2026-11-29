@@ -533,12 +533,17 @@ Real footage, v3 nano, learnt hood zone, every 6th frame, clean and camera-degra
 | 0.40, pothole 0.45, v3 small | 0 | |
 
 The UK clips (`uk_dashcam_002/006`, overcast suburban and rural England, dashboard in the bottom 15 % of the
-frame, wiper in view) are the first footage from a different car and country; the learnt hood zone settles
-at about 25 % on them and nothing is reported. On the Argoverse work-zone clip
-(`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure with a "Right lane closed ahead"
-sign, a barrel line and cones) the live pipeline emits exactly one Construction event and draws the sign, the
-barrels and the distant markers (`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the
-rest of the zone.
+frame, wiper in view) are the first footage from a different car and country; nothing is reported on them.
+The learnt hood zone is far larger than their dashboard (this paragraph said about 25 % until 2026-11-29).
+Measured that day with `HoodEstimator` alone on the clean 1080p clips at the pipeline's 10 frames a second,
+its median from 10 s on is 40 % on 006, which is its maximum, and 39 % on 002; at every 6th frame it is 33 %
+and 39 %. A hazard box that ends below the zone's line is ignored, so on these clips hazards on the nearest
+stretch of road are not reported; the demo at the top of the [README](../README.md) shows the line.
+
+On the Argoverse work-zone clip (`assets/videos/labelled/argo_2ff4f798_workzone.mp4`, a Miami lane closure
+with a "Right lane closed ahead" sign, a barrel line and cones) the live pipeline emits exactly one
+Construction event and draws the sign, the barrels and the distant markers
+(`runs/clips/argo_workzone_v3n.mp4`); the 60 s per-type cooldown absorbs the rest of the zone.
 
 The small model is better everywhere (overall event F1 0.851 against 0.816, pothole recall 0.65 against
 0.59 with fewer false events) at 3.4x the model time. It is exported as `models/hazard_yolo11s_v3.onnx`;
