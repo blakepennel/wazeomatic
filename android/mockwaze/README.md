@@ -128,7 +128,9 @@ adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD
 ```
 
 Use `-p com.wazeomatic.mockwaze` on SET_TIMING when the app is not open (then only the manifest
-receiver can get it, and only for broadcasts aimed at our package).
+receiver can get it, and only for broadcasts aimed at our package). That receiver also starts or
+stops the auto macro service to match `auto_macro`. Android 12 and later may refuse to start a
+service from the background; the service then starts when the mock is next opened.
 
 ## Alert cards (what other drivers reported)
 
