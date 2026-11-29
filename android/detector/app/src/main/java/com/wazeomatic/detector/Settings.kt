@@ -41,6 +41,7 @@ data class Settings(
     val trackGrow: Float = 1.5f,
     val hoodFrac: Float = 0.10f,            // minimum hood / dashboard zone (fraction of the frame height)
     val autoHood: Boolean = true,           // grow the zone from the static bottom of the picture (HoodEstimator)
+    val hoodSides: Boolean = false,         // read that line from the side quarters of the width (HoodEstimator sides), like --hood-sides
     val zoomCoco: Boolean = false,          // also run the zoom pass on the COCO model (same default as Python)
     val rectInput: Boolean = true,          // open-shape models run at the frame's aspect (640x384 for 16:9), like --rect
     val ortThreads: Int = 0,                // XNNPACK threads per model session; 0 = auto (see OnnxDetector.autoThreads)
@@ -140,6 +141,7 @@ data class Settings(
             .putFloat("track_grow", trackGrow)
             .putFloat("hood_frac", hoodFrac)
             .putBoolean("auto_hood", autoHood)
+            .putBoolean("hood_sides", hoodSides)
             .putBoolean("zoom_coco", zoomCoco)
             .putBoolean("rect_input", rectInput)
             .putInt("ort_threads", ortThreads)
@@ -208,6 +210,7 @@ data class Settings(
             trackGrow = f("track_grow", trackGrow),
             hoodFrac = f("hood_frac", hoodFrac),
             autoHood = z("auto_hood", autoHood),
+            hoodSides = z("hood_sides", hoodSides),
             zoomCoco = z("zoom_coco", zoomCoco),
             rectInput = z("rect_input", rectInput),
             ortThreads = i("ort_threads", ortThreads).coerceIn(0, 8),
@@ -252,6 +255,7 @@ data class Settings(
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
             "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "waze_pins_s", "waze_pin_skip", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "drive_side", "use_gps_speed", "camera_geometry",
+            "hood_sides",
         )
 
         private const val TAG = "Wazeomatic"
@@ -386,6 +390,7 @@ data class Settings(
                 trackGrow = p.getFloat("track_grow", d.trackGrow),
                 hoodFrac = p.getFloat("hood_frac", d.hoodFrac),
                 autoHood = p.getBoolean("auto_hood", d.autoHood),
+                hoodSides = p.getBoolean("hood_sides", d.hoodSides),
                 zoomCoco = p.getBoolean("zoom_coco", d.zoomCoco),
                 rectInput = p.getBoolean("rect_input", d.rectInput),
                 ortThreads = p.getInt("ort_threads", d.ortThreads),

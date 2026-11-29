@@ -174,6 +174,9 @@ object SettingsSpec {
             SettingSpec.Range("vehicle_crops", "Vehicles classified per frame", "The largest first.", 0f, 16f, 1f, zeroLabel = "none", dependsOn = "vehicle_classifier"),
             SettingSpec.Toggle("weather", "Weather and road surface", "Fog, rain, snow and wet-road classifiers (weather_cls / surface_cls.onnx)."),
             SettingSpec.Toggle("auto_hood", "Find the hood automatically", "Grows the ignored bottom zone from the part of the picture that never moves."),
+            SettingSpec.Toggle("hood_sides", "Read the hood at the sides",
+                "Finds the hood from the side quarters of the picture. Off by default: it lets more of the near road in, " +
+                    "where the current hazard model reports worn lane paint as potholes, and the camera speed becomes unreliable.", dependsOn = "auto_hood"),
             SettingSpec.Range("hood_frac", "Hood zone, at least", "Bottom share of the picture that is always ignored (hood, dashboard).",
                 0f, 0.4f, 0.01f, percent = true),
             SettingSpec.Range("track_iou", "Track hazards by position",

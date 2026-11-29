@@ -103,6 +103,8 @@ def eval_clips(args) -> tuple[dict, int]:
     add_detector_args(ap)
     add_scene_args(ap)
     add_light_guard_args(ap)
+    ap.add_argument("--hood-sides", action="store_true",
+                    help="read the learnt hood line from the side quarters of the width (hood.py sides)")
     dargs = ap.parse_args(([] if args.hazard else ["--no-hazard"]) +
                           (["--vehicle-model", args.model] if args.model else []) + args.extra)
     spec = DetectorSpec.from_args(dargs)
@@ -145,7 +147,8 @@ def eval_clips(args) -> tuple[dict, int]:
             continue
         # the learnt hood zone, as in run_video.py and the app: without it a dashboard vent can pass as a pothole
         pipe = Pipeline(dets, mgr, [], on_frame=on_frame, vehicle_classifier=vehicle, scene_classifier=weather,
-                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac), light_guard=guard)
+                        scene=scene, hood=HoodEstimator(min_frac=mgr.cfg.hood_frac, sides=dargs.hood_sides),
+                        light_guard=guard)
         events = []
         mgr_update = mgr.update
 

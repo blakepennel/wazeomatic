@@ -87,18 +87,38 @@ class HoodEstimatorTest {
 
     private fun hash32(a: Long): Long = (a * 2654435761L) and 0xffffffffL
 
-    /** drive_frame() of test_hood.py: scrolling road, a smooth dashboard over the bottom quarter, +-24 sensor noise. */
-    private fun driveFrame(i: Int, fw: Int = 640, fh: Int = 360): RgbImage {
-        val off = (i * 7) % (fh * 2)
+    /**
+     * drive_frame() of test_hood.py: scrolling road (texture 0..255, or 0..15 with road = 28), a smooth dashboard over
+     * the bottom quarter, +-24 sensor noise; optionally faint still stripes over the near road just above the dash or
+     * a still mount texture in the outermost 40 px column from 200 px down. With stillSides the side blocks of the
+     * middle third (rows 120-240 px, x 40-200 and 440-600 px) stand still, with busy the middle third has a texture of
+     * 0..255 ushr busy, and dim divides every pixel (dusk).
+     */
+    private fun driveFrame(i: Int, fw: Int = 640, fh: Int = 360, road: Int = 24, pillar: Boolean = false,
+                           stripes: Int = 0, stillSides: Boolean = false, busy: Int = 0, dim: Int = 1): RgbImage {
+        val drift = (i * 7) % (fh * 2)
         return RgbImage(fw, fh, IntArray(fw * fh) { k ->
             val x = (k % fw).toLong()
             val y = (k / fw).toLong()
-            val base = if (y >= 270) 60 + (hash32((x / 4) * 31 + (y / 4) * 1009 + 5) ushr 24) % 12
-            else hash32((x / 4) * 7919 + ((y + off) / 4) * 104729) ushr 24
+            val mid = y >= 120 && y < 240
+            val off = if (stillSides && mid && ((x >= 40 && x < 200) || (x >= 440 && x < 600))) 0 else drift
+            val shift = if (busy != 0 && mid) busy else road
+            var g = if (y >= 270) 60 + (hash32((x / 4) * 31 + (y / 4) * 1009 + 5) ushr 24) % 12
+            else hash32((x / 4) * 7919 + ((y + off) / 4) * 104729) ushr shift
+            if (stripes != 0 && y >= 170 && y < 270 && (x / 8) % 2 == 0L) g += stripes
+            if (pillar && x < 40 && y >= 200) g = hash32((x / 4) * 131 + (y / 4) * 7 + 11) ushr 24
             val noise = (hash32(x * 73 + y * 151 + i * 997L + 1) ushr 16) % 49 - 24
-            val v = (base + noise).coerceIn(0L, 255L).toInt()
+            val v = (g + noise).coerceIn(0L, 255L).toInt() / dim
             RgbImage.pack(v, v, v)
         })
+    }
+
+    private fun drive(est: HoodEstimator, road: Int = 24, pillar: Boolean = false, stripes: Int = 0,
+                      stillSides: Boolean = false, busy: Int = 0, dim: Int = 1): Float {
+        var frac = 0f
+        for (i in 0 until 60) frac = est.update(driveFrame(i, road = road, pillar = pillar, stripes = stripes,
+            stillSides = stillSides, busy = busy, dim = dim))
+        return frac
     }
 
     @Test
@@ -115,6 +135,41 @@ class HoodEstimatorTest {
     }
 
     @Test
+    fun sideRuleFindsTheDashboardAndItsRim() {
+        // the dash covers bands 14-17 and half of band 13 (its rim): five still bands plus half a band of margin
+        val est = HoodEstimator(sides = true)
+        assertEquals(5.5f / 18, drive(est, road = 28), 1e-6f)
+        // hood.py's ratios on the same frames (side blocks, floored; borders reflected on both sides)
+        val expected = floatArrayOf(0.0703f, 0.0676f, 0.0714f, 0.0683f, 0.0680f, 0.0707f, 0.0675f, 0.0706f, 0.0691f,
+            0.0686f, 0.0697f, 0.0708f, 0.0703f, 0.8627f, 0.6249f, 0.6306f, 0.6215f, 0.6015f)
+        val got = est.ratios()
+        for (r in expected.indices) assertEquals("band $r", expected[r], got[r], 1e-3f)
+    }
+
+    @Test
+    fun sideRuleLeavesAStillPillarAtTheEdgeOut() {
+        // the mount in the outermost 40 px stands as still as the dash from 200 px down: read over the whole width it
+        // takes the line to the 40 % maximum, the side rule does not read the outermost block
+        assertEquals(0.40f, drive(HoodEstimator(), road = 28, pillar = true), 1e-6f)
+        assertEquals(5.5f / 18, drive(HoodEstimator(sides = true), road = 28, pillar = true), 1e-6f)
+    }
+
+    @Test
+    fun sideRuleFloorKeepsFaintStillStripesOut() {
+        // a reflection in the glass 4 grey levels deep over the near road: the floor keeps it out, without the floor
+        // it takes the line to the maximum
+        assertEquals(5.5f / 18, drive(HoodEstimator(sides = true), road = 28, stripes = 4), 1e-6f)
+        assertEquals(0.40f, drive(HoodEstimator(sides = true, floor = 0f), road = 28, stripes = 4), 1e-6f)
+    }
+
+    @Test
+    fun sideRuleTakesADashboardMuchSmootherThanTheSceneForRoad() {
+        // the price of the floor: beside a busy road (texture 0..255) the same dash has under a tenth of the scene's
+        // edges and the line stays at the minimum, where the whole-width rule finds four bands
+        assertEquals(0.10f, drive(HoodEstimator(sides = true)), 1e-6f)
+    }
+
+    @Test
     fun waitsForMinFramesAndIgnoresStandstill() {
         val est = HoodEstimator()
         for (f in frames(20, 0.25f)) assertEquals(0.10f, est.update(f), 1e-6f)
@@ -122,5 +177,48 @@ class HoodEstimatorTest {
         var frac = 0f
         for (f in frames(60, 0.25f, still = true)) frac = est2.update(f)
         assertEquals(0.10f, frac, 1e-6f)
+    }
+
+    @Test
+    fun sideRuleIgnoresAStandingCar() {
+        // the hold of the default rule, on the side rule too: standing still, nothing in the picture moves, every band
+        // looks like car and without the hold the zone would go to the 40 % maximum at every red light
+        val est = HoodEstimator(sides = true)
+        var frac = 0f
+        for (f in frames(60, 0.25f, still = true)) frac = est.update(f)
+        assertEquals(0.10f, frac, 1e-6f)
+    }
+
+    @Test
+    fun sideRuleLearnsNothingInTheDark() {
+        // the same drive at a sixteenth of the light: too little edge energy to judge, the zone stays at the minimum
+        assertEquals(0.10f, drive(HoodEstimator(sides = true), road = 28, dim = 16), 1e-6f)
+    }
+
+    @Test
+    fun sideRuleTakesStandstillFromTheWholeWidth() {
+        // still side blocks over the middle third while the middle of the picture streams past: the whole width says
+        // we are moving and the line is read; judged on the side blocks alone it would be held at the minimum
+        assertEquals(5.5f / 18, drive(HoodEstimator(sides = true), road = 28, stillSides = true), 1e-6f)
+    }
+
+    @Test
+    fun sideRuleTakesTheFloorFromTheMiddleThird() {
+        // a busier road ahead (texture 0..63 over the middle third) lifts the floor above the smooth dash, which then
+        // counts as road; a floor from the whole frame, two thirds of it smooth, would find the dash
+        assertEquals(0.10f, drive(HoodEstimator(sides = true), road = 28, busy = 26), 1e-6f)
+    }
+
+    @Test
+    fun sideRuleRidesOutABurstOfStillStripes() {
+        // ten frames of strong still stripes over the near road after 150 frames of driving: the upper quartile of the
+        // last 300 counts keeps the line on the dash, the highest count would hold the 40 % maximum for 30 s
+        val est = HoodEstimator(sides = true)
+        var frac = 0f
+        for (i in 0 until 260) {
+            frac = est.update(driveFrame(i, road = 28, stripes = if (i in 150 until 160) 40 else 0))
+            assertTrue("frame $i: $frac", frac < 5.5f / 18 + 1e-6f)
+        }
+        assertEquals(5.5f / 18, frac, 1e-6f)
     }
 }
