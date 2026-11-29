@@ -35,8 +35,8 @@ instantaneous edge energy gets a floor of ``floor`` (a quarter) of the scene's t
 median over the middle third of the frame), and the line is the upper quartile of the last
 ``window`` counts plus ``margin`` (half a band). On the two UK clips of assets/videos (the car
 ends at 22.5 %) its median is 25 % against 38.9 % for the default rule, but the near road it
-gives back holds worn lane paint that the hazard model calls a pothole: one false Pothole report
-on uk_dashcam_002 in the clip check, so it is not the default. The numbers per clip are in
+gives back holds worn lane paint that the hazard model calls a pothole: a false Pothole report
+on uk_dashcam_002 in the clip check and on 002 and 006 in the 8-drive check, so it is not the default. The numbers per clip are in
 docs/model-research.md (dashboard and hood zone).
 
 ``hood_frac`` is the fraction of the frame height to ignore. The Android app has the same

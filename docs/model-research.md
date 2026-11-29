@@ -595,7 +595,12 @@ against 20 %).
 rest over the middle 90 % of the width, A-pillars left out and burned-in text strips counted as car, read by eye
 on full-resolution frames and on the clip's mean image. Two Commons police clips from South Africa are filmed by
 hand (the dashboard's edge moves between about 30 % and more than half of the height) and a Las Vegas one shows
-no car, so they are left out.
+no car, so they are left out. The two sets of clips do not use the same standard for reflections: on the CC0
+clips the dashboard's reflection in the glass counts as car (the body ends at 19 %, the reflections and the
+vent at 20 %), on the UK clips it does not. There a faint reflection of the dashboard reaches about 24 % in
+the middle of the frame (UK 006, 30 s), above the 22.5 % truth; the side rule's median line of 25 % covers it,
+its lower stretches do not. Counted the CC0 way, the UK truth would be about 1.5 points higher and the side
+rule's "let in" shares below would grow.
 
 | Clips | Source, licence | Car ends at (in the middle) | Drives |
 |---|---|---|---|
@@ -620,7 +625,10 @@ running-average edges to instantaneous edges has a floor of a quarter of the sce
 denominator; bands count from the bottom up while that ratio is at least 0.45. The line is the upper quartile of
 the last 300 counts plus half a band, between 10 % and 40 %. `HoodEstimator.kt` has the same rule; the unit
 tests pin it to the desktop (the line exactly, the band ratios to 0.001), and the default rule replays the
-shipped code frame for frame on every clip below.
+shipped code frame for frame on every clip below. The phone's copy of the default rule is older and skips the
+Sobel border pixels that OpenCV reflects, so on the phone the default line differs from the desktop numbers
+below: replayed that way, UK 006 at 6 fps is at 38.9 % or more 43 % of the time against 52 % (at 10 fps 50 %
+against 89 %), UK 002 95 % on both. The side rule reflects the borders on both sides.
 
 Both rules on the clips, every 3rd frame (10 fps), from the first estimate at 3 s: median and highest line,
 the share of the time more than 6 points above the truth (road hidden) and more than 1 point below it (car let
@@ -674,13 +682,18 @@ frame, so the same reports):
 
 | Check | Shipped rule | Side rule |
 |---|---|---|
-| Clip check: the 5 clips of `assets/videos` (12 min), each also through the camera simulation (`tools/eval_events.py --hazard-model models/hazard_yolo11n_dyn.qdq.onnx --zoom-crop --skip-boxes --skip-events --videos ...`) | 6 reports: Construction on the CC0 drive (29.8 s in both runs of `dashcam_daylight_720p`; 5.7 s and 40.0 s in `dashcam_urban_1080p`) and on UK 006 (75.8 s, 75.9 s) | the same 6, plus a **false Pothole on UK 002** in both runs (116.7 s, 0.61; 127.0 s with the camera simulation, 0.66), both on lane paint; on UK 006 a third Pothole on the double white lines qualifies and is held back by the cooldown |
+| Clip check: the 5 clips of `assets/videos` (10.3 min of video), each also through the camera simulation (`tools/eval_events.py --hazard-model models/hazard_yolo11n_dyn.qdq.onnx --zoom-crop --skip-boxes --skip-events --videos ...`) | 6 reports: Construction on the CC0 drive (29.8 s in both runs of `dashcam_daylight_720p`; 5.7 s and 40.0 s in `dashcam_urban_1080p`) and on UK 006 (75.8 s, 75.9 s) | the same 6, plus a **false Pothole on UK 002** in both runs (116.7 s, 0.61; 127.0 s with the camera simulation, 0.66), both on lane paint; on UK 006 a third Pothole on the double white lines qualifies and is held back by the cooldown |
 | UK 006 (`python -m wazeomatic.run_video ... --drive-side left --clip-clock`) | Construction at 1:15.7 (cone, 0.47) | the same; a Pothole on the double white lines at 1:20.5 (0.75) is held back by the 60 s cooldown |
-| The 8 drives of `assets/videos` (`tools/eval_vehicle.py clips --hazard`) | 5 Construction, Blocked lane left and centre, Police (the work-zone log) | the same, clip by clip |
-| Mendeley `Dashcam-Front.mp4` (`clips --hazard --step 1`) | none (its potholes stay under 0.3) | none |
-| Argoverse police (`clips --clip-half 1 --step 1 --police-truth configs/police_truth_argoverse.txt`) | 4 of 5 police clips, none false | the same |
-| Argoverse, every rule (`clips --clip-half 1 --step 1 --hazard`) | 50 Construction, 4 Police, Blocked lane 2 left, 1 centre, 3 right; no Pothole, Object, Crash or Traffic | the same, clip by clip |
-| Argoverse, blocked lane (`... -- --no-vehicle --no-weather --camera-geometry 47.2,1.44,0.53`) | 50 Construction, 1 Blocked lane right | the same |
+| The 8 drives of `assets/videos` (`tools/eval_vehicle.py clips --hazard -- --zoom-crop`; this tool has no global cooldown) | 6 Construction, Blocked lane left and centre, Police (the work-zone log) | the same, plus a **false Pothole on UK 002 and on UK 006**: the pothole boxes the side line lets through on these clips are all lane paint, hatching or a give-way triangle (below) |
+| Mendeley `Dashcam-Front.mp4` (`clips --hazard --step 1 -- --zoom-crop`) | none (its potholes stay under 0.3) | none |
+| Argoverse police (`clips --clip-half 1 --step 1 --police-truth configs/police_truth_argoverse.txt`) | 4 of 5 police clips, none false | the same (no hazard model, so no zoom pass) |
+| Argoverse, every rule (`clips --clip-half 1 --step 1 --hazard -- --zoom-crop`) | 51 Construction, 4 Police, Blocked lane 2 left, 3 centre, 3 right; no Pothole, Object, Crash or Traffic | the same, clip by clip |
+| Argoverse, blocked lane (`... -- --no-vehicle --no-weather --camera-geometry 47.2,1.44,0.53 --zoom-crop`) | 51 Construction, Blocked lane 1 left, 1 centre, 1 right | the same, clip by clip |
+
+`tools/eval_vehicle.py` runs the zoom pass only with `--zoom-crop`, which `run_video.py` and the phone turn on by
+default. A first run of the 8 drives, Mendeley and the Argoverse checks without it gave the same reports with
+both rules (5 Construction on the drives; 50 Construction and fewer Blocked lane reports on Argoverse) and no
+Pothole: the false potholes come with the zoom pass. The rows above are the zoom-on reruns of 2026-11-29.
 
 The synthetic recall clips of `tools/eval_events.py` cannot move and were not rerun: they go through the report
 manager with the fixed 10 % zone and never run the estimator. Traffic, Crash and Blocked lane cannot move
@@ -692,8 +705,9 @@ report it reads 0.02 m/s where the burned-in GPS says 34 mph (no value with the 
 on this machine has no `surface_cls.onnx`, so the wet-road classifier was off in every run, before and after.
 
 **Decision.** The side rule stays behind `--hood-sides` / `hood_sides`, off by default. It finds the car far
-better on the UK clips and loses no true report, but it adds a false Pothole report on UK 002 in both runs of
-the clip check. Of the boxes it lets through at their floor only the 15 verge cones are real, and they were
+better on the UK clips and loses no true report, but it adds false Pothole reports on lane paint: on UK 002 in
+both runs of the clip check, and on UK 002 and UK 006 in the 8-drive check (no global cooldown there). Of the
+boxes it lets through at their floor only the 15 verge cones are real, and they were
 reported anyway; the 58 pothole and 6 barricade or delineator boxes are not hazards. Making it the default
 needs a hazard model that does not call worn lane paint a pothole first.
 
