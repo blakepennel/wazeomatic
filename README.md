@@ -200,8 +200,9 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 Mount the phone like a dashcam and start the detector. Then install MacroDroid, follow
 [android_setup/macro_setup_guide.md](android_setup/macro_setup_guide.md), and add the Intent Received trigger and the
 `DRY_RUN` variable from [docs/pipeline-to-macro.md](docs/pipeline-to-macro.md). Keep `DRY_RUN` on until you have
-watched the macro stop at the confirm sheet a few times. For a drive, use a release build
-(`.\gradlew.bat assembleRelease -PdebugSignedRelease`) and follow [docs/dry-run-drive.md](docs/dry-run-drive.md):
+watched the macro go through every type in Mock Waze (`tools/macro_selftest.py --check-mock`) and open and close
+Waze's report menu a few times. A dry run never opens real Waze's confirm sheet, which sends by itself. For a
+drive, use a release build (`.\gradlew.bat assembleRelease -PdebugSignedRelease`) and follow [docs/dry-run-drive.md](docs/dry-run-drive.md):
 settings, the parked rehearsal, what to record, and how to read the drive log afterwards. No drive has been done
 yet.
 

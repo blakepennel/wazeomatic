@@ -20,16 +20,15 @@ sequenceDiagram
     RM->>App: HazardEvent (3 of 10 frames, not in cooldown)
     Note over RM,App: Pi variant: NDJSON over TCP :8765
     App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED
-    MD->>MD: extra hazard_type into local variable
-    alt Waze not in foreground or reported in last 60 s
+    MD->>MD: extras hazard_type, dry_run into local variables
+    alt unknown hazard_type, Waze not in foreground, previous run still tapping, or live and reported in last 60 s
         MD->>MD: stop
-    else eligible
-        MD->>Waze: Report, category, subcategory
-        alt DRY_RUN
-            MD->>MD: screenshot, Back
-        else live
-            MD->>Waze: send
-        end
+    else dry run, real Waze
+        MD->>Waze: Report button, then Back (no tile)
+    else dry run, Mock Waze
+        MD->>Waze: Report button, category, subcategory, Cancel
+    else live
+        MD->>Waze: Report button, category, subcategory, Report
     end
 ```
 
@@ -111,6 +110,8 @@ Test from a PC without the detector app:
 adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_POTHOLE --es confidence 0.900 --es source sim --es dry_run true
 ```
 
+`adb shell` passes the line to the phone's shell, which splits it at spaces again, so a value with a space needs a second pair of quotes: `--es waze_category "'Bad weather'"`. Unquoted, `am` stops reading at the second word and takes it for the target package (its echo shows `pkg=weather`), and nobody gets the broadcast. `AdbBroadcastSink` (`run_video --sink adb`, `tools/macro_selftest.py`) quotes every value. The detector app sends in-process and is not affected.
+
 ## MacroDroid setup
 
 These steps add the trigger and dry-run handling to the existing macro. The MacroDroid Intent Received trigger matches an action string and can save each extra into a variable; extra values match with wildcards by default, regex optionally ([MacroDroid wiki](https://macrodroidforum.com/wiki/index.php/Trigger:_Intent_Received)). Names are case-sensitive.
@@ -120,23 +121,28 @@ These steps add the trigger and dry-run handling to the existing macro. The Macr
    - Category and data: leave empty.
    - Extras: add `hazard_type`, value `*`, save to variable `hazard_type` (the macro's existing local variable). Add `dry_run`, value `*`, save to local variable `dry_run_extra`. Optionally `confidence` into `confidence`.
 2. **Variables:** in the macro's local variables, keep `hazard_type` (string) and add `dry_run_extra` (string). Add a global boolean `DRY_RUN`, default `true`, so it can be flipped from the MacroDroid home screen without editing the macro.
-3. **Constraints:** add the application-in-foreground constraint for Waze (the guide already checks foreground focus; keeping it as a macro constraint means the macro does nothing when Waze is not open). Keep the existing one-report-per-minute guard.
-4. **Actions:** the existing If/Else on `hazard_type` selects the tap sequence. Before the final send tap, add:
-   - If `DRY_RUN` = true **or** `dry_run_extra` = `true`: Take Screenshot, then tap **Cancel** (or press Back until the sheet is closed), stop.
-   - Else: tap **Report** (or let Waze's auto-send countdown finish).
-   - Mind the countdown: Waze sends the report by itself a few seconds after the confirm sheet opens, so the dry-run branch has to cancel before that. Keep the waits between the category tap, the subtype tap and Cancel short (about 1 s each). The mock app reproduces this with `auto_send_ms` (default 5 s) and logs a `trigger=timeout` send when a macro is too slow, so test the timing there first.
-5. **Permissions:** grant MacroDroid its accessibility service (needed for UI interaction taps), and set MacroDroid's battery usage to *Unrestricted*.
-6. **Test:** with Waze open and `DRY_RUN` on, run the `adb shell am broadcast` command above. The macro should walk to the pothole screen, screenshot, and back out.
+3. **Constraints:** no tap before Waze is in the foreground (the guide already checks foreground focus). Either add the application-in-foreground constraint for Waze, so the macro does nothing when Waze is not in front, or launch Waze first and then check with an If that it is in front; the ready macro for Mock Waze ([wazeomatic_mock.macro](../android_setup/macro_setup_guide.md#ready-macro-for-mock-waze)) does the second, so it also works while the detector's screen is in front. Keep the existing one-report-per-minute guard. It counts live reports only, so dry runs do not use it up (the mock's built-in macro does the same). A broadcast that arrives while the macro is still tapping is dropped, as in the mock's built-in macro, so two runs never tap at the same time. Make that check the first action, before any variable is set: MacroDroid starts a second run of a macro next to one that is still running, and both share the macro's local variables, so a check further down lets the second run change the first run's tiles ([macro guide](../android_setup/macro_setup_guide.md#ready-macro-for-mock-waze), step 2).
+4. **Actions:** the existing If/Else on `hazard_type` selects the tiles. After the Report button tap, and before any tile is tapped, add:
+   - If `DRY_RUN` = true **or** `dry_run_extra` = `true`:
+     - with real Waze in front: press Back to close the report menu, stop. Do not tap a tile: in Waze the category tile (Hazard, Police, ...) opens the confirm sheet, and that sheet sends the report by itself a few seconds later unless Cancel is tapped in time ([below](#dry_run-semantics)).
+     - with Mock Waze in front (package `com.wazeomatic.mockwaze`): tap the category and the tile, then **Cancel**, stop. The mock files nothing, so this rehearses the whole tap path. It also has the countdown (`auto_send_ms`, default 5 s) and logs a `trigger=timeout` send when the macro is too slow, so the waits are tuned there (about 1 s after each tap).
+   - Else: tap the category, the tile, then **Report** (or let Waze's countdown finish).
+
+   The macro tells the mock from Waze by the package in the foreground, not by a variable, so a copy that was pointed at Waze stops at the menu even if nothing else in it was changed.
+5. **Permissions:** grant MacroDroid its accessibility services (*MacroDroid UI Interaction* for the UI interaction taps, the main one for Press Back), *Display over other apps* (Launch Application from the background) and *Usage access* (the application-in-foreground check), and set MacroDroid's battery usage to *Unrestricted* ([macro guide](../android_setup/macro_setup_guide.md#phone-setup)).
+6. **Test:** first against Mock Waze: `python tools/macro_selftest.py --check-mock` sends every `hazard_type` with `dry_run=true` and checks in the mock's log that each one reached the right confirm sheet and was cancelled. Then with Waze open and `DRY_RUN` on, run the `adb shell am broadcast` command above: the macro should open the report menu and close it again, and tap nothing else.
 
 ## DRY_RUN semantics
 
 | `DRY_RUN` (macro) | `dry_run` (extra) | Behaviour |
 |---|---|---|
-| true | any | Every step except send; screenshot; back out |
+| true | any | Real Waze: open the report menu and close it with Back, no tile tapped. Mock Waze: every tap up to the confirm sheet, then Cancel |
 | false | `true` | Same as above |
 | false | `false` | Live report. Only a driver on a real drive should set this. |
 
 Dry-run is the default on both sides. Automated tests never set both to false on a phone with real Waze.
+
+A dry run never opens real Waze's confirm sheet. In Waze 5.28, the version the mock was matched to, a category tile opens the confirm sheet straight away with that category selected, and the sheet sends the report by itself when its countdown ends a few seconds later (the mock uses 5 s, `auto_send_ms`). A dry run that went on to the sheet and relied on tapping Cancel in time would file a real report whenever that tap came late or missed, for example behind a pop-up. So on real Waze a dry run checks the trigger, the variables, the foreground check and the Report button; the tiles, the waits and the Cancel step are checked on the mock, which has Waze's labels in Waze's order.
 
 ## Fallback 1: MacroDroid webhook
 

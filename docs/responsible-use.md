@@ -8,7 +8,9 @@ unknown. It is not legal advice.
 
 1. **Automation never files a report.** Every sender defaults to `dry_run=true` (the phone app, the
    desktop adb sink, the emulator suite) and the macro's own `DRY_RUN` variable defaults to on. In
-   a dry run the macro walks to the confirm sheet and cancels. A live report needs both switches
+   a dry run on real Waze the macro opens the report menu and closes it before any tile, since a
+   tile opens the confirm sheet and Waze sends from there by itself; only in Mock Waze does it go
+   on to the confirm sheet and cancel. A live report needs both switches
    turned off by hand ([pipeline-to-macro.md](pipeline-to-macro.md)).
 2. **Tests run against the mock.** The whole loop is tested on an emulator against
    `android/mockwaze`, which sends nothing anywhere.
@@ -56,8 +58,9 @@ user must know:
 
 These are conditions, not suggestions. They are tracked in [sprint2.md](sprint2.md).
 
-- The macro has been watched stopping at the confirm sheet on the real app, for every hazard type
-  it has a branch for.
+- The macro has been watched reaching the right confirm sheet and cancelling it in Mock Waze, for
+  every hazard type it has a branch for (`tools/macro_selftest.py --check-mock`), and opening and
+  closing the report menu on the real app without tapping a tile.
 - The report offset has been measured on a real drive and is acceptable, or compensated.
 - The run is in daylight, on a road and in conditions like the ones measured.
 - A passenger, not the driver, watches the first live runs and can cancel on the countdown.

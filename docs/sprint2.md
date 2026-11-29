@@ -7,7 +7,8 @@ is about closing that gap and measuring what a real drive does.
 ## Goal
 
 A dry-run drive: the Pixel 9 Pro in a mount, the detector and the MacroDroid macro running next to
-real Waze, the macro stopping at the confirm sheet for hazards that are really there, and numbers
+real Waze, the macro opening Waze's report menu and closing it (a dry run, no tile tapped) for hazards
+that are really there, and numbers
 for latency, heat and where the report would have landed.
 
 ## Where the sprint 1 acceptance line stands
@@ -30,11 +31,11 @@ Points use the scale of [user-stories.md](user-stories.md).
 
 | # | Item | Done when | Needs | Owner | Pts |
 |---|---|---|---|---|---|
-| 1 | Macro matches the trigger contract | The macro has the Intent Received trigger, `dry_run_extra`, `DRY_RUN` and the foreground and rate constraints; `tools/macro_selftest.py` shows every branch stopping at the confirm sheet on real Waze; the `.macro` export is committed in `android_setup/` | Phone | Drew | 5 |
+| 1 | Macro matches the trigger contract | The macro has the Intent Received trigger, `dry_run_extra`, `DRY_RUN` and the foreground and rate constraints; `tools/macro_selftest.py --check-mock` shows every branch reaching the right confirm sheet in Mock Waze and cancelling it, and on real Waze every branch opens the report menu and closes it without tapping a tile; the `.macro` export is committed in `android_setup/`. **State 2026-11-29:** a ready macro for Mock Waze ([wazeomatic_mock.macro](../android_setup/wazeomatic_mock.macro), MacroDroid 6.2.9) implements the contract and passed `--check-mock` for all 20 types on the N10, and a dry-run chain (detector on a work-zone clip, broadcast, MacroDroid, the mock's confirm sheet, Cancel) for its 3 broadcasts; the drive macro is not in the repository yet | Phone | Drew | 5 |
 | 2 | Detector on the Pixel 9 Pro | App installed with the v3 model; orientation correct in the mount (`orientation` setting); status line shows frames, no "stalled", battery unrestricted; a 30-minute run next to Waze without the service dying | Phone, mount | Blake | 5 |
 | 3 | Phone latency and heat | Per-frame latency (p50, p90) for the nano with and without the zoom pass and for the small model, plus battery drop and temperature over 30 minutes, recorded in model-research.md; decision on zoom and frame rate for the phone | Item 2 | Blake | 3 |
-| 4 | Dry-run drive ([runbook](dry-run-drive.md)) | One drive of 20 minutes or more past at least one real work zone, with detector events, macro screenshots and a screen recording kept; every event traced to a macro run or to a counted reason it was not (`heldBack`, not in foreground, rate limit) | Items 1 and 2, a car, a passenger | Both | 8 |
-| 5 | Report offset | For each event of item 4: time from first detection to the confirm sheet, vehicle speed, and the distance travelled in between; a stated budget and, if it is exceeded, a decision (shorter window, earlier report, or accept). **State 2026-11-28:** the recording side is built on both pipelines: each event carries `since_first_seen_s`, `speed_mps` (GPS with `use_gps_speed` on) and `travelled_m`, and `tools/drive_report.py` tabulates them; the event-to-sheet part comes from the screen recording ([runbook](dry-run-drive.md#item-5-report-offset)). Nothing measured yet | Item 4 | Blake | 3 |
+| 4 | Dry-run drive ([runbook](dry-run-drive.md)) | One drive of 20 minutes or more past at least one real work zone, with detector events and a screen recording kept; every event traced to a macro run or to a counted reason it was not (`heldBack`, not in foreground, rate limit) | Items 1 and 2, a car, a passenger | Both | 8 |
+| 5 | Report offset | For each event of item 4: time from first detection to the confirm sheet, vehicle speed, and the distance travelled in between; a stated budget and, if it is exceeded, a decision (shorter window, earlier report, or accept). **State 2026-11-28:** the recording side is built on both pipelines: each event carries `since_first_seen_s`, `speed_mps` (GPS with `use_gps_speed` on) and `travelled_m`, and `tools/drive_report.py` tabulates them; the event-to-sheet part comes from the screen recording up to the report menu and from the mock rehearsal for the last tap ([runbook](dry-run-drive.md#item-5-report-offset)). Nothing measured yet | Item 4 | Blake | 3 |
 
 ### Should have
 
@@ -44,7 +45,7 @@ Points use the scale of [user-stories.md](user-stories.md).
 | 7 | Night and rain envelope | A measured false-report rate on night and wet-road footage, or a written decision that the app is daylight only with a guard that says so in the status line. **State 2026-11-28:** partly done. Per-frame rates by condition on BDD100K stills ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)); the light guard, on by default on both pipelines, holds back Pothole, Crash, Broken traffic light, Traffic and Car on shoulder while the picture is dark and says so in the status line. No event-level rate on night or wet video yet | Footage (item 6) | Blake | 5 |
 | 8 | Pothole accuracy | Pothole box AP50 >= 0.5 on the held-out subset, or a documented reason it cannot be reached with public data; candidates: own labelled frames from item 6, the small model if item 3 allows | Items 3 and 6 | Blake | 8 |
 | 9 | Loss accounting on the phone | The app shows events emitted, held back and broadcast; after a drive the three numbers explain every report and every non-report. **State 2026-11-28:** built and unit-tested on both pipelines: the status line shows `qualified = broadcast + held back` by reason, every run writes a drive log, and `tools/drive_report.py` checks its lines against the summary. On the N10, three video runs of Argoverse police clips wrote drive logs that the report reads as "summary line: agrees". Showing that the numbers explain every report needs the drive ([runbook](dry-run-drive.md#item-9-loss-accounting)) | Items 2 and 4 | Blake | 3 |
-| 14 | Every report type on real Waze | The macro taps all 20 `hazard_type` keys of [pipeline-to-macro.md](pipeline-to-macro.md) to the confirm sheet on the installed Waze (`tools/macro_selftest.py`), and the sub-tile labels in [waze-coverage.md](waze-coverage.md) are checked against it | Item 1 | Drew | 5 |
+| 14 | Every report type on real Waze | The macro reaches the right confirm sheet for all 20 `hazard_type` keys of [pipeline-to-macro.md](pipeline-to-macro.md) in Mock Waze (`tools/macro_selftest.py --check-mock`) and opens and closes the report menu for each on the installed Waze; the tile labels in [waze-coverage.md](waze-coverage.md) are checked against the installed Waze: the categories on its report menu, the sub-tiles on the first live reports (they only show on the confirm sheet, which a dry run does not open) | Item 1 | Drew | 5 |
 | 15 | Waze reader on real Waze | `WazeWatcherService` reads the alert cards of the installed Waze during item 4; every alert logged as "unknown" is turned into a pattern; at least one hazard counted as confirmed instead of reported. **State 2026-11-28:** the skip window is a setting (`waze_skip_m` 1200 m, `waze_skip_s` 120 s), unknown card texts are logged as `WAZE_UNKNOWN` in logcat, and the reader is tested against the mock Waze (emulator suite, Stage C). It has not read the real Waze yet ([runbook](dry-run-drive.md#item-15-waze-reader-on-real-waze)) | Item 4 | Blake | 3 |
 | 16 | Camera geometry in the mount | Mount height, field of view and horizon row of the Pixel in the car measured and set (`--camera-geometry` / settings), so the blocked-lane rule places cones in the right lane | Item 2 | Blake | 2 |
 | 17 | Police and crash on own footage | The vehicle classifier and the crash rule run over the drive of item 4 and item 6; every POLICE and CRASH event checked by eye; the police floor confirmed or raised | Items 4 and 6 | Both | 3 |
@@ -86,7 +87,10 @@ that item 5 can be read off the drive of item 4.
    recorded; `lat` and `lon` stay empty.
 3. **Event to confirm sheet, in the macro.** The macro taps the report button, the category and the
    subtype with waits of about a second each. The app cannot see this part; the event's `ts` (phone
-   clock) lines the drive log up with the macro's log and the screen recording of item 4.
+   clock) lines the drive log up with the macro's log and the screen recording of item 4. A dry run
+   on real Waze stops at the report menu, so the recording shows the menu opening but no confirm
+   sheet; the last step, menu to sheet, is taken from the mock rehearsal (`menu to sheet` in
+   `tools/macro_selftest.py --check-mock`, the same tap and wait).
 4. **Confirm sheet to pin, in Waze.** Waze pins the report at the position of the phone when the sheet
    sends, which in a live run is after its own countdown of a few seconds. Dry runs stop before it, so
    this part stays an estimate.

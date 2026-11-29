@@ -8,9 +8,10 @@ read off the drive.
 
 Nothing is reported to Waze. Two switches each stop a live report, and both stay on for the whole drive: the
 detector's `dry_run` setting and the macro's `DRY_RUN` variable
-([pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics)). Waze still sends a report by itself a few
-seconds after its confirm sheet opens, so a macro that is too slow to tap Cancel could send one. The parked
-rehearsal checks the timing, and on the drive the passenger cancels by hand if a sheet stays open.
+([pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics)). In a dry run the macro opens Waze's report
+menu and closes it again before any tile, because in Waze a tile opens the confirm sheet and the sheet sends a
+report by itself a few seconds later. So no confirm sheet opens on this drive; if one does, the passenger taps
+Cancel at once. The tiles and their timing are rehearsed on Mock Waze before the drive (step 7).
 
 Commands are PowerShell, run from the repository root, with `adb` on the PATH and the phone connected over USB
 with USB debugging allowed; `python` is the project's venv. The examples use the folder `runs\drive\2026-12-05`
@@ -19,8 +20,8 @@ and the drive log `drive_20261205_101500.jsonl`; use the drive's own date and fi
 ## Roles and kit
 
 - **Driver**: drives and does not touch the phone.
-- **Passenger**: does everything on this page, writes the notes, and cancels a confirm sheet by hand if the macro
-  leaves one open.
+- **Passenger**: does everything on this page, writes the notes, and cancels a confirm sheet by hand if one ever
+  opens.
 - The Pixel 9 Pro with Waze, MacroDroid and the macro, in a windscreen mount in landscape, on a charging cable.
 - A laptop with this repository, the models in `models/` (they are not in git, see
   [models/README.md](../models/README.md)), the Android SDK platform tools and a USB cable to the phone. It stays
@@ -150,22 +151,36 @@ drive: a change restarts the detector and starts a new drive log.
 
 The macro is set up as in [android_setup/macro_setup_guide.md](../android_setup/macro_setup_guide.md): the Intent
 Received trigger on `com.wazeomatic.HAZARD_DETECTED`, `dry_run` saved into `dry_run_extra`, the global boolean
-`DRY_RUN`, and the dry-run branch that takes a screenshot at the confirm sheet and taps Cancel. For the drive,
+`DRY_RUN`, and the dry-run branch, which on Waze closes the report menu before any tile (on Mock Waze it goes on
+to the confirm sheet and cancels). For the drive,
 `DRY_RUN` is `true` in MacroDroid's variables, and the macro keeps its constraints (Waze in the foreground, one
 report a minute). Write down the versions of Waze and MacroDroid.
 
 ### 7. Parked rehearsal
 
-With the car parked, the phone in the mount and Waze in the state it will be in on the drive (navigating to the
-drive's destination, so that the screen looks the same):
+First on Mock Waze, which files nothing: install it next to Waze ([android/mockwaze](../android/mockwaze/README.md)),
+import [android_setup/wazeomatic_mock.macro](../android_setup/wazeomatic_mock.macro) into MacroDroid
+([macro guide](../android_setup/macro_setup_guide.md#ready-macro-for-mock-waze)), turn the drive macro off and the
+mock macro on, and run
+
+```powershell
+python tools/macro_selftest.py --check-mock
+```
+
+It sends all 20 types with `dry_run=true`, one every 12 s (`--pause`), and reads the mock's log after each: every
+run must reach the right confirm sheet and be cancelled, with nothing sent. It also prints how long each step took
+(`broadcast to menu`, `menu to sheet`, `sheet to cancel`); keep the output for item 5. Then turn the mock macro off
+again. Left on, it would pull the mock in front of Waze during the drive.
+
+Then on Waze: with the car parked, the phone in the mount, Waze in the state it will be in on the drive (navigating
+to the drive's destination, so that the screen looks the same) and the drive macro on:
 
 ```powershell
 python tools/macro_selftest.py --only HAZARD_ON_ROAD_CONSTRUCTION HAZARD_ON_ROAD_POTHOLE POLICE CRASH BLOCKED_LANE_RIGHT
 ```
 
-It sends each type with `dry_run=true`, prints what the macro should do, and waits 12 s before the next
-(`--pause`). Each run must open the report menu, pick the tiles, stop at the confirm sheet, take a screenshot and
-cancel before Waze's own countdown ends. If nothing happens, try again with `--package com.arlosoft.macrodroid`;
+Each run must open the report menu and close it again, and tap nothing else. If a confirm sheet opens, tap Cancel
+at once and do not drive with this macro. If nothing happens, try again with `--package com.arlosoft.macrodroid`;
 if that works, the drive needs `target_package` set (step 5). Without `--only` it goes through all 20 types,
 which is item 14.
 
@@ -178,7 +193,8 @@ adb push assets\videos\uk_dashcam_006_1080p.mp4 /sdcard/Android/data/com.wazeoma
 adb shell am start -n com.wazeomatic.detector/.MainActivity --es source video --es video uk006.mp4
 ```
 
-Switch to Waze at once and wait, up to about a minute, for the macro's Construction run. Then stop the detector and
+Switch to Waze at once and wait, up to about a minute, for the macro's Construction run (the report menu opening
+and closing). Then stop the detector and
 put the drive's settings back, which also sets the source back to the camera:
 
 ```powershell
@@ -213,7 +229,7 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --ez reset_settings 
 
 ## During the drive
 
-The phone stays in Waze, and nobody touches it except to cancel a confirm sheet the macro left open. The macro
+The phone stays in Waze, and nobody touches it except to cancel a confirm sheet, should one open. The macro
 only acts while Waze is in front: a notification shade pulled down, or another app opened, when a broadcast
 arrives sends its taps to the wrong place.
 
@@ -223,7 +239,7 @@ With the phone's clock time (the minute is enough; the recording has the seconds
 
 - every real hazard passed: a work zone (where it starts and ends), a pothole, a police car (standing or moving),
   a crash, a car on the shoulder, and which lane any cones stand in;
-- every macro run seen on the screen, and what it picked;
+- every macro run seen on the screen (the report menu opening and closing again);
 - anything else: a call, a Waze pop-up, a stall, the phone getting hot, a hand on the phone.
 
 ### What the status line shows
@@ -255,7 +271,7 @@ the drive log gets one line for it ([pipeline-to-macro.md](pipeline-to-macro.md#
 
 | Count | Meaning | On this drive |
 |---|---|---|
-| broadcast (dry run) | the intent went out with `dry_run=true`, and the macro should now walk to the confirm sheet, take a screenshot and cancel. The app cannot see whether it did: a broadcast MacroDroid never got, or one the macro skipped (Waze not in front, its own one-a-minute guard), still counts here | each one should match a macro run in the recording |
+| broadcast (dry run) | the intent went out with `dry_run=true`, and the macro should now open Waze's report menu and close it again. The app cannot see whether it did: a broadcast MacroDroid never got, or one the macro skipped (Waze not in front, its own one-a-minute guard), still counts here | each one should match a macro run in the recording |
 | held back: cooldown | another hazard was broadcast less than 60 s before (the macro's one-a-minute limit); counted once per type per minute. If the hazard is still in view when the minute is over it is broadcast then, and the report marks that broadcast "late" | expected in a work zone |
 | held back: on Waze | the Waze reader saw the same report on the Waze screen within 1200 m and 120 s; the drive log line carries the Waze alert | item 15 needs at least one |
 | held back: send error | the broadcast call failed | should be 0 |
@@ -267,8 +283,8 @@ per-type cooldowns, up to 900 s for heavy traffic.
 
 ### If something goes wrong
 
-- **The macro leaves a confirm sheet open, or picks the wrong tile.** The passenger taps Cancel, never Report, and
-  notes the time.
+- **A confirm sheet opens.** The macro tapped a tile, so its dry-run branch is wrong. The passenger taps Cancel at
+  once, never Report, notes the time and turns the macro off in MacroDroid for the rest of the drive.
 - **`stalled` stays for more than a minute, or the app has stopped.** At the next safe moment, press Stop and then
   Start. That starts a new drive log; the report reads them all.
 - **The app was killed.** Its drive log has no summary line. The report says "summary line: missing (run did not
@@ -283,7 +299,7 @@ Parked, before anything else:
    Stop writes the drive log's summary line (`"ended":"stopped"`), and the laptop's log gets
    `drive log closed (stopped): qualified ...`.
 2. Stop the screen recording, the second camera and, a few seconds later, the log capture (Ctrl+C).
-3. Copy the screen recording and the macro's screenshots off the phone into the drive folder, and the second
+3. Copy the screen recording off the phone into the drive folder, and the second
    camera's footage as `front.mp4`.
 
 ### Pull the drive logs
@@ -354,10 +370,10 @@ update the rows in [sprint2.md](sprint2.md#backlog). The raw files stay in the d
 ### Item 4: dry-run drive
 
 Done when the drive lasted 20 minutes or more (the `run:` lines of the report add up to 1200 s of frame time or
-more), it passed a real work zone (the passenger's notes), the recording and the macro's screenshots are kept,
+more), it passed a real work zone (the passenger's notes), the recording is kept,
 and every row of the report is explained:
 
-| Time | Hazard type | Outcome | Macro run in the recording (time, tiles) and screenshot | Real? (notes, second camera) | If no macro run: why |
+| Time | Hazard type | Outcome | Macro run in the recording (time the report menu opened) | Real? (notes, second camera) | If no macro run: why |
 |---|---|---|---|---|---|
 
 A broadcast with no macro run needs a reason from the recording or the notes: Waze not in front, the macro's own
@@ -369,11 +385,12 @@ reason. A macro run with no row in the report would be a fault (another sender, 
 Line the recording up with the phone's clock at the frame where the status bar clock changes its minute: that
 frame is hh:mm:00. Then, for each broadcast:
 
-| Time | Hazard type | First sighting to event, s (`seen s`) | Event to confirm sheet, s (recording) | Speed, km/h | First sighting to event, m (`travelled m`) | Event to sheet, m (speed × time) | First sighting to sheet, m |
+| Time | Hazard type | First sighting to event, s (`seen s`) | Event to confirm sheet, s (recording to the menu, plus the mock's menu to sheet) | Speed, km/h | First sighting to event, m (`travelled m`) | Event to sheet, m (speed × time) | First sighting to sheet, m |
 |---|---|---|---|---|---|---|---|
 
-The event's time is its `ts`; the confirm sheet's time is the first frame of the recording that shows the sheet.
-The last part, from the sheet to the pin, cannot be measured on a dry run because the macro cancels: Waze pins a
+The event's time is its `ts`; the report menu's time is the first frame of the recording that shows the menu. A
+dry run stops there, so add the median `menu to sheet` of the mock rehearsal (step 7) for the tile tap it leaves
+out. The last part, from the sheet to the pin, cannot be measured on a dry run because no sheet opens: Waze pins a
 report where the phone is when the sheet sends, a few seconds later in a live run, so add it as an estimate at the
 same speed. Write the budget down before the drive (how far past the hazard a pin may land and still be of use),
 then give the median and the maximum against it. If the maximum is over it, the decision is one of a shorter

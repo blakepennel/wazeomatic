@@ -219,7 +219,7 @@ The phone, the desktop and the Pi run the same model files and the same post-pro
 
 Waze has no sandbox or test server. Any report sent from the real app is visible to other drivers. So:
 
-- **Automation never taps the final send on real Waze.** The macro has a `DRY_RUN` variable (default `true`). In dry-run it performs every navigation step, takes a screenshot, and backs out instead of sending.
+- **Automation never taps the final send on real Waze.** The macro has a `DRY_RUN` variable (default `true`). In dry-run it opens Waze's report menu and closes it before any tile, because a tile opens the confirm sheet and Waze sends from there by itself; only on Mock Waze does it go on to the confirm sheet and tap Cancel ([pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics)).
 - **Full end-to-end runs use the mock Waze app** on a Pixel 9 Pro emulator profile. The mock app records the report it would have sent, so tests can assert on it.
 - **The pipeline cannot spam.** The Report Manager's per-type and global cooldowns are both 60 s, so the pipeline sends at most one event per minute in total, and the macro has its own one-per-minute guard. A misfiring model produces at most about one report per minute.
 - **Every event carries `dry_run`, and every sender defaults it to `true`.** The detector app's dry-run setting is on by default, and the desktop adb sink sends `dry_run=true` unless `run_video.py` is started with `--adb-live`. A receiver can therefore refuse to send live even if the macro variable is wrong.

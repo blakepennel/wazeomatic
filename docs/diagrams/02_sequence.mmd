@@ -18,16 +18,15 @@ sequenceDiagram
         RM->>App: HazardEvent (JSON)
         Note over RM,App: On phone: in-process. Pi variant: NDJSON over TCP :8765
         App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED<br/>extras: hazard_type, confidence, ts, source, dry_run
-        MD->>MD: hazard_type into local variable
-        alt Waze not in foreground or report in last 60 s
+        MD->>MD: hazard_type, dry_run into local variables
+        alt unknown hazard_type, Waze not in foreground, previous run still tapping, or live and report in last 60 s
             MD->>MD: stop, nothing tapped
-        else eligible
-            MD->>Waze: tap Report, category, subcategory
-            alt DRY_RUN = true
-                MD->>MD: screenshot, back out (no send)
-            else live
-                MD->>Waze: tap Report (send)
-            end
+        else dry run on real Waze
+            MD->>Waze: tap the Report button, then Back<br/>(no tile: a tile opens the confirm sheet, which sends by itself)
+        else dry run on Mock Waze
+            MD->>Waze: tap the Report button, category, subcategory, Cancel
+        else live
+            MD->>Waze: tap the Report button, category, subcategory, Report (send)
         end
     else otherwise
         RM->>RM: keep counting (per-type 60 s, global 60 s cooldown)<br/>qualified during another report's cooldown: counted as held back

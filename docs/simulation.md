@@ -113,16 +113,16 @@ Emulator latency is not representative of the phone; only use it for function.
 
 ## Mock Waze app
 
-`android/mockwaze` copies the parts of Waze the macro touches, styled after the 2024 Android app: the idle map (menu square, speedometer, "Where to?" bar, round report button), the "What do you see?" tile grid, the "Report a hazard" sheet with Hazard preselected and the Cancel / Report buttons, with the same labels, order and approximate positions. Like Waze it sends by itself a few seconds after the confirm sheet opens (`auto_send_ms`, default 5 s), so a macro that is too slow to tap Cancel on a dry run gets caught here instead of in the real app. Waze's icon artwork is not redistributable, so the tiles use hand-drawn look-alikes. It records each completed report and shows it on screen and in logcat. Because it is our app, the macro can run with `DRY_RUN` off against it and tests can check that the right item was chosen.
+`android/mockwaze` copies the parts of Waze the macro touches, styled after the 2024 Android app: the idle map (menu square, speedometer, "Where to?" bar, round report button), the "What do you see?" tile grid, the "Report a hazard" sheet with Hazard preselected and the Cancel / Report buttons, with the same labels, order and approximate positions. Like Waze it sends by itself a few seconds after the confirm sheet opens (`auto_send_ms`, default 5 s), so a macro that is too slow to tap Cancel gets caught here. On real Waze a dry run never gets that far: it closes the report menu before any tile ([pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics)), so the tiles, the waits and the Cancel step are only rehearsed here. Waze's icon artwork is not redistributable, so the tiles use hand-drawn look-alikes. It records each completed report and shows it on screen and in logcat. Because it is our app, the macro can run with `DRY_RUN` off against it and tests can check that the right item was chosen.
 
 When Waze changes its menu, update the mock app first, then the macro, then check on a real phone in dry-run.
 
 ## Dry-run on a real phone
 
 1. Set the MacroDroid global variable `DRY_RUN` to `true` and keep the detector app's dry-run setting on.
-2. Open Waze (parked, or as a passenger).
-3. Send a test event: `adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_CONSTRUCTION --es dry_run true`.
-4. Watch the macro open the report menu, select the item, take a screenshot and back out. Check the screenshot in the gallery shows the right item selected.
+2. Rehearse on the mock first: install `android/mockwaze`, import [android_setup/wazeomatic_mock.macro](../android_setup/wazeomatic_mock.macro) (or point a copy of the macro at the mock, see the [macro guide](../android_setup/macro_setup_guide.md)) and run `python tools/macro_selftest.py --check-mock`. Every type must reach the right confirm sheet in the mock and be cancelled; the script reads the mock's log and prints how long each step took.
+3. Then open Waze (parked, or as a passenger) and send a test event: `adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_CONSTRUCTION --es dry_run true`.
+4. Watch the macro open the report menu and close it again with Back. It must not tap a tile: in Waze a tile opens the confirm sheet, which sends the report by itself a few seconds later.
 5. Repeat for each `hazard_type`; `python tools/macro_selftest.py` sends them one at a time, always with `dry_run=true`. Record the Waze version tested.
 
 Never turn `DRY_RUN` off while testing. See [pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics). For a dry-run drive (settings, the parked rehearsal, what to record, reading the drive log afterwards) follow [dry-run-drive.md](dry-run-drive.md).
