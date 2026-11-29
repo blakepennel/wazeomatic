@@ -44,6 +44,19 @@ class SettingsTest {
     }
 
     @Test
+    fun aPinIntervalThatIsNotAFiniteNumberKeepsTheOldOne() {
+        // --ef waze_pins_s NaN would get past coerceIn and run the screenshot loop with no pause; the desktop's
+        // --waze-pins refuses such a value (test_waze_pin_interval_limits_match_the_phone)
+        assertEquals(3f, Settings.acceptedPinsS(Float.NaN, 3f), 0f)
+        assertEquals(3f, Settings.acceptedPinsS(Float.POSITIVE_INFINITY, 3f), 0f)
+        assertEquals(3f, Settings.acceptedPinsS(Float.NEGATIVE_INFINITY, 3f), 0f)
+        assertEquals(60f, Settings.acceptedPinsS(120f, 3f), 0f)
+        assertEquals(0f, Settings.acceptedPinsS(-1f, 3f), 0f)
+        assertEquals(5f, Settings.acceptedPinsS(5f, 3f), 0f)
+        assertEquals("0 turns the screenshots off", 0f, Settings.acceptedPinsS(0f, 3f), 0f)
+    }
+
+    @Test
     fun aLaunchWithABadTokenIsRefusedAsAWhole() {
         // fail closed: on a fresh install the old token is "", so keeping it would leave the listener open
         // to any sender; the desktop listener refuses to start instead (test_token_rule_matches_the_app)

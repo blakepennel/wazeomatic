@@ -18,22 +18,22 @@ sequenceDiagram
         Det->>RM: detections
     end
     RM->>App: HazardEvent (3 of 10 frames, not in cooldown)
-    Note over RM,App: Pi variant: NDJSON over TCP :8765
+    Note over RM,App: Pi variant: NDJSON over TCP :8765, admitted by the phone's ReportManager
     App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED
     MD->>MD: extra hazard_type into local variable
     alt Waze not in foreground or reported in last 60 s
         MD->>MD: stop
     else eligible
         MD->>Waze: Report, category, subcategory
-        alt DRY_RUN
-            MD->>MD: screenshot, Back
+        alt DRY_RUN or dry_run extra
+            MD->>MD: screenshot, Cancel
         else live
             MD->>Waze: send
         end
     end
 ```
 
-Source file: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
+The full diagram, with the second stage, the police motion check and the reasons a hazard is held back: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
 
 ## Event JSON
 
@@ -207,10 +207,11 @@ One file per run, named by its start time, `drive_<yyyyMMdd_HHmmss>.jsonl`: in t
 {"record":"event","t":5123.4,"outcome":"broadcast","reason":null,"event":{...the event JSON...}}
 {"record":"event","t":5161.0,"outcome":"held_back","reason":"waze","event":{...},"waze":{...the Waze alert...}}
 {"record":"event","t":null,"outcome":"held_back","reason":"cooldown","via":"tcp","event":{...the Pi's event...}}
+{"record":"waze_pin","ts":1764331620.2,"kind":"hazard","fill":"yellow","icon":"dark","x":301,"y":901,"r":46,"w":1080,"h":2400}
 {"record":"summary","ts":1764332710.5,"ended":"stopped","frames":7012,"qualified":2,"broadcast":1,"held_back_by_reason":{"cooldown":0,"waze":1,"send_error":0},"travelled_m":18234.1,"speed_known_s":1150.2,"frame_time_s":1201.7}
 ```
 
-`t` is the frame time (the camera's or the clip's clock, the same clock as `since_first_seen_s`), null for an event that came over TCP (`"via":"tcp"`, after the reason; a line without `via` is from the run's own camera); `ts` and the event's `ts` are Unix seconds. With the light guard on, `held_back_by_reason` in the summary also has `dark`. The summary is written when the run stops (`ended`: `stopped`, `restarted` or `time_limit` in the app, `completed`, `interrupted` or `error` on the desktop); `travelled_m` and `speed_known_s` cover the frames with a known speed out of `frame_time_s`. No positions are written: an event line's `lat` / `lon` are always null, and the TCP listener drops a sender's on arrival, so they reach neither this log nor `events.jsonl`. With the Waze reader on, a `held_back` line with reason `waze` keeps the Waze alert card's `text`, which can name a street or a place, so read a log before sharing it. On the desktop, `python -m wazeomatic.tcp_listener --drive-log PATH` writes the same file for the events it takes over TCP (source `tcp`, `dry_run` null since it broadcasts nothing, ended `interrupted` when stopped). `python tools/drive_report.py <file or folder>` (a folder: its `drive_*.jsonl`) prints one row per hazard (time, hazard type, first sighting to event, speed, distance, outcome; "via tcp" for one that came over TCP) and the totals, and exits 1 when the summary does not agree with the lines, or a line does not fit the accounting (an outcome other than `broadcast` / `held_back`, or a `held_back` with a missing reason or one neither known nor declared in the summary).
+`t` is the frame time (the camera's or the clip's clock, the same clock as `since_first_seen_s`), null for an event that came over TCP (`"via":"tcp"`, after the reason; a line without `via` is from the run's own camera); `ts` and the event's `ts` are Unix seconds. With the light guard on, `held_back_by_reason` in the summary also has `dark`. The summary is written when the run stops (`ended`: `stopped`, `restarted` or `time_limit` in the app, `completed`, `interrupted` or `error` on the desktop); `travelled_m` and `speed_known_s` cover the frames with a known speed out of `frame_time_s`. No positions are written: an event line's `lat` / `lon` are always null, and the TCP listener drops a sender's on arrival, so they reach neither this log nor `events.jsonl`. With the Waze reader on, a `held_back` line with reason `waze` keeps the Waze alert card's `text`. From real Waze's alert panel that is the type, distance, sub-type and age, with no street and no reporter name; a card grouped by its place on the screen (the mock's, or texts without the panel's view ids) can still name a street or a place, so read a log before sharing it. With the reader's screenshots on (`waze_pins_s` above 0 on Android 11 and later, `--waze-pins` with `--waze-reader` on the desktop), a `waze_pin` line records a report pin that was not in the previous screenshot: its category when the colour is confirmed (`kind`, else null), colour family, icon, and centre and radius in pixels of a `w` x `h` screen. It is not an event, is not counted in the summary, and `drive_report.py` skips it. On the desktop, `python -m wazeomatic.tcp_listener --drive-log PATH` writes the same file for the events it takes over TCP (source `tcp`, `dry_run` null since it broadcasts nothing, ended `interrupted` when stopped). `python tools/drive_report.py <file or folder>` (a folder: its `drive_*.jsonl`) prints one row per hazard (time, hazard type, first sighting to event, speed, distance, outcome; "via tcp" for one that came over TCP) and the totals, and exits 1 when the summary does not agree with the lines, or a line does not fit the accounting (an outcome other than `broadcast` / `held_back`, or a `held_back` with a missing reason or one neither known nor declared in the summary).
 
 ## Troubleshooting
 

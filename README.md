@@ -15,6 +15,10 @@ zone, and taps through the Waze report menu for you. On-device detection, a repo
 before it believes a detection, a desktop simulator with event-level evaluation, and an automated emulator test
 against a pixel-matched mock of Waze.**
 
+<p align="center"><img src="docs/images/demo_uk006_construction.gif" width="640" alt="Dashcam view of a rural English road. The desktop pipeline boxes the cars and a row of cones on the right verge, red text at the top reads REPORT HAZARD_ON_ROAD_CONSTRUCTION (0.55), and a thin red line across the road marks the learnt hood zone."></p>
+
+<p align="center"><sub>Six seconds of <code>run_video.py</code> output (default models) on clip <code>241220_130501_006_FH</code> of <a href="https://huggingface.co/datasets/aap9002/UK-Road-DashCam">UK Road DashCam</a> by aap9002, MIT licence: cones on the verge, one Construction report at 1:15.7. The thin red line is the learnt hood zone; a hazard box that ends below it is ignored. Here it sits at its 40 % maximum, well above the dashboard. The wide <code>car</code> boxes from the left edge (0.37 to 0.46) are false COCO boxes, and none leads to a report. The <code>ego</code> label is the speed state from the picture alone (this run has no GPS), which cannot tell slow from moving: it reads slow, once stationary, while the camera's own speed strip (cropped off) shows 31 to 38 mph.</sub></p>
+
 > [!NOTE]
 > This is an independent course project. It is not made by, endorsed by, or affiliated with Waze or Google.
 > Nothing in this repository files a report on its own: the macro stops one tap before Report unless you turn
@@ -22,8 +26,9 @@ against a pixel-matched mock of Waze.**
 
 ## Table of Contents
 - [About](#about)
-- [What it reports](#what-it-reports)
 - [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [What it reports](#what-it-reports)
 - [Numbers](#numbers)
 - [Desktop simulator](#desktop-simulator)
 - [Phone](#phone)
@@ -59,6 +64,65 @@ that into the report:
   recall on synthetic clips, the false-report rate on twelve minutes of real footage, and a real lane closure
   as the positive control.
 
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph phone["Phone (Pixel 9 Pro)"]
+        CAM[CameraX<br/><sub>or a video file</sub>]
+        DET[ONNX Runtime<br/><sub>hazard YOLO11n 640 + zoom pass<br/>COCO YOLO11n 416</sub>]
+        HOOD[learnt hood zone]
+        CLS[second stage<br/><sub>vehicle classifier · weather · road surface</sub>]
+        SCN[scene rules<br/><sub>crash · traffic · blocked lane · dark signal · weather</sub>]
+        POL[police motion check<br/><sub>only a police car that stands</sub>]
+        WR[Waze reader<br/><sub>alerts already on the map</sub>]
+        RM[ReportManager<br/><sub>3 of 10 frames · floors · cooldowns</sub>]
+        LOG[(drive log)]
+        BC[/broadcast<br/>com.wazeomatic.HAZARD_DETECTED/]
+        MD[MacroDroid macro<br/><sub>DRY_RUN stops before Report</sub>]
+        WZ[Waze report menu]
+    end
+    PI[Raspberry Pi camera<br/><sub>the Python pipeline · not yet run on a Pi</sub>]
+    subgraph desk["Desktop"]
+        SIM[run_video.py<br/><sub>the same pipeline in Python</sub>]
+        EV[eval_events.py<br/><sub>box AP · event F1 · false reports on real clips</sub>]
+        EMU[Pixel 9 Pro emulator<br/><sub>mock Waze · 29 checks</sub>]
+    end
+    CAM --> DET --> HOOD --> RM --> BC --> MD --> WZ
+    DET --> CLS --> SCN --> RM
+    CLS --> POL --> RM
+    RM --> LOG
+    WZ -. read only .-> WR --> RM
+    PI -. events over TCP .-> RM
+    SIM -. same defaults .- DET
+    SIM --> EV
+    BC -. adb .-> EMU
+```
+
+In the Pi variant (built, not yet run on a Pi) a Raspberry Pi sends its events to the phone, whose
+ReportManager admits them against the same budget as the phone's own camera. Every component, the sequence of
+one report and the class view are in [docs/architecture.md](docs/architecture.md).
+
+## Quick start
+
+The desktop pipeline needs Python 3.10 or newer, and ffmpeg on the PATH for the clip download. The hazard
+model's weights are not published because of the terms of its training data ([NOTICE.md](NOTICE.md)), so a
+fresh checkout runs the pipeline with the stock COCO model alone:
+
+```powershell
+python -m venv .venv; .venv\Scripts\activate
+pip install -r requirements.txt -r requirements-train.txt -c constraints.txt
+python tools/fetch_test_videos.py                      # two CC0 dashcam clips into assets/videos/
+python tools/export_onnx.py --coco                     # the stock COCO model into models/
+python -m wazeomatic.run_video assets/videos/dashcam_urban_1080p.mp4 --no-hazard --sink stdout --record runs/sim/out.mp4
+```
+
+Each event is printed as a JSON line and the annotated video goes to `runs/sim/out.mp4`. Without `--no-hazard` a
+missing hazard model is an error, not a silent COCO-only run; build the model with the steps under
+[Training](#training). `requirements.txt` alone is enough to run the pipeline and the tests once the models
+exist; the second file is needed for the export. Next: the [Desktop simulator](#desktop-simulator) flags, the
+[Phone](#phone) build, and the [Emulator suite](#emulator-suite), which runs the whole loop against the mock Waze.
+
 ## What it reports
 
 Every hazard type on the Waze report menu that a camera can see. The full table, with what fires each report,
@@ -89,35 +153,6 @@ close ahead is logged as a confirmation instead of being reported twice.
 The class schema and the mapping live in [configs/classes.yaml](configs/classes.yaml) and
 [wazeomatic/schema.py](wazeomatic/schema.py); the event JSON and Intent contract are in
 [docs/pipeline-to-macro.md](docs/pipeline-to-macro.md).
-
-## How it works
-
-```mermaid
-flowchart LR
-    subgraph phone["Phone (Pixel 9 Pro)"]
-        CAM[CameraX<br/><sub>or a video file, or a Pi over TCP</sub>]
-        DET[ONNX Runtime<br/><sub>hazard YOLO11n 640 + zoom pass<br/>COCO YOLO11n 416</sub>]
-        HOOD[learnt hood zone]
-        CLS[second stage<br/><sub>vehicle classifier · weather · road surface</sub>]
-        SCN[scene rules<br/><sub>crash · traffic · blocked lane · dark signal · weather</sub>]
-        WR[Waze reader<br/><sub>alerts already on the map</sub>]
-        RM[ReportManager<br/><sub>3 of 10 frames · floors · cooldowns</sub>]
-        BC[/broadcast<br/>com.wazeomatic.HAZARD_DETECTED/]
-        MD[MacroDroid macro]
-        WZ[Waze report menu]
-    end
-    subgraph desk["Desktop"]
-        SIM[run_video.py<br/><sub>the same pipeline in Python</sub>]
-        EV[eval_events.py<br/><sub>box AP · event F1 · false reports on real clips</sub>]
-        EMU[Pixel 9 Pro emulator<br/><sub>mock Waze · 29 checks</sub>]
-    end
-    CAM --> DET --> HOOD --> RM --> BC --> MD --> WZ
-    DET --> CLS --> SCN --> RM
-    WZ -. read only .-> WR --> RM
-    SIM -. same code .- DET
-    SIM --> EV
-    BC -. adb .-> EMU
-```
 
 ## Numbers
 
@@ -159,21 +194,9 @@ The second stage and the scene rules are measured separately, each on data it wa
 
 ## Desktop simulator
 
-Python 3.10 or newer, and ffmpeg on the PATH for the clip download:
-
-```powershell
-python -m venv .venv; .venv\Scripts\activate
-pip install -r requirements.txt -r requirements-train.txt -c constraints.txt
-python tools/fetch_test_videos.py                      # CC0 dashcam clips into assets/videos/
-python tools/export_onnx.py --coco                     # the stock COCO model into models/
-python -m wazeomatic.run_video assets/videos/dashcam_urban_1080p.mp4 --no-hazard --sink stdout --record runs/sim/out.mp4
-```
-
-That runs the whole pipeline with the stock COCO detector alone (`--no-hazard`). The hazard model's weights are
-not published, because two of its training sets do not allow it ([NOTICE.md](NOTICE.md)); build it with the
-steps under [Training](#training) and drop the `--no-hazard`. Without the flag a missing hazard model is an
-error, not a silent COCO-only run. `requirements.txt` alone is enough to run the pipeline and the tests once
-the models exist; the second file is needed for the export. Useful flags:
+The [Quick start](#quick-start) runs the whole pipeline with the stock COCO detector alone (`--no-hazard`). With
+the hazard model built (see [Training](#training)), drop the `--no-hazard`, as for the demo at the top. Useful
+flags:
 
 | Flag | Meaning |
 | --- | --- |
@@ -221,7 +244,8 @@ python tools/emulator/run_e2e.py --install --video-seconds 60
 
 Boots the emulator, installs both apps, rehearses the macro's taps, replays a clip through the detector and checks
 that every mock report traces back to a detector event: 29 checks. A check that could not run is a SKIP, and a
-run with a SKIP is INCOMPLETE rather than green. Setup, environment variables and the option that requires a
+run with a SKIP is INCOMPLETE rather than green. The default clip is a drive without hazards, so Stage B can
+end with no event to compare; setup, environment variables, the work-zone clip and the option that requires a
 real hazard class to cross the broadcast are in [tools/emulator/README.md](tools/emulator/README.md).
 
 ## Training
@@ -313,6 +337,7 @@ on a developer machine. Everything a model decision rests on is a run folder und
 | [raspberry-pi.md](docs/raspberry-pi.md) | The Pi camera path: hardware, install, models, hotspot, token, systemd service (not yet run on a Pi) |
 | [sprint1.md](docs/sprint1.md) | Sprint 1 goals and what was delivered |
 | [sprint2.md](docs/sprint2.md) | Sprint 2 goal, backlog with acceptance criteria, risks |
+| [sprint-summary.md](docs/sprint-summary.md) | One page: what works end to end, what is in progress, what needs hardware, owners |
 | [responsible-use.md](docs/responsible-use.md) | Dry-run rules, the Waze terms, what a wrong report costs, known limits |
 | [macro guide](android_setup/macro_setup_guide.md) | The MacroDroid macro, its trigger contract and the self-test |
 | [NOTICE.md](NOTICE.md) | Third-party software, dataset licences, why no weights are distributed |

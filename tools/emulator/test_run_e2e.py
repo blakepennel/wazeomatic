@@ -312,6 +312,9 @@ class StageC(unittest.TestCase):
         self.assertEqual(set(titles), set(e2e.EXPECTED))
         for key, title in titles.items():
             self.assertEqual(reader.classify_text(title), key, title)
+            # the whole card as well: "Left lane closed" is a Blocked lane alert, not a closure the reader skips
+            alerts = reader.parse_cards([[title, "0.3 mi", "Reported 2 min ago"]], now=0)
+            self.assertEqual([a.hazard_type for a in alerts], [key], title)
 
     def test_mock_menu_covers_every_hazard_key(self):
         src = (e2e.REPO / "android" / "mockwaze" / "app" / "src" / "main" / "java" / "com" / "wazeomatic"

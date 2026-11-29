@@ -51,6 +51,131 @@ The alert wording is from the mock app. Real Waze words alerts differently betwe
 an alert whose text matches no pattern is kept as "unknown" in the log rather than dropped; that log is how the
 patterns get extended after a real drive.
 
+The 1.2 km and two-minute limits are settings (`waze_skip_m`, `waze_skip_s`; `--waze-skip-m`, `--waze-skip-s`
+in `run_video.py`). The status line splits held-back hazards into "cooldown" and "on Waze", and the pipeline
+stats carry the same split as `held_back_by_reason`. A card that reads like an alert (reported, ahead, still
+there, ago, thanks, on your route) but names no known type is logged once as `WAZE_UNKNOWN "<text>"`.
+
+Report pins on the map are not in the accessibility tree, so both readers also search screenshots. On Android 11
+and later `WazeWatcherService` takes one every `waze_pins_s` seconds (3 by default, 0 = off, 1 to 60) during a
+detector run, while real Waze is the active window and the screen is on, searches a copy two times smaller
+(`WazeVision.screenPins`) and drops it; no screenshot is stored. A screenshot holds the whole screen, not only
+Waze: the status bar, a heads-up notification, an app beside Waze in split screen and any overlay are in it,
+which is why one is taken only during a run. The desktop reader does the same over adb while `run_video.py`
+runs (`--waze-pins`, with `--waze-reader`), and takes none while the notification shade or the lock screen has
+the focus or the screen is off. Pin radii scale with the screen's short side, so a landscape screenshot is
+searched like a portrait one (tested on drawn pins only; no real landscape screenshot yet). A
+pin that was not in the previous screenshot is logged as `WAZE_PIN` in logcat and as a `waze_pin` line in the
+drive log. A pin holds back a report only with `waze_pin_skip` (`--waze-pin-skip`), off by default, and only
+when its colour stands for a whole report category (`PIN_KEY`). No colour does yet (below), so for now pins are
+only logged.
+
+### What real Waze exposes (Waze 5.28.0.0, OnePlus N10, 2026-11-28)
+
+Read only: a destination entered and a route started, the map panned with Waze's own `waze://?ll=` link, and
+report pins opened by a tap to read their card. Nothing was reported, rated, commented on or saved, and no card
+button was touched. The dumps and screenshots are in `F:/dev/waze-dumps` (outside the repo).
+
+| Source | What it carried | Usable |
+|---|---|---|
+| Accessibility tree, navigating, phone standing still (40 dumps over ~3 min) | Only the turn banner and the trip bar: the distance to the next turn in feet, a street name, "and then", "Re-center", the trip time, a distance in miles, "Overview", plus a content description "INSIGHT" | No alert text |
+| Map pins | Drawn on the map surface; no node, text or description in the tree | Only from a screenshot (below) |
+| A report pin tapped on the map (4 pins: 2 potholes in Los Angeles, 2 closed turns on I-10) | A "take-over" panel whose texts carry view ids: `genTakeOverLine1` type ("Pothole", "Closed turn"), `Line2` distance (a distance in miles and "away"), `Line3` street, `Line4` sub-type ("Pothole Detected", "Construction - Please report when open"), `genTakeOverUser` age and reporter, and buttons (thumbs-up count, "Not there") | Yes: all 4 read, both potholes as `HAZARD_ON_ROAD_POTHOLE` with a distance |
+| Hazard marks on the trip sheet's route bar | Drawn; not in the tree. They are the same white-rim discs, and `waze_vision.find_pins` found both on the one trip sheet tried (`real2/tripsheet.png`) | From a screenshot: count and colour, not the type |
+| Traffic-jam lines, road-sign diamonds | Drawn; not in the tree, and the diamonds open nothing | No |
+| Notifications | One ongoing notification, "Waze / Running. Tap to open." on `CLOSE_WAZE_CHANNEL` | No |
+
+What the reader does with this:
+
+- The phone reader asks for view ids (`flagReportViewIds` in `waze_watcher.xml`; nothing else changed) and
+  reads the take-over panel as one card: `Line1`, `Line2` and `Line4` in line order, then the age from
+  `genTakeOverUser` without the reporter's name (`WazeText.takeoverCard`, `waze_reader.takeover_card`). The
+  street (`Line3`), the name, the buttons and the panel's other ids are left out, so they reach no log and
+  cannot set the type: a street named "Police Plaza" is not a police alert. The same panel is very likely
+  what Waze pops up while you drive toward an alert, but that is unconfirmed until a drive (sprint items 4
+  and 15).
+- A card whose title is a closure ("Closed turn", "Road closed", ...) is skipped: it is not a hazard, and its
+  "Construction" sub-type must not count as a cone report. It is not logged as unknown either. A lane title
+  ("Left lane closed") is a Blocked lane alert, not a closure.
+- `wazeomatic/waze_vision.py` and its twin `WazeVision.kt` find report pins in a screenshot: a coloured disc
+  with a thin (about 3 px) pure-white rim and a speech-bubble tail. Over the 111 real screenshots kept outside
+  the repo they find 13 pins, the same 13 at full size and in the half-size copy (2026-11-29): 9 on the map
+  (4 yellow with a dark icon: potholes and plain warning triangles; 3 yellow with a red vehicle icon; 2 orange
+  closures) and the two hazard marks of one trip sheet, on two screenshots of it. Every one is a report pin
+  when checked by eye, and none of the other drivers' avatars (round, coloured, no white rim) is found. Missed
+  pins were not counted. All 111 are night maps (mean brightness 31 to 59 of 255, at most 1.3 % white pixels),
+  so the avatar result holds for night maps only. On a map whose ground is near white (every channel at least
+  236, the rim threshold) a coloured marker with no rim of its own is walled in by white and taken for a pin:
+  a drawn avatar on grey 240 ground was, on grey 232 or beige ground it was not. Real day maps are not
+  measured yet. It names the category only where a card confirmed it: orange disc is a closure, yellow disc a
+  hazard, and inside a yellow disc a dark icon and a red vehicle icon are told apart (red share
+  0.0 against 0.30); the sub-type comes from the card. Other colours stay unnamed: the red marker Waze puts
+  on the point of a `waze://?ll=` link is found as a red pin with no category. No Waze artwork is stored.
+- `uiautomator dump` suspends other accessibility services while it runs. The detector's reader logged
+  "disconnected" and then reconnected about 3 s later. Do not run the desktop adb reader and the phone reader
+  at the same time when measuring.
+- Limits of this pass: it was night in the US, so few pins were on the map; maps outside North America stay
+  blank on this phone (Sydney on 2026-11-28; Tel Aviv and European cities on 2026-11-29), most likely because
+  the account is on Waze's North American map server, which holds no other region; the deep link ignores a
+  zoom level (`&z=`, `&zoom=`) and `adb` cannot pinch (`sendevent` is refused), so the map stays at Waze's
+  street-level default and one view covers a few blocks.
+
+### Pin screenshots on the phone (2026-11-29)
+
+OnePlus N10 (Android 11), Waze 5.28.0.0 in front on a still map of Los Angeles at night with one orange closure
+pin in view, 60 s per row. No detector ran: this was measured before the loop was limited to a run. The times
+are medians of the service's `WAZE_SHOT` lines; the core share is our process's CPU time (`/proc/<pid>/stat`)
+over the wall time. The script that drove the phone is a
+scratch tool outside the repo.
+
+| Build | Screenshot every | Screenshots | Capture (ms) | Copy (ms) | Search (ms) | Share of one core |
+|---|---|---|---|---|---|---|
+| debug | 3 s | 20 | 18.4 | 73.4 | 41.0 | 4.4 % |
+| debug | 1 s | 60 | 22.5 | 69.7 | 40.3 | 12.8 % |
+| release | 3 s | 20 | 17.4 | 70.1 | 36.5 | 4.2 % |
+| debug and release, `waze_pins_s` 0 | - | 0 | - | - | - | 0.0 % |
+
+Capture runs from the request to the callback, copy from the hardware buffer to the pixel array (a software
+bitmap and `getPixels`), search is `WazeVision.screenPins` on the half-size copy. That is about 130 ms of CPU
+per screenshot, about half of it the copy. The first screenshot after the service starts is slower: 35 ms
+capture, 253 ms copy and 125 ms search on the debug build, 41, 89 and 106 ms on the release build. The default
+stays one screenshot every 3 s; the share with the detector running was not measured.
+
+With the loop limited to a run (same phone, debug build of 2026-11-29): a TCP dry run with no sender and Waze
+parked in front on a night map gave 88 screenshots in 263 s, one every 3.0 s (2.98 to 3.07 s apart), with
+medians of 17.6 ms capture, 72.4 ms copy and 40.0 ms search. In the 30 s after the run stopped, with Waze
+still in front, the service took none.
+
+On these screens the phone and the desktop agree: 18 screenshots pulled with `adb exec-out screencap` within a
+second of one of the phone's own (12 in the debug run, 6 in the release run) give `waze_vision.screen_pins`
+the pin the phone's `WAZE_SHOT` line has, at the same place and size, and `find_pins` at full size the same pin
+one pixel off. All 18 show the same view and pin, so this is a narrow check. In the Orlando view of the sweep
+below, the phone's `WAZE_PIN` lines and the desktop finder on a screenshot of the same view gave the same two
+closure pins to the pixel. The 111 stored screenshots above are the wider check of the Python side, and the
+unit tests on both sides draw the same synthetic pins. On the desktop the half-size search takes 20 ms per
+1080 x 2400 screenshot against 132 ms at full size (mean over the 111, cv2 area resize, on a shared PC).
+
+A colour is named only after at least two cards of one category confirm it. Cards read so far:
+
+| Pin | Cards read | What the cards said | Named as |
+|---|---|---|---|
+| orange disc, barrier icon | 2 (I-10, Los Angeles, 2026-11-28) | Closed turn | closure |
+| yellow disc, dark icon | 2 (Los Angeles, 2026-11-28) | Pothole | hazard; a plain warning triangle has the same colours, so not Pothole |
+| yellow disc, red vehicle icon | 0 | - | hazard, by the disc |
+| any other colour | 0 | - | nothing |
+
+Two read-only sweeps on 2026-11-29 added no card. 18 points along Los Angeles freeways at about 01:00 local
+time showed no pin. 24 points on interstates in 17 cities (Boston to Miami, Chicago, Houston, Dallas) at about
+05:00 Eastern time showed two orange pins in Orlando and nothing else; both lay where the report button sits,
+so they were not tapped. Naming the police, crash, traffic or weather colours needs a daytime session in North
+America.
+
+In the TCP dry run above, the finder also took Waze's own marker for the saved Work place, an orange disc with
+a white rim, a tail and a briefcase icon, for an orange pin and named it a closure (`WAZE_PIN` median HSV
+13,127,254; the two closure pins in the stored screenshots are 9,179,253). Saved-place markers are not told
+apart from report pins yet. A pin holds nothing back while `PIN_KEY` is empty and `waze_pin_skip` is off, so
+for now such a marker only adds `WAZE_PIN` and `waze_pin` lines.
+
 ## Measured
 
 Every number names the data it comes from and the command that produced it. None of this data was used to

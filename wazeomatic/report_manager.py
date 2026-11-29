@@ -90,6 +90,9 @@ class ReportConfig:
     # last waze_skip_s seconds (needs a WazeAlerts; ReportConfig.wazeSkipM / wazeSkipS on the phone)
     waze_skip_m: float = 1200.0
     waze_skip_s: float = 120.0
+    # a report pin found in a Waze screenshot (waze_vision) may stand for the report too, by category only
+    # (waze_vision.PIN_KEY); off by default because a pin carries no distance (ReportConfig.wazePinSkip)
+    waze_pin_skip: bool = False
     class_to_hazard: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CLASS_TO_HAZARD))
     vehicle_labels: tuple[str, ...] = ("car", "truck", "bus")
     # red-and-white chevrons on the back of a works van look like a barricade; a box of these labels that lies
@@ -275,7 +278,7 @@ class ReportManager:
                 tr.hits.clear()
                 tr.tracklets.clear()
                 continue
-            cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
+            cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s, pins=self.cfg.waze_pin_skip)
                      if self.waze is not None else None)
             if cover is not None:
                 # Waze already shows it: count the agreement, mute the type for a cooldown, send nothing.
@@ -338,7 +341,7 @@ class ReportManager:
         tr = self._tracks[hazard]
         if now - tr.last_emitted_ts < self.cfg.cooldown_by_hazard.get(hazard, self.cfg.cooldown_s):
             return ADMIT_COOLDOWN
-        cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s)
+        cover = (self.waze.covering(hazard, self.cfg.waze_skip_m, self.cfg.waze_skip_s, pins=self.cfg.waze_pin_skip)
                  if self.waze is not None else None)
         if cover is not None:
             self.already_reported += 1

@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Read only: window content of Waze and mock Waze, nothing else. No canPerformGestures, no key
-     event filtering, no touch exploration. WazeWatcherService throttles its reads to two a second. -->
+     event filtering, no touch exploration. WazeWatcherService throttles its reads to two a second.
+     flagReportViewIds only adds view ids to what is read: real Waze tells its alert panel apart by them.
+     canTakeScreenshot (Android 11+): during a detector run, a screenshot every waze_pins_s seconds while real Waze
+     is in front, to find the report pins drawn on its map; searched and dropped, never stored. A screenshot holds
+     the whole screen, not only Waze (packageNames filters events, not screenshots); the description says so. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagDefault|flagReportViewIds"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:description="@string/waze_watcher_description"
     android:notificationTimeout="500"
     android:packageNames="com.waze,com.wazeomatic.mockwaze" />
