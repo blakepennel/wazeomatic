@@ -105,7 +105,7 @@ DEFAULT_CLASS_TO_HAZARD: dict[str, str] = {
     "scene_dark_signal": "HAZARD_ON_ROAD_TRAFFIC_LIGHT",
     "scene_car_on_shoulder": "HAZARD_SHOULDER_CAR_STOPPED",
     # "car"/"truck"/"bus" are NOT mapped directly: a vehicle becomes Car on shoulder only through
-    # shoulder.ShoulderCars (scene_car_on_shoulder: standing, beside the road, on a fast road).
+    # shoulder.ShoulderCars (scene_car_on_shoulder: standing, beside the road, while we drive fast; opt in).
 }
 
 

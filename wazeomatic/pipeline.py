@@ -240,9 +240,8 @@ class Pipeline:
         sc = self.scene
         if sc is None:
             return None, ()
-        motion, shoulder = getattr(sc, "motion", None), getattr(sc, "shoulder", None)
-        return sc.ego.gps_speed(t), (motion.speed if motion is not None else None,
-                                     shoulder.speed if shoulder is not None else None)
+        motion = getattr(sc, "motion", None)
+        return sc.ego.gps_speed(t), (motion.speed if motion is not None else None,)
 
     def _record(self, ev: HazardEvent, outcome: str, reason: Optional[str] = None, t: Optional[float] = None,
                 waze: Optional[dict] = None) -> None:

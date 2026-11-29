@@ -44,6 +44,19 @@ class SettingsTest {
     }
 
     @Test
+    fun aPinIntervalThatIsNotAFiniteNumberKeepsTheOldOne() {
+        // --ef waze_pins_s NaN would get past coerceIn and run the screenshot loop with no pause; the desktop's
+        // --waze-pins refuses such a value (test_waze_pin_interval_limits_match_the_phone)
+        assertEquals(3f, Settings.acceptedPinsS(Float.NaN, 3f), 0f)
+        assertEquals(3f, Settings.acceptedPinsS(Float.POSITIVE_INFINITY, 3f), 0f)
+        assertEquals(3f, Settings.acceptedPinsS(Float.NEGATIVE_INFINITY, 3f), 0f)
+        assertEquals(60f, Settings.acceptedPinsS(120f, 3f), 0f)
+        assertEquals(0f, Settings.acceptedPinsS(-1f, 3f), 0f)
+        assertEquals(5f, Settings.acceptedPinsS(5f, 3f), 0f)
+        assertEquals("0 turns the screenshots off", 0f, Settings.acceptedPinsS(0f, 3f), 0f)
+    }
+
+    @Test
     fun aLaunchWithABadTokenIsRefusedAsAWhole() {
         // fail closed: on a fresh install the old token is "", so keeping it would leave the listener open
         // to any sender; the desktop listener refuses to start instead (test_token_rule_matches_the_app)
@@ -58,5 +71,37 @@ class SettingsTest {
     fun theVersionKeyIsNotALaunchKey() {
         assertTrue(Settings.SETTINGS_VERSION >= 1)
         assertFalse(Settings.VERSION_KEY in Settings.KNOWN_KEYS)
+    }
+
+    /** What a version 1 build stored with the Car on shoulder rule switched on. */
+    private val v1Store = mapOf("source" to "camera", "tcp" to true, "shoulder_cars" to true,
+        "shoulder_camera_speed" to false, "police_stopped_only" to true)
+
+    @Test
+    fun upgradeFromVersionOneDropsTheOldShoulderSettings() {
+        // the old rule's switch must not switch on the rule that came back under the same key
+        assertEquals(2, Settings.SETTINGS_VERSION)
+        assertEquals(setOf("shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 1))
+        assertEquals("a listener switched on under version 1 stays", true, v1Store["tcp"])
+        assertEquals(setOf("tcp", "shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 0))
+        assertTrue(Settings.migrate(v1Store - Settings.V1_DROPPED_KEYS, 1).isEmpty())
+        assertTrue("a version 2 store keeps the new switch", Settings.migrate(v1Store, 2).isEmpty())
+    }
+
+    @Test
+    fun carOnShoulderIsOffByDefaultLikeTheCommandLine() {
+        assertFalse(Settings().shoulderCars)
+        assertFalse(Settings().sceneConfigOrNull()!!.shoulderCars)
+        assertTrue(Settings(shoulderCars = true).sceneConfigOrNull()!!.shoulderCars)
+        assertTrue("shoulder_cars" in Settings.KNOWN_KEYS)
+        assertTrue(SettingsSpec.ALL.any { it.key == "shoulder_cars" })
+    }
+
+    @Test
+    fun removedKeysAreNoLongerSettings() {
+        for (k in Settings.REMOVED_KEYS) {
+            assertFalse(k, k in Settings.KNOWN_KEYS)
+            assertFalse(k, SettingsSpec.ALL.any { it.key == k })
+        }
     }
 }

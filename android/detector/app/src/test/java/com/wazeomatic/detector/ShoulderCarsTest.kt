@@ -5,171 +5,182 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Random
-import kotlin.math.floor
+import kotlin.math.abs
 import kotlin.math.tan
 
-/** Mirrors tests/test_shoulder.py. */
+/** Twin of tests/test_shoulder.py. */
 class ShoulderCarsTest {
-    private val w = 640
-    private val h = 360
+    private val w = 1280
+    private val h = 720
     private val aspect = w.toDouble() / h
     private val fy = 0.5 / tan(Math.toRadians(35.0)) * aspect
 
+    /** A car box meeting a flat road [ahead] m ahead and [side] m to the right (hfov 70, 1.3 m, horizon 0.5). */
+    private fun at(ahead: Double, side: Double, height: Double? = null, shape: Double = 1.2): BBox {
+        val dv = fy * 1.3 / ahead
+        val cx = 0.5 + side * dv / (1.3 * aspect)
+        val bh = height ?: (1.5 * dv / 1.3)
+        val bw = bh * shape / aspect
+        return BBox(cx.toFloat(), (0.5 + dv - bh / 2).toFloat(), bw.toFloat(), bh.toFloat())
+    }
+
     private fun car(b: BBox, conf: Float = 0.8f, label: String = "car") = Detection(label, conf, b, "coco")
 
-    /** A box [dist] m ahead whose ground point lies [lateral] m to the right (mount height 1.3 m). */
-    private fun at(lateral: Double, dist: Double = 20.0, bw: Float = 0.08f, bh: Float = 0.08f): BBox {
-        val dv = fy * 1.3 / dist
-        return BBox((0.5 + lateral * dv / (1.3 * aspect)).toFloat(), (0.5 + dv - bh / 2).toFloat(), bw, bh)
+    private fun drive(sc: ShoulderCars, closing: Double, side: Double = 4.0, start: Double = 60.0, n: Int = 40,
+                      gps: Double? = null, shape: Double = 1.2, label: String = "car", t0: Double = 0.0): Int {
+        var fired = 0
+        for (k in 0 until n) {
+            val t = t0 + k / 6.0
+            val ahead = start - closing * (t - t0)
+            if (ahead < 6.5) break
+            if (sc.update(t, w, h, listOf(car(at(ahead, side, shape = shape), label = label)), gps).isNotEmpty()) fired++
+        }
+        return fired
     }
 
     @Test
-    fun groundPointAndCandidates() {
-        val sc = ShoulderCars(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3)
-        val g = sc.groundPoint(at(4.0), aspect)!!
-        assertEquals(20.0, g[0], 1e-3)
-        assertEquals(4.0, g[1], 1e-3)
-        assertTrue(sc.isCandidate(car(at(4.0)), w, h))                  // beside the road on the right
-        assertFalse(sc.isCandidate(car(at(0.0)), w, h))                 // ahead in our lane
-        assertFalse(sc.isCandidate(car(at(-4.0)), w, h))                // the other side
-        assertFalse(sc.isCandidate(car(at(12.0)), w, h))                // too far out
-        assertFalse(sc.isCandidate(car(at(4.0), conf = 0.2f), w, h))
-        assertFalse(sc.isCandidate(car(at(4.0, bw = 0.02f, bh = 0.02f)), w, h))
-        assertFalse(sc.isCandidate(car(at(4.0), label = "person"), w, h))
-        val left = ShoulderCars(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3, driveSide = "left")
-        assertTrue(left.isCandidate(car(at(-4.0)), w, h))
-        assertFalse(left.isCandidate(car(at(4.0)), w, h))
+    fun groundPointOnAFlatRoad() {
+        val g = ShoulderCars().groundPoint(at(20.0, 4.0), aspect)!!
+        assertEquals(20.0, g.first, 1e-4)
+        assertEquals(4.0, g.second, 1e-4)
+        assertNull(ShoulderCars().groundPoint(BBox(0.5f, 0.4f, 0.1f, 0.1f), aspect))
+        assertEquals(4.0, ShoulderCars(driveSide = "left").groundPoint(at(20.0, -4.0), aspect)!!.second, 1e-4)
     }
 
     @Test
-    fun cameraSpeedFromTheRoadFit() {
-        val sc = ShoulderCars(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3)
-        assertNull(sc.cameraSpeed(aspect))
-        sc.tracker.lastRoad = doubleArrayOf(20.0 / (fy * 1.3), -10.0, 0.0, 0.0)
-        assertEquals(20.0, sc.cameraSpeed(aspect)!!, 1e-9)
+    fun aCarStandingOnTheShoulderWhileWeDriveFast() {
+        val sc = ShoulderCars()
+        var first: Detection? = null
+        var fired = 0
+        for (k in 0 until 40) {
+            val t = k / 6.0
+            val ahead = 60.0 - 30.0 * t
+            if (ahead < 6.5) break
+            val out = sc.update(t, w, h, listOf(car(at(ahead, 4.0))))
+            if (out.isNotEmpty()) { fired++; if (first == null) first = out[0] }
+        }
+        assertTrue(fired >= 5)
+        assertEquals(ShoulderCars.LABEL, first!!.label)
+        assertEquals("scene", first!!.model)
+        val r = sc.lastTracks[0]
+        assertTrue(r.standing)
+        assertEquals(30.0, r.closing, 0.5)
+        assertEquals(30.0, r.growth, 1.0)
     }
 
-    private fun gate(speeds: List<Double?>, cfg: ShoulderConfig = ShoulderConfig()): ShoulderCars {
-        val sc = ShoulderCars(cfg)
-        val img = RgbImage(w, h, IntArray(w * h))
-        speeds.forEachIndexed { k, v -> sc.update(k * 0.5, img, emptyList(), "moving", v, v != null) }
+    @Test
+    fun slowClosingIsACarDrivingOurWayOrTownDriving() {
+        assertEquals(0, drive(ShoulderCars(), 12.0))
+        assertEquals(0, drive(ShoulderCars(), 22.0))
+        assertEquals(0, drive(ShoulderCars(), -3.0, start = 20.0))
+    }
+
+    @Test
+    fun onlyBesideTheRoadOnOurSide() {
+        assertEquals(0, drive(ShoulderCars(), 30.0, side = 0.0))
+        assertEquals(0, drive(ShoulderCars(), 30.0, side = -4.0))
+        assertEquals(0, drive(ShoulderCars(), 30.0, side = 12.0))
+        assertTrue(drive(ShoulderCars(driveSide = "left"), 30.0, side = -4.0) >= 5)
+    }
+
+    @Test
+    fun aVehicleSeenFromTheSideIsNotOnTheShoulder() {
+        assertEquals(0, drive(ShoulderCars(), 30.0, shape = 3.0))
+        assertTrue(drive(ShoulderCars(), 30.0, label = "truck") >= 5)
+        assertEquals(0, drive(ShoulderCars(), 30.0, label = "person"))
+    }
+
+    @Test
+    fun smallFaintAndHoodBoxesAreLeftOut() {
+        val faint = ShoulderCars().also { it.update(0.0, w, h, listOf(car(at(20.0, 4.0), conf = 0.2f))) }
+        assertTrue(faint.lastTracks.isEmpty())
+        val tiny = ShoulderCars().also { it.update(0.0, w, h, listOf(car(at(20.0, 4.0, height = 0.02)))) }
+        assertTrue(tiny.lastTracks.isEmpty())
+        val ok = ShoulderCars().also { it.update(0.0, w, h, listOf(car(at(20.0, 4.0)))) }
+        assertEquals(1, ok.lastTracks.size)
+        val low = car(at(7.0, 2.0))                                     // bottom edge at 0.74
+        assertTrue(ShoulderCars().also { it.update(0.0, w, h, listOf(low), hoodFrac = 0.3) }.lastTracks.isEmpty())
+        assertEquals(1, ShoulderCars().also { it.update(0.0, w, h, listOf(low)) }.lastTracks.size)
+    }
+
+    @Test
+    fun shortTracksDoNotCount() {
+        assertEquals(0, drive(ShoulderCars(ShoulderConfig(minSpanS = 1.0)), 30.0, n = 5))
+    }
+
+    @Test
+    fun twoCarsKeepTheirOwnTracks() {
+        val sc = ShoulderCars()
+        var hits = 0
+        for (k in 0 until 30) {
+            val t = k / 6.0
+            val merging = at(30.0 - 3.0 * t, 3.0)
+            val dets = mutableListOf(car(merging))
+            if (60.0 - 30.0 * t > 6.5) dets.add(car(at(60.0 - 30.0 * t, 4.0)))
+            val out = sc.update(t, w, h, dets)
+            assertTrue(out.all { abs(it.bbox.cx - merging.cx) > 1e-6 })
+            hits += out.size
+        }
+        assertTrue(hits >= 5)
+    }
+
+    private fun gpsRun(speeds: List<Double>, dt: Double = 0.5): ShoulderCars {
+        val sc = ShoulderCars()
+        for ((k, v) in speeds.withIndex()) sc.update(k * dt, w, h, emptyList(), v)
         return sc
     }
 
     @Test
     fun fastRoadNeedsSustainedGpsSpeed() {
-        assertTrue(gate(List(32) { 20.0 }).highway)                      // 16 s at 72 km/h
-        assertFalse(gate(List(10) { 20.0 }).highway)                     // 5 s is too short
-        assertFalse(gate(List(32) { 10.0 }).highway)                     // 36 km/h: town
-        assertFalse(gate(List(20) { 20.0 } + List(12) { 8.0 }).highway)  // slowing down for a junction
-        assertTrue(gate(List(28) { 20.0 } + List(4) { 12.0 }).highway)   // one slow patch is fine
-        assertFalse(gate(List(40) { null }, ShoulderConfig(cameraSpeed = false)).highway)
+        assertTrue(gpsRun(List(32) { 28.0 }).highway)
+        assertFalse(gpsRun(List(10) { 28.0 }).highway)
+        assertFalse(gpsRun(List(32) { 22.0 }).highway)
+        assertFalse(gpsRun(List(20) { 28.0 } + List(12) { 8.0 }).highway)
+        assertTrue(gpsRun(List(29) { 28.0 } + List(3) { 12.0 }).highway)
     }
 
-    // ---------------------------------------------------------------- synthetic drive, as in PoliceMotionTest
-    private fun texture(seed: Long, tw: Int, th: Int): FloatArray {
-        val rng = Random(seed)
-        val bw = tw / 4 + 2
-        val bh = th / 4 + 2
-        val blocks = FloatArray(bw * bh) { rng.nextInt(256).toFloat() }
-        return FloatArray(tw * th) { i ->
-            val x = (i % tw) / 4.0
-            val y = (i / tw) / 4.0
-            val x0 = floor(x).toInt(); val y0 = floor(y).toInt()
-            val fx = x - x0; val fy = y - y0
-            val a = blocks[y0 * bw + x0] * (1 - fx) + blocks[y0 * bw + x0 + 1] * fx
-            val b = blocks[(y0 + 1) * bw + x0] * (1 - fx) + blocks[(y0 + 1) * bw + x0 + 1] * fx
-            (a * (1 - fy) + b * fy).toFloat()
-        }
+    @Test
+    fun withGpsTheClosingSpeedMustMatchIt() {
+        fun run(gps: Double, closing: Double) = drive(gpsRun(List(32) { gps }), closing, gps = gps, t0 = 16.0)
+        assertTrue(run(30.0, 30.0) >= 5)
+        assertEquals(0, run(30.0, 44.0))
+        assertEquals(0, run(40.0, 26.0))
+        assertTrue(run(27.0, 21.0) >= 5)
+        assertEquals(0, drive(ShoulderCars(), 21.0))
+        assertEquals(0, drive(ShoulderCars(), 30.0, gps = 30.0))
     }
 
-    private fun render(world: FloatArray, s: Double, tx: Double, ty: Double): FloatArray {
-        val img = GreyImage(w, h, world)
-        return FloatArray(w * h) { i -> img.sample(((i % w) - tx) / s, ((i / w) - ty) / s).toFloat() }
-    }
-
-    private fun toRgb(g: FloatArray): RgbImage = RgbImage(w, h, IntArray(w * h) {
-        val v = Math.rint(g[it].toDouble()).toInt().coerceIn(0, 255)
-        RgbImage.pack(v, v, v)
-    })
-
-    // the synthetic world zooms uniformly, a wall rather than a road, so the tracker's horizon check is off
-    private fun shoulder(cfg: ShoulderConfig) = ShoulderCars(cfg, horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.5,
-        tracker = StandingTracker(MotionConfig(horizonTol = 0.0)))
-
-    private fun drive(sc: ShoulderCars, carStatic: Boolean, frames: Int = 8, gps: Double? = null): List<List<Detection>> {
-        val world = texture(1, w, h)
-        val patch = texture(2, 60, 40)
-        val box0 = BBox(0.69f, 0.58f, 60f / w, 40f / h)       // 14 m ahead, 3.7 m to the right
-        val x0 = (box0.cx * w - 30).toInt()
-        val y0 = (box0.cy * h - 20).toInt()
-        if (carStatic) for (y in 0 until 40) for (x in 0 until 60) world[(y0 + y) * w + x0 + x] = patch[y * 60 + x]
-        val out = ArrayList<List<Detection>>()
-        var s = 1.0; var tx = 0.0; var ty = 0.0
-        val scale = 1.03
-        for (k in 0 until frames) {
-            if (k > 0) {
-                s *= scale
-                tx = scale * tx + (1 - scale) * w / 2.0
-                ty = scale * ty + (1 - scale) * h / 2.0
+    @Test
+    fun theTwoClosingSpeedsMustAgree() {
+        fun run(grow: Double): Int {
+            val sc = ShoulderCars()
+            var n = 0
+            for (k in 0 until 40) {
+                val t = k / 6.0
+                val ahead = 60.0 - 30.0 * t
+                if (ahead < 6.5) break
+                val hgt = at(ahead, 4.0).h.toDouble() * Math.pow(60.0 / ahead, grow)
+                if (sc.update(t, w, h, listOf(car(at(ahead, 4.0, height = hgt)))).isNotEmpty()) n++
             }
-            val g = render(world, s, tx, ty)
-            val box = if (carStatic) {
-                BBox(((s * box0.cx * w + tx) / w).toFloat(), ((s * box0.cy * h + ty) / h).toFloat(),
-                    (box0.w * s).toFloat(), (box0.h * s).toFloat())
-            } else {
-                for (y in 0 until 40) for (x in 0 until 60) g[(y0 + y) * w + x0 + x] = patch[y * 60 + x]
-                box0
-            }
-            out.add(sc.update(0.2 * k, toRgb(g), listOf(car(box)), "moving", gps, gps != null))
+            return n
         }
-        return out
+        assertTrue(run(0.0) >= 5)
+        assertEquals(0, run(0.5))
     }
 
     @Test
-    fun standingCarBesideTheRoadIsMarked() {
-        val outs = drive(shoulder(ShoulderConfig(requireHighway = false)), carStatic = true)
-        assertTrue(outs[0].isEmpty() && outs[1].isEmpty())               // pending until three measurements
-        assertTrue(outs.drop(4).all { it.size == 1 && it[0].label == ShoulderCars.LABEL })
-    }
-
-    @Test
-    fun carDrivingBesideUsIsNotMarked() {
-        assertTrue(drive(shoulder(ShoulderConfig(requireHighway = false)), carStatic = false).all { it.isEmpty() })
-    }
-
-    @Test
-    fun nothingInTown() {
-        // the same standing car at 30 km/h on GPS: every kerb in town looks like this
-        assertTrue(drive(shoulder(ShoulderConfig()), carStatic = true, gps = 8.0).all { it.isEmpty() })
-    }
-
-    @Test
-    fun otherSideFromTheGroundPoint() {
-        val sa = SceneAnalyzer(SceneConfig(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3))
-        assertTrue(sa.otherSide(at(-5.0, 25.0), aspect))                // oncoming lane, 25 m ahead
-        assertFalse(sa.otherSide(at(-1.0, 25.0), aspect))               // ahead in our lane
-        assertFalse(sa.otherSide(at(4.0, 25.0), aspect))                // our side
-        assertFalse(sa.otherSide(BBox(0.1f, 0.3f, 0.05f, 0.05f), aspect))  // above the horizon
-        val lht = SceneAnalyzer(SceneConfig(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3, driveSide = "left"))
-        assertTrue(lht.otherSide(at(5.0, 25.0), aspect))
-        assertFalse(lht.otherSide(at(-5.0, 25.0), aspect))
-    }
-
-    @Test
-    fun sceneAnalyzerRunsItOnlyWhenAsked() {
+    fun offByDefaultAndReportedThroughTheSceneLayer() {
         val img = RgbImage(w, h, IntArray(w * h))
-        val off = SceneAnalyzer(SceneConfig())
-        assertNull(off.shoulder)
-        assertTrue(off.shoulderCars(0.0, img, emptyList()).isEmpty())
-        val on = SceneAnalyzer(SceneConfig(shoulderCars = true))
-        for (k in 0 until 32) {
-            on.ego.setGpsSpeed(20.0, k * 0.5)
-            on.update(k * 0.5, img, emptyList())
-            on.shoulderCars(k * 0.5, img, emptyList())
+        assertNull(SceneAnalyzer(SceneConfig()).shoulder)
+        assertTrue(SceneAnalyzer(SceneConfig()).shoulderCars(0.0, img, listOf(car(at(20.0, 4.0)))).isEmpty())
+        val scene = SceneAnalyzer(SceneConfig(shoulderCars = true))
+        var now = 0.0
+        val rm = ReportManager(ReportConfig(), "phone") { now }
+        val events = mutableListOf<HazardEvent>()
+        for (k in 0 until 11) {
+            now = k / 6.0
+            events += rm.update(scene.shoulderCars(now, img, listOf(car(at(60.0 - 30.0 * now, 4.0)))))
         }
-        assertEquals(true, on.state["fast_road"])
-        assertEquals(20.0, on.state["speed"])
+        assertEquals(listOf("HAZARD_SHOULDER_CAR_STOPPED"), events.map { it.hazardType })
     }
 }

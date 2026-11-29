@@ -456,7 +456,7 @@ object Flow {
 }
 
 /**
- * The grey pyramid of the latest frame, for every tracker that looks at it (police gate, shoulder cars): one
+ * The grey pyramid of the latest frame, for every tracker that looks at it (the police gate): one
  * entry, keyed on the image object, its frame time and the size, so an image changed in place under a new time
  * is read again.
  */
@@ -758,7 +758,7 @@ open class StandingTracker(val cfg: MotionConfig = MotionConfig()) {
 /** Relabels the police boxes of cars not read as standing (police_vehicle_pending / _moving). */
 /**
  * With the camera's horizontal field of view ([hfovDeg]) and mount height it also keeps our speed (the GPS speed
- * when given, else from the road fit as in ShoulderCars), which decides whether trackVehicles applies; without a
+ * when given, else from the road fit), which decides whether trackVehicles applies; without a
  * field of view it always does (as motion.py).
  */
 class PoliceMotion(cfg: MotionConfig = MotionConfig(), val hfovDeg: Double? = null, val camHeightM: Double = 1.3) :

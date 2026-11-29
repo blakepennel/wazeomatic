@@ -140,7 +140,7 @@ class Pipeline(
             if (w == null && r == null) null else SceneClassifiers(listOf(w, r))
         }
         notes.add(scene?.let { s -> "scene " + (s.cfg.enabled.joinToString(",").ifEmpty { "lights only" }) +
-            (if (s.cfg.policeOtherSide) " +police other side" else "") + (if (s.cfg.driveSide == "left") " (left-hand traffic)" else "") }
+            (if (s.cfg.policeOtherSide) " +police other side" else "") + (if (s.cfg.shoulderCars) " +car on shoulder" else "") + (if (s.cfg.driveSide == "left") " (left-hand traffic)" else "") }
             ?: "scene off")
         modelStatus = if (list.isEmpty()) "model missing" else notes.joinToString(" | ")
         Log.i(TAG, "models: $modelStatus")
@@ -241,7 +241,7 @@ class Pipeline(
         val tR = System.nanoTime()
         lat["hood"] = (tR - now) / 1e6
         val s = scene
-        val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed, s?.shoulder?.speed))
+        val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed))
         if (hasModel) feed(dets, idx, ego)
         lat["report"] = (System.nanoTime() - tR) / 1e6
         PipelineBus.postFrame(FrameResult(frame, dets, lat, fps, idx))

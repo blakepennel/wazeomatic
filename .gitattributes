@@ -1,6 +1,7 @@
 * text=auto
 *.png binary
 *.jpg binary
+*.gif binary
 *.jar binary
 *.onnx binary
 *.mp4 binary

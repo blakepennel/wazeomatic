@@ -104,6 +104,16 @@ def test_unmapped_labels_ignored():
     assert rm.update([det("toothbrush"), det("car")]) == []
 
 
+def test_a_vehicle_alone_is_never_reported():
+    # ReportManagerTest.aVehicleAloneIsNeverReported: a car, truck or bus becomes Car on shoulder only through
+    # shoulder.ShoulderCars, whose label is the one mapped
+    rm, _ = make(window=10, min_hits=1)
+    box = (0.8, 0.66, 0.09, 0.11)
+    assert [e for _ in range(5) for e in rm.update([det("car", 0.9, box), det("truck", 0.9, box)])] == []
+    rule = Detection("scene_car_on_shoulder", 0.8, box, model="scene")
+    assert [e.hazard_type for e in rm.update([rule])] == ["HAZARD_SHOULDER_CAR_STOPPED"]
+
+
 def test_event_json_and_intent_extras():
     rm, _ = make(window=10, min_hits=1)
     ev = rm.update([det("cone", 0.77)])[0]

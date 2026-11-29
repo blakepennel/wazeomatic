@@ -67,11 +67,21 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --ez stop true
 ### Using the app
 
 The main screen (dark Material 3, laid out for portrait and for a landscape car mount) shows the analysed
-frames with their boxes, a state pill (stopped / starting / running / stalled / problem), the frame rate,
-the last report, the model and health line from the service (warnings in amber; tap it to expand) and the
-reports of this session. The big button starts and stops the detector. The amber **Dry run** button in the
-top bar switches dry run on in one tap; switching it off (real Waze reports) asks first and turns the
-button red (**LIVE**). Changing the source, the clip or dry run while the detector runs restarts it.
+frames with their boxes (hazard model in orange, police cars in blue, other COCO objects in teal), a state
+pill (stopped, starting, running, listening, clip ended, stalled or problem), the frame rate, the last
+report, a **Status** card and the reports of this session. The Status
+card sorts the service's status line: what needs a hand first, in amber (the camera refused, a clip that
+cannot be played, a missing model, battery restricted, counts with a send error), then what the run is doing,
+one item a line (the clip, the dark pause, Waze alerts ahead, the counts, ego motion), or `nothing qualified yet` while a run
+looks for hazards and none has qualified. The models and the setup follow under **Models and setup**, two
+lines until **Show all**. In the problem state the picture names the problem and what to do instead of a
+stale frame, for example "Camera not allowed" with "Tap App info and allow the camera; detection then
+starts": the camera hint's **App info** button opens the screen, and a run whose camera was allowed there
+starts detecting when you come back. The big button starts and stops the detector; so does **Stop** in the
+notification, whose title reads "Wazeomatic is not detecting", followed by the reason, while the run cannot
+detect. The amber **Dry run** button in the top bar switches dry run on in one tap; switching it off
+(real Waze reports) asks first and turns the button red (**LIVE**). Changing the source, the clip or dry
+run while the detector runs restarts it.
 
 The **Video** source shows the selected clip. **Choose** lists the clips in the app's files folder
 (thumbnail, size, length; a clip can be deleted there) and **Add a clip from the phone** opens the system
@@ -117,8 +127,6 @@ extras again (no second `dry_run false` or autostart).
 | `conf` | 0.40 | report min confidence (detector box threshold is min(`det_conf`, conf), `det_conf` 0.35 by default; the desktop resolves `--conf` and `--report-conf` the same way) |
 | `cooldown` / `global_cooldown` | 60 / 60 | seconds per hazard type / between any two events; the second matches the macro, which files at most one report a minute, so a held-back hazard is counted here (`heldBack`) instead of vanishing there |
 | `min_hits` / `window` | 3 / 10 | persistence rule; Police needs 2 hits whatever `min_hits` says (`DEFAULT_MIN_HITS_BY_HAZARD` in `ReportManager.kt`) |
-| `shoulder_cars` | false | Hazard > Car on shoulder: a car, truck or bus standing beside the road on our side while we drive above 50 km/h (`ShoulderCars.kt`) |
-| `shoulder_camera_speed` | true | without a GPS speed, the camera's own speed estimate may open the 50 km/h condition (it reads about 0.87 of the true speed) |
 | `class_map` | "" | extra mappings for testing, e.g. `car=HAZARD_ON_ROAD_OBJECT` |
 | `zoom_crop` | true | two-pass zoom (on by default since the 2026-11-06 evaluation: +6 points of event recall, no false events on the clips with the adaptive hood zone): `--ez zoom_crop true` = default crop `0.25,0.35,0.75,0.75`, `--es zoom_crop x1,y1,x2,y2` = that region (frame fractions); empty or malformed = off |
 | `rect_input` | true | a model exported with an open input shape (`export_onnx.py --dynamic`, bundled by default when present) runs at the frame's own aspect: 640x384 for a 16:9 frame and 640x288 for the zoom crop instead of 640x640, the same pixels without the grey bands (`--rect` on the desktop). No effect on a square export |
@@ -143,15 +151,22 @@ extras again (no second `dry_run false` or autostart).
 | `tcp` / `tcp_port` | false / 8765 | JSON-lines listener next to the camera or video source (the `tcp` source always listens). Every event goes through the app's Report Manager, so it shares the one-report-a-minute budget, and every line gets an answer (`ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed`, `ok send_error` or `error <reason>`). It is counted like the camera's own, in the status line and the drive log (`"via":"tcp"`); the light guard does not hold it. Serves local addresses only, at most 4 connections, lines up to 4096 bytes ([docs/raspberry-pi.md](../../docs/raspberry-pi.md#security)); it listens on every interface, and a carrier's private network counts as local, so set `tcp_token` when the listener is on over mobile data. Older builds stored `tcp` as on, so an upgrade from one switches the listener off once (`settings_version`) |
 | `tcp_token` | "" | shared token the events must carry in a `token` field (no spaces, at least 8 characters); a missing or wrong one gets `error token`. Empty accepts any sender on the local network (`--es tcp_token "''"` turns the token off: from PowerShell a bare `""` never reaches the phone); a launch whose `tcp_token` breaks the rule is refused as a whole with a message (and a logcat warning): nothing is imported, saved or started, though a `stop` extra still stops, as `wazeomatic.tcp_listener --token` refuses to start. Sent in clear text: it keeps other devices out, not someone reading the traffic |
 | `waze_reader` | true | before an event is sent, ask the Waze reader whether Waze already shows that report nearby; if so it is counted as a confirmation and not sent (same rule as `waze=` in `wazeomatic/report_manager.py`). Needs the accessibility service below |
-| `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic, shoulder reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
+| `waze_pins_s` | 3 | Android 11 and later: during a run, while real Waze is the active window and the screen is on, a screenshot of the whole screen this often (seconds) is searched for report pins and dropped (Waze reader below; `--waze-pins` on the desktop). 0 = off; a value under 1 counts as 1 (the platform refuses two screenshots less than about a second apart), at most 60; a value that is not a finite number is ignored |
+| `waze_pin_skip` | false | a map pin whose colour names its category counts as already reported, like an alert card (`--waze-pin-skip`). Off because a pin has no distance and no pin colour stands for a hazard type yet (`WazeVision.PIN_KEY` is empty) |
+| `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light and Traffic are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
 | `vehicle_classifier` / `vehicle_crops` | true / 4 | second stage on the COCO car / truck / bus boxes (needs `vehicle_cls.onnx` and the COCO model): police, ambulance, fire engine (`--no-vehicle` / `--vehicle-crops` on the desktop) |
 | `weather` | true | weather (whole frame) and road-surface (patch of road ahead) classifiers, twice a second (`--no-weather`) |
 | `scene_features` | traffic,crash,lanes,signals,weather | scene rules to run, a comma list like `--scene-features`; `none` switches the scene layer off (`--no-scene`), an empty list keeps only ego motion and the emergency-light check |
 | `police_other_side` | false | a police car far on the opposite side becomes Police > Other side (`--police-other-side`) |
+| `shoulder_cars` | false | Car on shoulder: a car, truck or bus standing beside a highway (`--shoulder-cars`; best with `use_gps_speed` on and `camera_geometry` measured; docs/waze-coverage.md, Car on shoulder) |
 | `police_stopped_only` | true | Police only for a police car read as standing still (`PoliceMotion`, optical flow); false reports moving ones too (`--police-any-motion`) |
 | `drive_side` | right | `left` mirrors the side rules for left-hand traffic (`--drive-side`) |
 | `camera_geometry` | 70,1.3,0.5 | horizontal field of view (degrees), mount height (metres) and horizon row (fraction of the height) for the flat-road camera model of the blocked-lane rule and a top-view road-surface model (`--camera-geometry`); a malformed value falls back to the default |
 | `use_gps_speed` | false | camera source: feed the GPS speed into the stopped / moving estimate. Only with this on does the app ask for location; the speed is used on the phone and no position is stored or sent |
+
+The first Car on shoulder rule was removed with its settings `shoulder_cars` and `shoulder_camera_speed`;
+an upgrade from a build of that time drops their stored values once (`settings_version` 2, `Settings.migrate`),
+so the new rule's `shoulder_cars` starts off.
 
 ## Second stage and scene layer
 
@@ -173,13 +188,32 @@ cooldowns of `SCENE_COOLDOWNS` in `wazeomatic/scene.py` (e.g. 900 s for heavy tr
 
 ## Waze reader (read only)
 
-`WazeWatcherService` is an accessibility service that only reads the screen of `com.waze` and
-`com.wazeomatic.mockwaze` (window content, no gestures, no key events, at most two reads a second)
-and never taps or changes anything. It parses the alert cards with `WazeText.kt` (the Kotlin twin of
-`wazeomatic/waze_reader.py`) into a process-wide `WazeAlerts` (TTL 120 s, 1200 m). Switch it on under
+`WazeWatcherService` is an accessibility service that reads the window content of `com.waze` and
+`com.wazeomatic.mockwaze` only (no gestures, no key events, at most two reads a second) and never taps or
+changes anything. During a run it also takes screenshots, and a screenshot holds the whole screen (below).
+It parses the alert cards with `WazeText.kt` (the Kotlin twin of `wazeomatic/waze_reader.py`) into a
+process-wide `WazeAlerts` (TTL 120 s, 1200 m). Switch it on under
 Settings > Accessibility > "Wazeomatic Waze reader"; the app shows a hint while it is off. The status
 line shows what Waze has ahead and how many events were confirmed instead of sent ("held back ... on Waze"). Logcat tag
 `WazeomaticWaze`: `WAZE_ALERT {json}` per new alert, `CONFIRMED {json}` per suppressed event.
+
+Report pins are drawn on Waze's map and are not in the window tree. On Android 11 and later, during a
+detector run, the service also takes a screenshot every `waze_pins_s` while real Waze (not the mock) is the
+active window and the screen is on (`android:canTakeScreenshot` in `res/xml/waze_watcher.xml`). A screenshot
+holds the whole screen, not only Waze: the status bar, a heads-up notification, an app beside Waze in split
+screen and any overlay are in it. The service searches a half-size copy for pins with `WazeVision.kt` (the
+twin of `wazeomatic/waze_vision.py`) and drops it: the buffer is closed, the bitmaps are recycled and nothing
+is written to storage. Radii scale with the screen's short side, so a landscape screenshot is searched like a
+portrait one. A pin not in the previous screenshot is logged as
+`WAZE_PIN {json}` (centre and radius in screen pixels, colour family and median HSV, category if the colour
+is confirmed, the icon of a yellow disc) and as a `waze_pin` record in the run's drive log. Each
+screenshot adds a debug line `WAZE_SHOT {json}` with its capture, copy and search times. On the N10, on a still
+night map, a screenshot every 3 s costs about 4 % of one core ([docs/waze-coverage.md](../../docs/waze-coverage.md#reading-waze-before-reporting)).
+Waze's own marker for a saved place is found too: on the N10 the Work marker was logged as an orange closure
+pin. Android 10 and older find no pins.
+On the N10, switching the service on a second or two after `adb install -r` bound it with the previous
+build's service settings: `adb shell dumpsys accessibility` listed it with `capabilities=1` (no screenshot
+right; 129 with it) and it got no events at all. Switching it off and on again fixed it.
 
 Debug builds also accept a test broadcast that feeds synthetic frames into the running pipeline
 (release builds do not register it):

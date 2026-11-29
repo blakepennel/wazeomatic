@@ -50,7 +50,7 @@ def test_odometer_takes_gps_then_camera_then_nothing():
     assert (r.speed_source, r.odometer_m) == ("camera", 33.0)
     r = o.update(4.75, camera=(8.0, None))
     assert (r.speed_mps, r.gaps) == (None, 2)
-    r = o.update(5.0, camera=(None, 7.0))                    # the shoulder rule's sample counts the same way
+    r = o.update(5.0, camera=(None, 7.0))                    # a second source's sample counts the same way
     assert (r.speed_mps, r.speed_source, r.odometer_m) == (7.0, "camera", 34.75)
     assert o.known_s == 4.25 and o.total_s == 5.0
     assert o.update(5.5, gps_mps=-0.25).speed_mps == 0.0     # GPS noise at a standstill
@@ -217,6 +217,21 @@ def test_drive_log_lines(tmp_path):
     assert len(read_log(log.path)) == 4
 
 
+def test_a_waze_pin_line(tmp_path):
+    # twin of aWazePinLine: a pin the reader found, in screen pixels; drive_report reads past it
+    from wazeomatic.waze_vision import Pin
+    log = DriveLog(tmp_path / "d.jsonl", source="camera", dry_run=True, clock=lambda: 100.0)
+    log.waze_pin(Pin(301, 901, 46, "yellow", (24, 255, 255), "hazard", 1.0, {"icon": "dark"}), 1080, 2400)
+    log.summary("stopped", 10)
+    log.close()
+    log.waze_pin(Pin(1, 1, 40, "orange", (9, 194, 250)), 1080, 2400)        # after close: dropped
+    recs = read_log(log.path)
+    assert recs[1] == {"record": "waze_pin", "ts": 100.0, "kind": "hazard", "fill": "yellow", "icon": "dark",
+                       "x": 301, "y": 901, "r": 46, "w": 1080, "h": 2400}
+    assert [r["record"] for r in recs] == ["start", "waze_pin", "summary"]
+    assert dr.rows(dr.load_runs([log.path])[0]) == [] and dr.main([str(log.path)]) == 0
+
+
 def test_a_drive_log_folder_need_not_exist(tmp_path):
     started = 1764331503.0
     name = drive_log_name(started)
@@ -288,7 +303,7 @@ def test_a_late_event_after_close_is_neither_written_nor_counted(tmp_path):
 def test_a_position_is_never_written(tmp_path):
     # whatever the event holds (a sender over TCP may fill lat / lon): twin of aPositionIsNeverWritten
     log = DriveLog(tmp_path / "d.jsonl", source="tcp", dry_run=None)
-    ev = HazardEvent("POLICE", 0.9, source="pi", ts=5.0, lat=0.1234, lon=-0.5678)
+    ev = HazardEvent("POLICE", 0.9, source="pi", ts=5.0, lat=12.3456, lon=-45.6789)
     log.event(ev, "broadcast", via="tcp")
     log.event(ev, "held_back", "cooldown", via="tcp")
     log.close()
@@ -296,8 +311,8 @@ def test_a_position_is_never_written(tmp_path):
     assert len(events) == 2
     assert all(e["lat"] is None and e["lon"] is None and e["hazard_type"] == "POLICE" for e in events)
     text = log.path.read_text(encoding="utf-8")
-    assert "0.1234" not in text and "0.5678" not in text
-    assert ev.lat == 0.1234                       # the caller's event is left as it was
+    assert "12.34" not in text and "45.67" not in text
+    assert ev.lat == 12.3456                       # the caller's event is left as it was
 
 
 class _Script:

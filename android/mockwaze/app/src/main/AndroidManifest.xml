@@ -30,6 +30,22 @@
             android:label="Mock Waze settings"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
+        <!-- Share-sheet target that saves a shared file (a MacroDroid macro export) where adb
+             can pull it. Off by default so it is not offered in every share sheet; turned on
+             and off with the SET_TIMING broadcast, extra share_target true / false. -->
+        <activity
+            android:name=".SaveSharedFileActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Save to Mock Waze"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Holds the dynamically registered HAZARD_DETECTED receiver while auto macro is on.
              A manifest receiver would not work: since Android 8 implicit broadcasts are not
              delivered to manifest receivers. -->

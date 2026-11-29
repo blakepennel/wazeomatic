@@ -80,7 +80,7 @@ object Schema {
         "scene_lane_right" to "BLOCKED_LANE_RIGHT",
         "scene_dark_signal" to "HAZARD_ON_ROAD_TRAFFIC_LIGHT",
         "scene_car_on_shoulder" to "HAZARD_SHOULDER_CAR_STOPPED",
-        // car/truck/bus are not mapped: a vehicle becomes Car on shoulder only through ShoulderCars
+        // car/truck/bus are not mapped: a vehicle becomes Car on shoulder only through ShoulderCars (opt in)
     )
 }
 

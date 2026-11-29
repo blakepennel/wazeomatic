@@ -219,9 +219,7 @@ def add_scene_args(ap) -> None:
                     help="report police cars that drive too (by default only one read as standing still counts)")
     ap.add_argument("--shoulder-cars", "--stopped-vehicle", action="store_true",
                     help="report Hazard > Car on shoulder: a vehicle standing beside the road on our side while we "
-                         "drive above 50 km/h (wazeomatic/shoulder.py)")
-    ap.add_argument("--no-shoulder-camera-speed", action="store_true",
-                    help="with --shoulder-cars, only GPS speed opens the fast-road condition, not the camera's own")
+                         "drive at 90 km/h or more (wazeomatic/shoulder.py); needs --camera-geometry")
     ap.add_argument("--drive-side", default="right", choices=["right", "left"])
     ap.add_argument("--camera-geometry", metavar="HFOV,HEIGHT,HORIZON",
                     help="camera geometry for the blocked-lane rule: horizontal field of view in degrees, mount "
@@ -282,6 +280,5 @@ def build_second_stage(args):
                                           police_other_side=bool(getattr(args, "police_other_side", False)),
                                           police_stopped_only=not getattr(args, "police_any_motion", False),
                                           shoulder_cars=bool(getattr(args, "shoulder_cars", False)),
-                                          shoulder_camera_speed=not getattr(args, "no_shoulder_camera_speed", False),
                                           **geo))
     return vehicle, weather, scene

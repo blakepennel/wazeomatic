@@ -192,7 +192,7 @@ class _Track:
 
 class StandingTracker:
     """Follows a chosen set of vehicle boxes from frame to frame and reads each as pending, stopped or moving
-    (the method in the module docstring). ``PoliceMotion`` and ``shoulder.ShoulderCars`` use it."""
+    (the method in the module docstring). ``PoliceMotion`` uses it."""
 
     def __init__(self, cfg: MotionConfig | None = None):
         self.cfg = cfg or MotionConfig()
@@ -420,7 +420,7 @@ class PoliceMotion(StandingTracker):
     """Relabels the police boxes of cars not read as standing (``police_vehicle_pending`` / ``_moving``).
 
     With the camera's horizontal field of view (``hfov_deg``) and mount height it also keeps our speed (the GPS
-    speed when given, else from the road fit as in ``shoulder.py``), which decides whether ``track_vehicles``
+    speed when given, else from the road fit), which decides whether ``track_vehicles``
     applies; without a field of view it always does."""
 
     def __init__(self, cfg: MotionConfig | None = None, hfov_deg: Optional[float] = None,

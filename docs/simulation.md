@@ -5,12 +5,12 @@ We test without driving and without sending real Waze reports. There are three l
 | Level | What runs | Waze | Good for |
 |-------|-----------|------|----------|
 | Desktop simulator | `wazeomatic` on a PC with a dashcam clip | none | Model and Report Manager tuning, fast iteration |
-| Emulator suite | Detector app + MacroDroid + Mock Waze on an emulator | Mock Waze | End-to-end automation, repeatable |
+| Emulator suite | Detector app + Mock Waze on an emulator; Mock Waze's auto macro stands in for MacroDroid | Mock Waze | End-to-end automation, repeatable |
 | Real phone, dry-run | Detector app + MacroDroid + real Waze | real, never sent | Checking real menu labels and tap positions |
 
 ## Why real Waze cannot be used for automated tests
 
-Waze has no sandbox, test server or developer mode for reports. A report sent from the app is live and shown to other drivers, and repeated false reports can get an account rate-limited. So automation stops one tap before send on real Waze (dry-run), and anything that must actually "send" goes to the mock app.
+Waze has no sandbox, test server or developer mode for reports. A report sent from the app is live and shown to other drivers, and repeated false reports can get an account rate-limited. So on real Waze automation stops at the report menu (dry-run): a tile would open the confirm sheet, which sends by itself a few seconds later. Anything that has to go further, up to the confirm sheet or an actual "send", goes to the mock app.
 
 ## Desktop simulator
 
@@ -28,9 +28,9 @@ The models are not committed; build or export them first ([models/README.md](../
 | `--sink adb[:<serial>]` | Fire `am broadcast` on the connected device or emulator for each event. The broadcast carries `dry_run=true` by default; `--adb-live` sends `dry_run=false` (the macro may then file a real report if its own `DRY_RUN` is off too). `--adb-dry-run` is still accepted and changes nothing. `--adb-package` targets one app |
 | `--step 3` | Infer on every 3rd frame (30 fps clip -> 10 inferences/s, the phone's budget) |
 | `--conf`, `--report-conf`, `--min-hits`, `--window`, `--cooldown`, `--global-cooldown` | Detector and Report Manager thresholds. Defaults: detector 0.35, report floor 0.40, and the detector threshold is never above the report floor (the lower of `--conf` and `--report-conf` is used, as the phone does with `det_conf` and `conf`; `tools/eval_events.py` too), 3 hits in 10 frames (2 for Police: `DEFAULT_MIN_HITS_BY_HAZARD`), 60 s per hazard type, 60 s between any two events (the macro files at most one report a minute). The phone app ships the same values |
-| `--shoulder-cars` | Report Hazard > Car on shoulder: a vehicle standing beside the road on our side while we drive above 50 km/h (`wazeomatic/shoulder.py`; `--no-shoulder-camera-speed` leaves the speed to GPS) |
 | `--vehicle-model`, `--no-vehicle`, `--vehicle-crops 4` | Second stage on the largest COCO car / truck / bus boxes: police, ambulance, fire engine (`models/vehicle_cls.onnx`, averaged with an optional `models/vehicle_cls2.onnx` when present; a comma list in `--vehicle-model` averages any set) |
 | `--weather-model`, `--surface-model`, `--no-weather`, `--no-scene`, `--scene-features` | Whole-frame weather and road-surface classifiers and the scene rules on top of them (traffic, crash, blocked lane, dark signal, fog, flood, ice, unplowed, slippery); `--scene-features` limits the rules to a comma-separated list |
+| `--shoulder-cars` | Report a car, truck or bus standing beside a highway as Car on shoulder (off by default; needs `--camera-geometry` measured for the clip) |
 | `--police-other-side`, `--drive-side right` | Report a police car far on the opposite side as Police > Other side; which side of the road traffic drives on |
 | `--camera-geometry 70,1.3,0.5` | Camera geometry for the blocked-lane rule: horizontal field of view in degrees, mount height in metres, horizon row as a fraction of the frame height. The rule places each cone on the road with a flat-road camera model, so a camera mounted much higher or lower, or a wide-angle lens, needs its own values (the Argoverse clips use `47.2,1.44,0.53`). A top-view road-surface model (RoadSaW classes) uses the same values to warp the road 15 m ahead to a bird's-eye patch; on the phone the setting is `camera_geometry` |
 | `--camera-sim [--sim-res 1280x720]` | Camera-style degradation, see below |
@@ -39,7 +39,7 @@ The models are not committed; build or export them first ([models/README.md](../
 | `--class-conf pothole=0.5,cone=0.4` | Per-label confidence floor applied after fusion (detector side); `--report-class-conf` does the same for the Report Manager's hit threshold (default `pothole=0.55,police_vehicle=0.85,worker=0.6,debris=0.5`, the same floors the phone app ships with; an empty string means no floors). The higher of the floor and `--report-conf` applies, so a floor can only raise the bar |
 | `--track-iou 0.3 [--track-grow 1.5]` | Spatial tracking in the Report Manager: the hits behind a report must come from boxes that overlap (or sit within 1.5 box sizes) frame to frame, so three unrelated flickers in three corners no longer add up to a report |
 | `--hood-frac 0.10`, `--no-auto-hood` | Minimum hood / dashboard zone, and the switch for learning a larger one from the video: the dashboard keeps sharp edges in a running average of the frames while the road blurs away (`wazeomatic/hood.py`); on both test clips this finds a 22 % dashboard, and the fixed 10 % zone let an air vent at 82 % of the height through as a pothole once the zoom pass added hits. Police, ambulance and fire boxes are dropped only when they lie wholly inside the zone: a police car close beside us reaches the bottom of the frame |
-| `--no-light-guard` | Report in the dark too. By default the light guard (`wazeomatic/light_guard.py`, the phone's `light_guard` setting) holds back Pothole, Crash, Broken traffic light, Traffic and Car on shoulder while the upper part of the picture is dark (median luma under 40, smoothed over 2 s, held 3 s; light again above 55); the held reports are counted under `dark` in `held_back_by_reason`, and `dark_frames` in the stats says how much of the run was dark. `tools/eval_events.py` and `tools/eval_vehicle.py clips` apply the same guard and take the same flag. Why these types: [waze-coverage.md](waze-coverage.md#night-and-bad-weather) |
+| `--no-light-guard` | Report in the dark too. By default the light guard (`wazeomatic/light_guard.py`, the phone's `light_guard` setting) holds back Pothole, Crash, Broken traffic light and Traffic while the upper part of the picture is dark (median luma under 40, smoothed over 2 s, held 3 s; light again above 55); the held reports are counted under `dark` in `held_back_by_reason`, and `dark_frames` in the stats says how much of the run was dark. `tools/eval_events.py` and `tools/eval_vehicle.py clips` apply the same guard and take the same flag. Why these types: [waze-coverage.md](waze-coverage.md#night-and-bad-weather) |
 | `--prefetch 2`, `--no-parallel` | Frame decoding (and CameraSim) on a background thread, two frames ahead; hazard and COCO models run side by side unless `--no-parallel` |
 | `0 --camera` | Live webcam / capture device instead of a file (`--max-frames` ends the run); see "Live camera without a webcam". On Linux a device path such as `/dev/video0` opens through V4L2 |
 | `--picamera` | The Raspberry Pi camera module through picamera2, instead of a SOURCE ([raspberry-pi.md](raspberry-pi.md)) |
@@ -103,7 +103,7 @@ The script writes an OBS profile and scene collection named `wazeomatic` (1280x7
 Details and scripts: [tools/emulator/README.md](../tools/emulator/README.md).
 
 - AVD: Pixel 9 Pro device profile, API 35 `google_apis` x86_64 system image, hardware acceleration through WHPX on Windows.
-- Installed: detector app, Mock Waze, MacroDroid (with the macro imported, `DRY_RUN` may be false here because Waze is not installed).
+- Installed: detector app and Mock Waze. MacroDroid is not installed: Mock Waze's auto macro (`AutoMacroService.kt`) receives the broadcast and taps its own report flow, and Stage A also rehearses the macro's taps by hand with `adb shell input tap`.
 - Video into the emulator, two options:
   1. **Video-source mode (deterministic):** `adb push` an MP4 to the emulator and select it in the detector app. Same frames every run; use this for automated assertions.
   2. **Camera mode through the virtual scene:** `start_emulator.ps1 -Poster <image or mp4>` puts the clip on the wall of the emulator's virtual scene, which the back camera looks at, so the CameraX path of the detector app runs for real (`--es source camera`). The emulator on Windows does not enumerate the OBS virtual camera (it is a DirectShow device, the emulator lists Media Foundation ones), so `-Webcam` only works with a real UVC webcam. Timing varies and the emulator needs a quiet host: with a GPU training run saturating the CPU it stalls to the point of system-UI ANRs, so run camera tests when nothing else is loading the machine.
@@ -113,16 +113,16 @@ Emulator latency is not representative of the phone; only use it for function.
 
 ## Mock Waze app
 
-`android/mockwaze` copies the parts of Waze the macro touches, styled after the 2024 Android app: the idle map (menu square, speedometer, "Where to?" bar, round report button), the "What do you see?" tile grid, the "Report a hazard" sheet with Hazard preselected and the Cancel / Report buttons, with the same labels, order and approximate positions. Like Waze it sends by itself a few seconds after the confirm sheet opens (`auto_send_ms`, default 5 s), so a macro that is too slow to tap Cancel on a dry run gets caught here instead of in the real app. Waze's icon artwork is not redistributable, so the tiles use hand-drawn look-alikes. It records each completed report and shows it on screen and in logcat. Because it is our app, the macro can run with `DRY_RUN` off against it and tests can check that the right item was chosen.
+`android/mockwaze` copies the parts of Waze the macro touches, styled after the 2024 Android app: the idle map (menu square, speedometer, "Where to?" bar, round report button), the "What do you see?" tile grid, the "Report a hazard" sheet with Hazard preselected and the Cancel / Report buttons, with the same labels, order and approximate positions. Like Waze it sends by itself a few seconds after the confirm sheet opens (`auto_send_ms`, default 5 s), so a macro that is too slow to tap Cancel gets caught here. On real Waze a dry run never gets that far: it closes the report menu before any tile ([pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics)), so the tiles, the waits and the Cancel step are only rehearsed here. Waze's icon artwork is not redistributable, so the tiles use hand-drawn look-alikes. It records each completed report and shows it on screen and in logcat. Because it is our app, the macro can run with `DRY_RUN` off against it and tests can check that the right item was chosen.
 
 When Waze changes its menu, update the mock app first, then the macro, then check on a real phone in dry-run.
 
 ## Dry-run on a real phone
 
 1. Set the MacroDroid global variable `DRY_RUN` to `true` and keep the detector app's dry-run setting on.
-2. Open Waze (parked, or as a passenger).
-3. Send a test event: `adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_CONSTRUCTION --es dry_run true`.
-4. Watch the macro open the report menu, select the item, take a screenshot and back out. Check the screenshot in the gallery shows the right item selected.
+2. Rehearse on the mock first: install `android/mockwaze`, import [android_setup/wazeomatic_mock.macro](../android_setup/wazeomatic_mock.macro) (or point a copy of the macro at the mock, see the [macro guide](../android_setup/macro_setup_guide.md)) and run `python tools/macro_selftest.py --check-mock`. Every type must reach the right confirm sheet in the mock and be cancelled; the script reads the mock's log and prints how long each step took.
+3. Then open Waze (parked, or as a passenger) and send a test event: `adb shell am broadcast -a com.wazeomatic.HAZARD_DETECTED --es hazard_type HAZARD_ON_ROAD_CONSTRUCTION --es dry_run true`.
+4. Watch the macro open the report menu and close it again with Back. It must not tap a tile: in Waze a tile opens the confirm sheet, which sends the report by itself a few seconds later.
 5. Repeat for each `hazard_type`; `python tools/macro_selftest.py` sends them one at a time, always with `dry_run=true`. Record the Waze version tested.
 
 Never turn `DRY_RUN` off while testing. See [pipeline-to-macro.md](pipeline-to-macro.md#dry_run-semantics). For a dry-run drive (settings, the parked rehearsal, what to record, reading the drive log afterwards) follow [dry-run-drive.md](dry-run-drive.md).

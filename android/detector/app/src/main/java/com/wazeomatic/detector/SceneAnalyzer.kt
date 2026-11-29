@@ -279,7 +279,6 @@ data class SceneConfig(
     val policeOtherSide: Boolean = false,
     val policeStoppedOnly: Boolean = true,  // Police only for a police car that stands (PoliceMotion)
     val shoulderCars: Boolean = false,      // Hazard > Car on shoulder (ShoulderCars), off by default like scene.py
-    val shoulderCameraSpeed: Boolean = true,
     // lanes
     val laneMinObjects: Int = 3,
     val laneWindowS: Double = 3.0,
@@ -316,13 +315,11 @@ class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
         PoliceMotion(MotionConfig(horizonY = cfg.horizonY, driveSide = cfg.driveSide), hfovDeg = cfg.hfovDeg,
             camHeightM = cfg.camHeightM) else null
     val shoulder: ShoulderCars? = if (cfg.shoulderCars)
-        ShoulderCars(ShoulderConfig(cameraSpeed = cfg.shoulderCameraSpeed), horizonY = cfg.horizonY,
-            hfovDeg = cfg.hfovDeg, camHeightM = cfg.camHeightM, driveSide = cfg.driveSide) else null
+        ShoulderCars(horizonY = cfg.horizonY, hfovDeg = cfg.hfovDeg, camHeightM = cfg.camHeightM,
+            driveSide = cfg.driveSide) else null
     init {
-        // both trackers follow the same frames: one grey pyramid a frame between them
-        val shared = PyramidCache()
-        motion?.pyramids = shared
-        shoulder?.tracker?.pyramids = shared
+        // the police tracker reads each frame's grey pyramid from one cache
+        motion?.pyramids = PyramidCache()
     }
 
     private class Sample(val t: Double, val ego: String, val vehicles: Int, val ahead: Boolean)
@@ -357,16 +354,10 @@ class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
         return m.update(t, img, dets, (state["ego"] as? String) ?: "moving", hoodFrac, gpsMps = ego.gpsSpeed(t))
     }
 
-    /** After [update]: scene_car_on_shoulder boxes ([ShoulderCars]), none when it is off. */
+    /** After [gatePolice]: scene_car_on_shoulder boxes ([ShoulderCars]), none when it is off. */
     fun shoulderCars(t: Double, img: RgbImage, dets: List<Detection>, hoodFrac: Double = 0.0): List<Detection> {
         val sc = shoulder ?: return emptyList()
-        val gps = ego.gpsSpeed(t)
-        val out = sc.update(t, img, dets, (state["ego"] as? String) ?: "moving", gps, gps != null, hoodFrac)
-        val st = LinkedHashMap(state)
-        st["fast_road"] = sc.highway
-        sc.speed?.let { st["speed"] = Math.round(it * 10) / 10.0 }
-        state = st
-        return out
+        return sc.update(t, img.width, img.height, dets, ego.gpsSpeed(t), hoodFrac)
     }
 
     /** The box meets the road at least otherSideM across the centre line from us (left in right-hand traffic). */

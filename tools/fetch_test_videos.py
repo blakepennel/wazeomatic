@@ -5,6 +5,7 @@ Requires ffmpeg on PATH (or set FFMPEG env var).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -38,7 +39,9 @@ def download_file(url: str, dest: Path) -> None:
     tmp.replace(dest)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    # no options yet, but --help must print this instead of starting a download
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     ffmpeg = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
     for name, (url, page) in CLIPS.items():

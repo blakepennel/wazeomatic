@@ -101,8 +101,10 @@ class AutoMacroService : Service() {
 /** Manifest receiver for SET_TIMING sent with an explicit package (-p com.wazeomatic.mockwaze). */
 class ControlReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Config.ACTION_SET_TIMING) {
-            Config.applyExtras(context, intent)
+        // With the app closed this is the only receiver that gets the broadcast, so it starts or stops the
+        // service too: otherwise --ez auto_macro true only took effect when the mock was next opened.
+        if (intent.action == Config.ACTION_SET_TIMING && Config.applyExtras(context, intent)) {
+            AutoMacroService.sync(context)
         }
     }
 }

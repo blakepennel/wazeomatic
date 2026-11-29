@@ -1,5 +1,6 @@
 import json
 import re
+import shlex
 import socket
 import threading
 import time
@@ -24,6 +25,32 @@ def test_adb_command_shape():
     assert es["hazard_type"] == "HAZARD_ON_ROAD_POTHOLE"
     assert es["dry_run"] == "true"
     assert es["waze_subcategory"] == "Pothole"
+
+
+@pytest.mark.parametrize("hazard_type", ["WEATHER_FOG", "HAZARD_ON_ROAD_TRAFFIC_LIGHT", "POLICE_OTHER_SIDE",
+                                         "BLOCKED_LANE_LEFT"])
+def test_adb_values_with_spaces_stay_one_word_on_the_phone(hazard_type):
+    # adb joins its arguments into one line for the phone's shell, which splits it again (shlex.split
+    # stands in for it). A value split in two ends am's options and the second word becomes the target
+    # package, so every value must come back whole and dry_run must still be there after it.
+    e = HazardEvent(hazard_type=hazard_type, confidence=0.9, source="sim")
+    cmd = AdbBroadcastSink(adb="adb", dry_run=True).command(e)
+    remote = shlex.split(" ".join(cmd[cmd.index("shell") + 1:]))
+    assert remote[:2] == ["am", "broadcast"]
+    rest, es = remote[2:], {}
+    while rest:
+        opt = rest.pop(0)
+        assert opt.startswith("-"), f"bare word {opt!r} would end am's options: {remote}"
+        if opt == "--es":
+            key = rest.pop(0)
+            es[key] = rest.pop(0)
+        else:
+            rest.pop(0)
+    extras = e.intent_extras()
+    assert " " in extras["waze_category"] + extras["waze_subcategory"]
+    assert es["waze_category"] == extras["waze_category"]
+    assert es["waze_subcategory"] == extras["waze_subcategory"]
+    assert es["dry_run"] == "true"
 
 
 def test_jsonl_sink(tmp_path):

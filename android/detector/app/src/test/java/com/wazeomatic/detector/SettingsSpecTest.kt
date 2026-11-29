@@ -44,7 +44,7 @@ class SettingsSpecTest {
         val defaults = mapOf(
             "frame_step" to d.frameStep.toFloat(), "max_fps" to d.maxFps, "conf" to d.confThreshold, "min_hits" to d.minHits.toFloat(),
             "window" to d.window.toFloat(), "cooldown" to d.cooldownS, "global_cooldown" to d.globalCooldownS,
-            "waze_skip_m" to d.wazeSkipM, "waze_skip_s" to d.wazeSkipS, "det_conf" to d.detConf,
+            "waze_skip_m" to d.wazeSkipM, "waze_skip_s" to d.wazeSkipS, "waze_pins_s" to d.wazePinsS, "det_conf" to d.detConf,
             "iou" to d.iou, "fusion_iou" to d.fusionIou, "vehicle_crops" to d.vehicleCrops.toFloat(), "hood_frac" to d.hoodFrac, "track_iou" to d.trackIou,
             "track_grow" to d.trackGrow, "ort_threads" to d.ortThreads.toFloat(), "zoom_every" to d.zoomEvery.toFloat(),
             "max_det" to d.maxDet.toFloat(), "max_per_class" to d.maxPerClass.toFloat(),
@@ -83,6 +83,23 @@ class SettingsSpecTest {
         val hood = specs.first { it.key == "hood_frac" } as SettingSpec.Range
         assertEquals("10 %", hood.format(0.10f))
         assertEquals("0.10", hood.encode(0.1f))
+    }
+
+    @Test
+    fun zeroReadsAsWhatItDoes() {
+        // a cooldown of 0 is none at all, and no vehicle crop leaves the classifier idle; the key still gets "0"
+        for (key in listOf("cooldown", "global_cooldown")) {
+            val r = specs.first { it.key == key } as SettingSpec.Range
+            assertEquals(key, "off", r.format(0f))
+            assertEquals(key, "60 s", r.format(60f))
+            assertEquals(key, "0", r.encode(0f))
+        }
+        val crops = specs.first { it.key == "vehicle_crops" } as SettingSpec.Range
+        assertEquals("none", crops.format(0f))
+        assertEquals("4", crops.format(4f))
+        val window = specs.first { it.key == "window" } as SettingSpec.Range
+        assertEquals("Hit window", window.title)
+        assertEquals("10 frames", window.format(10f))
     }
 
     @Test

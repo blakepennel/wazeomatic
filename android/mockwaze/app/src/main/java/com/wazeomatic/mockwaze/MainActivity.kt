@@ -73,6 +73,9 @@ class MainActivity : Activity() {
     private var topInset = 0
     private var countdown: ValueAnimator? = null
     private val hideToast = Runnable { toastView.visibility = View.GONE }
+    /** When the report menu and the confirm sheet last opened (Unix seconds), for the report row. */
+    private var menuOpenedTs = 0.0
+    private var sheetOpenedTs = 0.0
 
     private val controlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -365,6 +368,8 @@ class MainActivity : Activity() {
 
     private fun openSheet() {
         if (page != Page.NONE) return
+        menuOpenedTs = ReportLog.now()
+        sheetOpenedTs = 0.0
         val ms = Config.int(this, "sheet_ms").toLong()
         showGrid(fade = false)
         scrim.alpha = 0f
@@ -472,6 +477,7 @@ class MainActivity : Activity() {
     private fun showConfirm(path: MenuPath) {
         val t = HashMap<String, View>()
         confirmPath = path
+        sheetOpenedTs = ReportLog.now()
         val cat = WazeMenu.category(path.category)!!
         (sheetContent.layoutParams as LinearLayout.LayoutParams).height = -2
         val col = LinearLayout(this).apply {
@@ -555,7 +561,7 @@ class MainActivity : Activity() {
     private fun onSend(trigger: String) {
         val p = confirmPath ?: return
         stopCountdown()
-        ReportLog.report(this, p, "send", via(), macroJob, trigger)
+        ReportLog.report(this, p, "send", via(), macroJob, trigger, menuOpenedTs, sheetOpenedTs)
         closeSheet()
         toastView.visibility = View.VISIBLE
         handler.removeCallbacks(hideToast)
@@ -568,7 +574,7 @@ class MainActivity : Activity() {
         val p = confirmPath ?: return
         stopCountdown()
         // Reaching the confirm sheet and backing out = dry-run rehearsal, nothing is reported.
-        ReportLog.report(this, p, "cancel", via(), macroJob, trigger)
+        ReportLog.report(this, p, "cancel", via(), macroJob, trigger, menuOpenedTs, sheetOpenedTs)
         closeSheet()
     }
 

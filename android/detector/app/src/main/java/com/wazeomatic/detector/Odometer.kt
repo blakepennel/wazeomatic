@@ -2,9 +2,10 @@ package com.wazeomatic.detector
 
 // Our speed and the distance driven, frame by frame, for the report offset of each event (docs/sprint2.md). Twin
 // of wazeomatic/odometer.py. The speed is the GPS speed when there is a fresh one (use_gps_speed), else the camera's
-// own speed from the road fit (PoliceMotion about once a second, ShoulderCars when that rule is on), else unknown.
-// The road fit reads about 0.87 of the true speed and is not made while the car stands, so a stop leaves the speed
-// unknown once the last sample is older than cameraHoldS. The distance is the speed times the frame interval,
+// own speed from the road fit (PoliceMotion about once a second), else unknown. The road fit reads about 0.87 of
+// the true speed on Argoverse city driving and much less on faster roads (docs/waze-coverage.md, Car on shoulder),
+// and is not made while the car stands, so a stop leaves the speed unknown once the last sample is older than
+// cameraHoldS. The distance is the speed times the frame interval,
 // summed; an interval without a speed counts as a gap, and a distance across a gap is left unknown. Positions are
 // never used.
 
@@ -68,7 +69,7 @@ class Odometer(val cameraHoldS: Double = CAMERA_HOLD_S) {
 
     /**
      * One frame. [gpsMps]: a fresh GPS speed or null. [camera]: the latest camera speed sample of each source
-     * (PoliceMotion.speed, ShoulderCars.speed); a sample is new when its value changes. While the GPS is fresh those
+     * (PoliceMotion.speed); a sample is new when its value changes. While the GPS is fresh those
      * sources hold the GPS value, so nothing they show then is taken as a camera sample.
      */
     fun update(t: Double, gpsMps: Double? = null, camera: List<Double?> = emptyList()): EgoReading {
