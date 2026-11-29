@@ -197,6 +197,15 @@ cd android/detector
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
+![The detector in landscape, running a US work zone clip in dry run](docs/images/phone_landscape.jpg)
+
+The main screen in landscape, the car-mount layout, on the test phone (OnePlus Nord N10) with a US work zone clip in
+dry run. The analysed picture is on the left: hazard model boxes in orange (here a cone), police cars in blue, other
+objects in teal. The right column holds the last report and the Status card, which puts problems first in amber,
+then what the run is doing (the clip, the counts). The source and the clip sit above them, the column scrolls, and
+Start / Stop stays at the bottom. [android/detector/README.md](android/detector/README.md#using-the-app) describes
+each part.
+
 Mount the phone like a dashcam and start the detector. Then install MacroDroid, follow
 [android_setup/macro_setup_guide.md](android_setup/macro_setup_guide.md), and add the Intent Received trigger and the
 `DRY_RUN` variable from [docs/pipeline-to-macro.md](docs/pipeline-to-macro.md). Keep `DRY_RUN` on until you have

@@ -67,11 +67,21 @@ adb shell am start -n com.wazeomatic.detector/.MainActivity --ez stop true
 ### Using the app
 
 The main screen (dark Material 3, laid out for portrait and for a landscape car mount) shows the analysed
-frames with their boxes, a state pill (stopped / starting / running / stalled / problem), the frame rate,
-the last report, the model and health line from the service (warnings in amber; tap it to expand) and the
-reports of this session. The big button starts and stops the detector. The amber **Dry run** button in the
-top bar switches dry run on in one tap; switching it off (real Waze reports) asks first and turns the
-button red (**LIVE**). Changing the source, the clip or dry run while the detector runs restarts it.
+frames with their boxes (hazard model in orange, police cars in blue, other COCO objects in teal), a state
+pill (stopped, starting, running, listening, clip ended, stalled or problem), the frame rate, the last
+report, a **Status** card and the reports of this session. The Status
+card sorts the service's status line: what needs a hand first, in amber (the camera refused, a clip that
+cannot be played, a missing model, battery restricted), then what the run is doing, one item a line (the
+clip, the dark pause, Waze alerts ahead, the counts, ego motion), or `nothing qualified yet` while a run
+looks for hazards and none has qualified. The models and the setup follow under **Models and setup**, two
+lines until **Show all**. In the problem state the picture names the problem and what to do instead of a
+stale frame, for example "Camera not allowed" with "Tap App info and allow the camera; detection then
+starts": the camera hint's **App info** button opens the screen, and a run whose camera was allowed there
+starts detecting when you come back. The big button starts and stops the detector; so does **Stop** in the
+notification, whose title reads "Wazeomatic is not detecting", followed by the reason, while the run cannot
+detect. The amber **Dry run** button in the top bar switches dry run on in one tap; switching it off
+(real Waze reports) asks first and turns the button red (**LIVE**). Changing the source, the clip or dry
+run while the detector runs restarts it.
 
 The **Video** source shows the selected clip. **Choose** lists the clips in the app's files folder
 (thumbnail, size, length; a clip can be deleted there) and **Add a clip from the phone** opens the system
