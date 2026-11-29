@@ -7,9 +7,11 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
@@ -27,11 +29,13 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.wazeomatic.detector.ScreenRules.RunState
 import java.util.Locale
 
 /**
- * Main screen: the analysed frames with their boxes, the state, the last report, the model / health line, a big
- * start / stop button, the source and clip, the dry-run toggle and the recent reports.
+ * Main screen: the analysed frames with their boxes, the state, the last report, the status (what needs a hand,
+ * what the run is doing, the models), a big start / stop button, the source and clip, the dry-run toggle and the
+ * recent reports.
  *
  * Launch extras (see README) update the settings and, when "source" or autostart=true is given, start the detector
  * service straight away so adb scripts can drive the app without taps. A video shared to the app or opened with it
@@ -51,7 +55,12 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
     private lateinit var lastReportText: TextView
     private lateinit var lastReportSub: TextView
     private lateinit var lastReportTime: TextView
+    private lateinit var healthLabel: TextView
     private lateinit var healthText: TextView
+    private lateinit var setupRow: View
+    private lateinit var setupText: TextView
+    private lateinit var setupToggle: MaterialButton
+    private lateinit var cameraHint: View
     private lateinit var batteryHint: View
     private lateinit var wazeHint: View
     private lateinit var reportsEmpty: TextView
@@ -59,6 +68,10 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
     private val reports = ReportsAdapter()
     private var updatingUi = false
     private var sawFrame = false
+    /** The picture keeps the reason the run cannot detect (frames still come without a model, for the light check). */
+    private var holdPicture = false
+    /** The models and setup lines opened past their two lines (Show all). */
+    private var setupOpen = false
 
     private val clipPicker = ClipPicker(this) { name -> chooseClip(name) }
 
@@ -96,7 +109,12 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         refreshAll()
         // back from Settings by any route (back, or Home and then the launcher or the notification, which clears
         // it without a result), or after launch extras: the running detector must run what is saved now
-        restartIfStale("Restarting with the new settings")
+        if (restartIfStale("Restarting with the new settings")) return
+        // back from App info with the camera allowed: the run that had no camera starts again
+        if (ScreenRules.restartForCamera(PipelineBus.running, PipelineBus.status, Settings.load(this).source, cameraGranted())) {
+            Toast.makeText(this, "Camera allowed: starting", Toast.LENGTH_SHORT).show()
+            requestStart()
+        }
     }
 
     override fun onDestroy() {
@@ -124,7 +142,12 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         lastReportText = findViewById(R.id.lastReportText)
         lastReportSub = findViewById(R.id.lastReportSub)
         lastReportTime = findViewById(R.id.lastReportTime)
+        healthLabel = findViewById(R.id.healthLabel)
         healthText = findViewById(R.id.healthText)
+        setupRow = findViewById(R.id.setupRow)
+        setupText = findViewById(R.id.setupText)
+        setupToggle = findViewById(R.id.setupToggle)
+        cameraHint = findViewById(R.id.cameraHint)
         batteryHint = findViewById(R.id.batteryHint)
         wazeHint = findViewById(R.id.wazeHint)
         reportsEmpty = findViewById(R.id.reportsEmpty)
@@ -151,13 +174,21 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
             }
             changeSource(src)
         }
+        fitSourceButtons()
         val openClips = View.OnClickListener { clipPicker.show(Settings.load(this).video) }
         clipCard.setOnClickListener(openClips)
         findViewById<View>(R.id.btnChooseClip).setOnClickListener(openClips)
-        healthText.setOnClickListener {
-            healthText.maxLines = if (healthText.maxLines > 3) 3 else 30
+        val openSetup = View.OnClickListener {
+            setupOpen = !setupOpen
+            refreshHealth()
         }
+        setupToggle.setOnClickListener(openSetup)
+        setupText.setOnClickListener(openSetup)
 
+        setupHint(cameraHint, R.drawable.ic_camera,
+            "Camera not allowed: Wazeomatic needs it to see the road. Allow it under Permissions in App info", "App info") {
+            openAppInfo()
+        }
         setupHint(batteryHint, R.drawable.ic_battery,
             "Battery is restricted: set it to Unrestricted so detection keeps running behind Waze", "Fix") {
             openSystemScreen(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, "battery settings")
@@ -185,6 +216,17 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         }
     }
 
+    /** The system's App info screen for this app, where Permissions lets the camera back in. */
+    private fun openAppInfo() {
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open App info: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun cameraGranted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
     // ---- actions ----
 
     private fun save(change: (Settings) -> Settings) {
@@ -197,12 +239,16 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         requestStart()
     }
 
-    /** Restarts a running detector whose settings are not the saved ones (asking for permissions the new ones need). */
-    private fun restartIfStale(note: String) {
+    /**
+     * Restarts a running detector whose settings are not the saved ones (asking for permissions the new ones need);
+     * true when it asked for the restart.
+     */
+    private fun restartIfStale(note: String): Boolean {
         val saved = Settings.load(this)
-        if (!ScreenRules.shouldRestart(PipelineBus.running, PipelineBus.runSettings, saved, PipelineBus.requestedSettings)) return
+        if (!ScreenRules.shouldRestart(PipelineBus.running, PipelineBus.runSettings, saved, PipelineBus.requestedSettings)) return false
         Toast.makeText(this, note, Toast.LENGTH_SHORT).show()
         requestStart()
+        return true
     }
 
     private fun changeSource(src: String) {
@@ -359,39 +405,38 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         btnDryRun.contentDescription = if (s.dryRun) "Dry run is on. Tap to send real reports" else "Live: real reports. Tap for dry run"
         modePill.text = if (s.dryRun) "DRY RUN" else "LIVE REPORTS"
         modePill.setTextColor(getColor(fg))
+        modePill.contentDescription = btnDryRun.contentDescription
     }
 
-    private enum class State(val label: String, val color: Int) {
-        STOPPED("STOPPED", R.color.state_idle),
-        STARTING("STARTING", R.color.state_warn),
-        RUNNING("RUNNING", R.color.state_running),
-        LISTENING("LISTENING", R.color.state_running),
-        FINISHED("CLIP ENDED", R.color.state_warn),
-        STALLED("STALLED", R.color.state_error),
-        PROBLEM("PROBLEM", R.color.state_error),
+    private fun stateColor(st: RunState): Int = when (st) {
+        RunState.STOPPED -> R.color.state_idle
+        RunState.STARTING, RunState.FINISHED -> R.color.state_warn
+        RunState.RUNNING, RunState.LISTENING -> R.color.state_running
+        RunState.STALLED, RunState.PROBLEM -> R.color.state_error
     }
 
-    private fun currentState(s: Settings): State {
-        val st = PipelineBus.status
-        if (!PipelineBus.running) return if (st.startsWith("init failed")) State.PROBLEM else State.STOPPED
-        return when {
-            st.startsWith("init failed") || st.startsWith("model missing") || "camera permission missing" in st ||
-                "video not found" in st || "video error" in st || "no video track" in st ||
-                (s.source == "tcp" && "could not listen" in st) -> State.PROBLEM
-            "stalled" in st -> State.STALLED
-            "video finished" in st -> State.FINISHED
-            st.startsWith("loading models") -> State.STARTING
-            s.source == "tcp" -> State.LISTENING
-            !sawFrame -> State.STARTING
-            else -> State.RUNNING
+    /**
+     * Three across in the landscape column (about 84 dp each on the N10), "Camera" with its icon read "Cam…": the
+     * words at full size without the icons whenever one of them would be cut.
+     */
+    private fun fitSourceButtons() {
+        val buttons = listOf(R.id.btnCamera, R.id.btnVideo, R.id.btnTcp).map { findViewById<MaterialButton>(it) }
+        sourceGroup.post {
+            val cut = buttons.any { b ->
+                val room = b.width - b.paddingLeft - b.paddingRight
+                room > 0 && b.paint.measureText(b.text.toString()) + b.iconSize + b.iconPadding > room
+            }
+            if (cut) buttons.forEach { it.icon = null }
         }
     }
+
+    private fun currentState(s: Settings): RunState = ScreenRules.runState(PipelineBus.running, PipelineBus.status, s.source, sawFrame)
 
     private fun refreshState(s: Settings) {
         val running = PipelineBus.running
         val state = currentState(s)
         statePill.text = state.label
-        TextViewCompat.setCompoundDrawableTintList(statePill, ColorStateList.valueOf(getColor(state.color)))
+        TextViewCompat.setCompoundDrawableTintList(statePill, ColorStateList.valueOf(getColor(stateColor(state))))
         if (!running) {
             sawFrame = false
             fpsPill.visibility = View.GONE
@@ -403,8 +448,19 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         btnStartStop.iconTint = ColorStateList.valueOf(getColor(R.color.on_action_button))
 
         val hasModel = Pipeline.assetExists(this, "hazard.onnx") || Pipeline.assetExists(this, "coco.onnx")
+        holdPicture = (!hasModel && s.source != "tcp") || state == RunState.PROBLEM
+        if (holdPicture) {
+            // no stale picture or frame rate over the reason (a camera or clip that failed after its first frames)
+            overlay.clear()
+            fpsPill.visibility = View.GONE
+        }
         when {
             !hasModel && s.source != "tcp" -> { overlay.message = "Model missing"; overlay.hint = "Build with the models in models/ (see README)" }
+            state == RunState.PROBLEM -> {
+                val (message, hint) = ScreenRules.problemText(PipelineBus.status)
+                overlay.message = message
+                overlay.hint = hint
+            }
             !running -> {
                 overlay.clear()
                 overlay.message = "Press Start"
@@ -415,47 +471,52 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
                 }
             }
             s.source == "tcp" -> { overlay.message = "Listening for TCP events"; overlay.hint = "Port ${s.tcpPort}, no detector runs" }
-            state == State.PROBLEM -> { overlay.message = "Not running"; overlay.hint = "See the health line below" }
-            else -> { overlay.message = "Starting…"; overlay.hint = "Loading the models" }
+            else -> {
+                overlay.message = "Starting…"
+                overlay.hint = if (PipelineBus.status.startsWith("loading models")) "Loading the models" else "Waiting for the first frame"
+            }
         }
     }
 
-    private val warnWord = Regex("\\b(restricted|stalled|missing|failed|error|not found|portrait|no location permission|could not listen)\\b")
-
-    /** The service's status line ("models | tcp | video | battery") with the warnings in amber. */
+    /**
+     * The service's status line sorted (StatusLine.card): what needs a hand in amber, then what the run is doing, one
+     * per line; the models and setup below, two lines until opened. Before a start: what the build carries.
+     */
     private fun refreshHealth() {
-        val st = PipelineBus.status
-        val parts: List<String> = if (PipelineBus.running || st.startsWith("stopped:") || st.startsWith("init failed")) {
-            st.split(" | ").map { it.trim() }.filter { it.isNotEmpty() }
-        } else {
-            modelSummary()
-        }
+        val running = PipelineBus.running
+        val state = currentState(Settings.load(this))
+        val card = StatusLine.card(PipelineBus.status, running, if (running) emptyList() else modelSummary(), ScreenRules.counting(state))
         val b = SpannableStringBuilder()
-        val warn = getColor(R.color.state_warn)
-        for ((i, p) in parts.withIndex()) {
-            if (i > 0) b.append("  ·  ")
+        fun line(text: String, color: Int?, bold: Boolean) {
+            if (b.isNotEmpty()) b.append('\n')
             val start = b.length
-            b.append(p)
-            if (warnWord.containsMatchIn(p)) b.setSpan(ForegroundColorSpan(warn), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            b.append(text)
+            color?.let { b.setSpan(ForegroundColorSpan(it), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            if (bold) b.setSpan(StyleSpan(Typeface.BOLD), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        for (a in card.alerts) line(a, getColor(R.color.state_warn), bold = true)
+        for (n in card.now) line(n, if (n == StatusLine.NOTHING_YET) getColor(R.color.md_on_surface_variant) else null, bold = false)
         healthText.text = b
+        val anyNow = b.isNotEmpty()
+        healthLabel.visibility = if (anyNow) View.VISIBLE else View.GONE
+        healthText.visibility = if (anyNow) View.VISIBLE else View.GONE
+
+        val setup = card.setup
+        setupRow.visibility = if (setup.isEmpty()) View.GONE else View.VISIBLE
+        setupText.visibility = setupRow.visibility
+        setupText.text = setup.joinToString("  ·  ")
+        setupText.maxLines = if (setupOpen) 40 else 2
+        setupToggle.text = if (setupOpen) "Show less" else "Show all"
+        // the button only when there is more to show (or to fold away again)
+        setupText.post {
+            val l = setupText.layout
+            val cut = l != null && l.lineCount > 0 && l.getEllipsisCount(l.lineCount - 1) > 0
+            setupToggle.visibility = if (setupOpen || cut) View.VISIBLE else View.INVISIBLE
+        }
     }
 
     /** Before a start: which models this build carries. */
-    private fun modelSummary(): List<String> {
-        val models = listOf(
-            "hazard.onnx" to "hazard", "hazard2.onnx" to "hazard 2", "coco.onnx" to "coco",
-            "vehicle_cls.onnx" to "vehicle", "vehicle_cls2.onnx" to "vehicle 2",
-            "weather_cls.onnx" to "weather", "surface_cls.onnx" to "surface",
-        )
-        val (have, missing) = models.partition { Pipeline.assetExists(this, it.first) }
-        val out = ArrayList<String>()
-        out.add(if (have.isEmpty()) "no model bundled" else "models: " + have.joinToString(", ") { it.second })
-        val optional = missing.filter { it.second in setOf("vehicle", "weather", "surface") }
-        if (optional.isNotEmpty()) out.add(optional.joinToString(", ") { it.second } + " missing")
-        out.add(if (batteryUnrestricted()) "battery: unrestricted" else "battery: restricted")
-        return out
-    }
+    private fun modelSummary(): List<String> = StatusLine.idle({ Pipeline.assetExists(this, it) }, batteryUnrestricted())
 
     private fun batteryUnrestricted(): Boolean = try {
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
@@ -464,6 +525,11 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
     }
 
     private fun refreshHints(s: Settings) {
+        // refused once (Android asks again), or a run that has no camera; a first Start asks before this shows
+        val refused = s.source == "camera" && !cameraGranted() &&
+            (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ||
+                (PipelineBus.running && "camera permission missing" in StatusLine.split(PipelineBus.status)))
+        cameraHint.visibility = if (refused) View.VISIBLE else View.GONE
         batteryHint.visibility = if (batteryUnrestricted()) View.GONE else View.VISIBLE
         val readerOff = s.wazeReader && !WazeWatcherService.isEnabled(this)
         wazeHint.visibility = if (readerOff) View.VISIBLE else View.GONE
@@ -477,12 +543,14 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         val last = list.firstOrNull()
         if (last == null) {
             lastReportText.text = "None yet"
+            lastReportText.contentDescription = null
             lastReportSub.visibility = View.GONE
             lastReportTime.text = ""
             return
         }
         val (ev, dry) = last
         lastReportText.text = ReportFormat.title(ev)
+        lastReportText.contentDescription = ReportFormat.spokenTitle(ev)
         lastReportSub.visibility = View.VISIBLE
         lastReportSub.text = ReportFormat.detail(ev, withTime = false) + if (dry) "  ·  dry run" else "  ·  sent"
         lastReportTime.text = ReportFormat.time(ev)
@@ -492,14 +560,15 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
 
     override fun onFrame(r: FrameResult) {
         if (!PipelineBus.running) return
-        overlay.show(r.bitmap, r.detections)
-        val ms = r.latencyMs["infer"] ?: r.latencyMs["wall"]
-        fpsPill.text = String.format(Locale.US, "%.1f fps", r.fps) + (ms?.let { String.format(Locale.US, "  ·  %.0f ms", it) } ?: "")
-        fpsPill.visibility = View.VISIBLE
         if (!sawFrame) {
             sawFrame = true
             refreshState(Settings.load(this))
         }
+        if (holdPicture) return
+        overlay.show(r.bitmap, r.detections)
+        val ms = r.latencyMs["infer"] ?: r.latencyMs["wall"]
+        fpsPill.text = String.format(Locale.US, "%.1f fps", r.fps) + (ms?.let { String.format(Locale.US, "  ·  %.0f ms", it) } ?: "")
+        fpsPill.visibility = View.VISIBLE
     }
 
     override fun onEvent(ev: HazardEvent, dryRun: Boolean) {
@@ -510,6 +579,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         val s = Settings.load(this)
         refreshState(s)
         refreshHealth()
+        refreshHints(s)
     }
 
     private companion object {
