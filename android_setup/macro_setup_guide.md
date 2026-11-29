@@ -28,7 +28,7 @@ Checked on 2026-11-29 on the test phone (OnePlus Nord N10, Android 11):
 | App | Version | |
 |---|---|---|
 | MacroDroid | 6.2.9, free version | built, imported and exported [wazeomatic_mock.macro](wazeomatic_mock.macro) |
-| Waze | 5.28 (5.28.0.0 installed) | the labels and the tile order the taps match; Mock Waze copies them |
+| Waze | 5.28 (5.28.0.0 installed) | not yet compared with the mock. The labels and the tile order the taps match come from Waze Help and 2024 press screenshots, which Mock Waze copies |
 | Mock Waze | 0.1, built from `android/mockwaze` | what the macro was tested against |
 
 A Waze update can rename or move a tile. After one, compare Waze's report menu with Mock Waze
@@ -99,7 +99,7 @@ Why a dry run stops at the menu on Waze: the category tile (Hazard, Police, ...)
 sheet with that category already selected, and the confirm sheet sends the report by itself a few
 seconds later unless Cancel is tapped in time. A dry run that went on to the sheet would file a real
 report whenever the Cancel tap came late or missed. The tiles are rehearsed on Mock Waze instead,
-which has the same labels in the same order and sends nothing.
+which copies the labels and their order from the 2024 report flow and sends nothing.
 
 To check the branches, connect the phone over adb, open Mock Waze and run
 
@@ -196,8 +196,9 @@ every test of this macro was against the mock.
 4. Check the labels against the installed Waze: the report button (the mock's content description
    `Report button`; if Waze's button has none, tap its location as the drive macro does), the
    category tiles of the table above and, for the live branch, the sub-tiles and *Report*. They are
-   the English labels of Waze 5.28, which the mock copies; another language or version needs the If
-   chain changed.
+   the English labels of the 2024 report flow (Waze Help and press screenshots), which the mock
+   copies; nobody has compared them with the installed Waze 5.28 yet. Another language or version
+   needs the If chain changed.
 5. Test it as a dry run first, with ```DRY_RUN``` *True*, the mock macro disabled and Waze open:
    `python tools/macro_selftest.py`. Every type must open Waze's report menu and close it again, and
    tap nothing else.

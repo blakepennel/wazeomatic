@@ -142,7 +142,7 @@ These steps add the trigger and dry-run handling to the existing macro. The Macr
 
 Dry-run is the default on both sides. Automated tests never set both to false on a phone with real Waze.
 
-A dry run never opens real Waze's confirm sheet. In Waze 5.28, the version the mock was matched to, a category tile opens the confirm sheet straight away with that category selected, and the sheet sends the report by itself when its countdown ends a few seconds later (the mock uses 5 s, `auto_send_ms`). A dry run that went on to the sheet and relied on tapping Cancel in time would file a real report whenever that tap came late or missed, for example behind a pop-up. So on real Waze a dry run checks the trigger, the variables, the foreground check and the Report button; the tiles, the waits and the Cancel step are checked on the mock, which has Waze's labels in Waze's order.
+A dry run never opens real Waze's confirm sheet. In the 2024 report flow that the mock copies (from Waze Help and press screenshots; not yet compared with the installed Waze 5.28), a category tile opens the confirm sheet straight away with that category selected, and the sheet sends the report by itself when its countdown ends a few seconds later (the mock uses 5 s, `auto_send_ms`). A dry run that went on to the sheet and relied on tapping Cancel in time would file a real report whenever that tap came late or missed, for example behind a pop-up. So on real Waze a dry run checks the trigger, the variables, the foreground check and the Report button; the tiles, the waits and the Cancel step are checked on the mock, which has the labels of that flow in its order.
 
 ## Fallback 1: MacroDroid webhook
 
