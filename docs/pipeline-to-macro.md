@@ -18,22 +18,22 @@ sequenceDiagram
         Det->>RM: detections
     end
     RM->>App: HazardEvent (3 of 10 frames, not in cooldown)
-    Note over RM,App: Pi variant: NDJSON over TCP :8765
+    Note over RM,App: Pi variant: NDJSON over TCP :8765, admitted by the phone's ReportManager
     App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED
     MD->>MD: extra hazard_type into local variable
     alt Waze not in foreground or reported in last 60 s
         MD->>MD: stop
     else eligible
         MD->>Waze: Report, category, subcategory
-        alt DRY_RUN
-            MD->>MD: screenshot, Back
+        alt DRY_RUN or dry_run extra
+            MD->>MD: screenshot, Cancel
         else live
             MD->>Waze: send
         end
     end
 ```
 
-Source file: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
+The full diagram, with the second stage, the police motion check and the reasons a hazard is held back: [diagrams/02_sequence.mmd](diagrams/02_sequence.mmd).
 
 ## Event JSON
 

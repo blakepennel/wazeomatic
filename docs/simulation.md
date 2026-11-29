@@ -5,7 +5,7 @@ We test without driving and without sending real Waze reports. There are three l
 | Level | What runs | Waze | Good for |
 |-------|-----------|------|----------|
 | Desktop simulator | `wazeomatic` on a PC with a dashcam clip | none | Model and Report Manager tuning, fast iteration |
-| Emulator suite | Detector app + MacroDroid + Mock Waze on an emulator | Mock Waze | End-to-end automation, repeatable |
+| Emulator suite | Detector app + Mock Waze on an emulator; Mock Waze's auto macro stands in for MacroDroid | Mock Waze | End-to-end automation, repeatable |
 | Real phone, dry-run | Detector app + MacroDroid + real Waze | real, never sent | Checking real menu labels and tap positions |
 
 ## Why real Waze cannot be used for automated tests
@@ -103,7 +103,7 @@ The script writes an OBS profile and scene collection named `wazeomatic` (1280x7
 Details and scripts: [tools/emulator/README.md](../tools/emulator/README.md).
 
 - AVD: Pixel 9 Pro device profile, API 35 `google_apis` x86_64 system image, hardware acceleration through WHPX on Windows.
-- Installed: detector app, Mock Waze, MacroDroid (with the macro imported, `DRY_RUN` may be false here because Waze is not installed).
+- Installed: detector app and Mock Waze. MacroDroid is not installed: Mock Waze's auto macro (`AutoMacroService.kt`) receives the broadcast and taps its own report flow, and Stage A also rehearses the macro's taps by hand with `adb shell input tap`.
 - Video into the emulator, two options:
   1. **Video-source mode (deterministic):** `adb push` an MP4 to the emulator and select it in the detector app. Same frames every run; use this for automated assertions.
   2. **Camera mode through the virtual scene:** `start_emulator.ps1 -Poster <image or mp4>` puts the clip on the wall of the emulator's virtual scene, which the back camera looks at, so the CameraX path of the detector app runs for real (`--es source camera`). The emulator on Windows does not enumerate the OBS virtual camera (it is a DirectShow device, the emulator lists Media Foundation ones), so `-Webcam` only works with a real UVC webcam. Timing varies and the emulator needs a quiet host: with a GPU training run saturating the CPU it stalls to the point of system-UI ANRs, so run camera tests when nothing else is loading the machine.
