@@ -284,6 +284,9 @@ class SceneConfig:
     other_side_m: float = 4.0
     police_other_side: bool = False       # relabel far-side police as Police > Other side (opt in)
     police_stopped_only: bool = True      # Police only for a police car that stands (motion.PoliceMotion)
+    # Hazard > Car on shoulder (shoulder.ShoulderCars): a vehicle standing beside the road on our side while we
+    # drive at 90 km/h or more. Off by default (docs/waze-coverage.md, Car on shoulder)
+    shoulder_cars: bool = False
     # lanes
     lane_min_objects: int = 3
     lane_window_s: float = 3.0
@@ -320,6 +323,11 @@ class SceneAnalyzer:
             from .motion import MotionConfig, PoliceMotion
             self.motion = PoliceMotion(MotionConfig(horizon_y=self.cfg.horizon_y, drive_side=self.cfg.drive_side),
                                        hfov_deg=self.cfg.hfov_deg, cam_height_m=self.cfg.cam_height_m)
+        self.shoulder = None
+        if self.cfg.shoulder_cars:
+            from .shoulder import ShoulderCars
+            self.shoulder = ShoulderCars(horizon_y=self.cfg.horizon_y, hfov_deg=self.cfg.hfov_deg,
+                                         cam_height_m=self.cfg.cam_height_m, drive_side=self.cfg.drive_side)
         self._hist: deque = deque()            # (t, ego state, n vehicles, vehicle close ahead)
         self._last_red = -1e9
         self._emergency: deque = deque()       # (t, label, bbox, lights)
@@ -379,6 +387,16 @@ class SceneAnalyzer:
             return list(dets)
         return self.motion.update(t, img, dets, str(self.state.get("ego", "moving")), hood_frac,
                                   gps_mps=self.ego.gps_speed(t))
+
+    def shoulder_cars(self, t: float, img: np.ndarray, dets: Sequence[Detection], hood_frac: float = 0.0
+                      ) -> list[Detection]:
+        """After ``gate_police``: ``scene_car_on_shoulder`` boxes (``shoulder.ShoulderCars``), none when it is
+        off."""
+        if self.shoulder is None:
+            return []
+        h, w = img.shape[:2]
+        out = self.shoulder.update(t, w, h, dets, gps_mps=self.ego.gps_speed(t), hood_frac=hood_frac)
+        return out
 
     def other_side(self, bbox, aspect: float) -> bool:
         """The box meets the road at least ``other_side_m`` across the centre line from us (left in right-hand
