@@ -711,6 +711,221 @@ boxes it lets through at their floor only the 15 verge cones are real, and they 
 reported anyway; the 58 pothole and 6 barricade or delineator boxes are not hazards. Making it the default
 needs a hazard model that does not call worn lane paint a pothole first.
 
+### Partly hidden police: vehicle v10 and a Hidden signal (2026-11-29)
+
+The study crops, the split by source and what they show about v8 are in
+[waze-coverage.md](waze-coverage.md#police-and-crash) ("Partly hidden police"). The tool is
+`tools/study_hidden_police.py`; its steps write `<datasets>/police_hidden_v1/split.csv` (`split`), the training
+folder (`build`), police recall on the study crops (`score`), the crop features (`features`), the classifier's
+pooled values (`embed`), the Hidden signal (`hidden`), the rule for replacing the shipped classifier (`gate`),
+a crop-by-crop comparison of two classifiers (`paired`) and the test sources whose photographer v8 also has
+photos from (`v8-authors`).
+
+**Vehicle classifier v10.** `build --base <datasets>/vehicle_crops --out <datasets>/vehicle_crops_v10 --degrade 3
+--hidden-repeat 3` adds the study's train crops to v8's training folder: the 385 visible and 83 partly hidden
+police crops as police, the partly hidden ones three times, and 150 of the 155 not-police boxes as civilian (128),
+ambulance (18) or fire (4), each with three degraded copies as for the other dashcam crops. That is 2,536 police
+and 600 other crops on top of v8's 105,064; the val folder is v8's. v10 is v8's recipe on that folder, from the
+same `yolo11n-cls.pt`:
+
+    PIN_MEMORY=False python tools/train_classifier.py vehicle --data <datasets>/vehicle_crops_v10 --name vehicle_v10 \
+        --batch 64 --workers 2 --epochs 30
+
+It ran with the same Ultralytics (8.4.203) and optimizer (MuSGD, lr 0.01) as v8, on 98,345 train images against
+v8's 95,209, and its 30 epochs took 58 minutes on this machine while other jobs shared it (v8: 31 for its 30).
+Its best val top1 was 0.949 at epoch 30 (v8: 0.949 at epoch 26); `best.pt` and `models/vehicle_v10.onnx` keep
+that epoch. 92 of the added police crops (44 of them the same box as a v8 crop) come from Argoverse logs and BDD
+frames that v8's val folder also uses, so v10's val police figures may read high, and 23 added not-police boxes
+share a log or frame (none the same box) with it. The added BDD crops are police crops, so they cannot make the
+BDD civilian count look better.
+
+A second variant, v10_oc, is the same run on v10's folder with v9's synthetic partly hidden copies of half the
+training crops of every class added (`--occlude 0.5`, which writes `<datasets>/vehicle_crops_v10_oc`). Its 30
+epochs took 55 minutes on 147,585 train images; its best val top1 was 0.952 at epoch 29
+(`models/vehicle_v10_oc.onnx`).
+
+The three models were then run on this machine through the same checks:
+
+    python tools/eval_vehicle.py clips --clips <datasets>/argoverse2/fullrate_clips \
+        --police-truth configs/police_truth_argoverse.txt --speedup K --model M -- --camera-geometry 47.2,1.44,0.53
+    python tools/eval_vehicle.py crops --model M --data <datasets>/vehicle_crops/val
+    python tools/study_hidden_police.py score --model models/vehicle_cls.onnx models/vehicle_v10.onnx \
+        models/vehicle_v10_oc.onnx
+    python tools/eval_vehicle.py clips --clips <datasets>/argoverse2/clips --clip-half 1 --step 1 \
+        --police-truth configs/police_truth_argoverse.txt --model M -- --camera-geometry 47.2,1.44,0.53
+
+`<datasets>/vehicle_crops` here is the folder v8 was trained on (105,064 crops, 9,855 of them in val: 944
+police, 7,941 civilian, 554 ambulance, 416 fire). The `vehicle_crops` folder under the default `<datasets>` on
+this machine is an older build (876 police and 5,977 civilian val crops), so these runs name v8's folder by its
+full path.
+
+The v8 runs give the documented numbers: 11 / 10 / 6 police logs and no false log at 1x / 2x / 3x, with the same
+events per log as the 2026-11-25 runs, and the same val counts as `runs/eval/vehicle_v8_crops_E.json` (2 BDD
+civilian crops called police). The clip runs need the camera geometry above; without it v8 finds 4 of 13 at 3x.
+
+| at the police floor 0.85 | of | v8 | v10 | v10_oc |
+|---|---|---|---|---|
+| police logs found, 20 Hz clips at 1x / 2x / 3x | 13 | 11 / 10 / 6 | 12 / 10 / 7 | 12 / 10 / 8 |
+| logs without police reported, 1x / 2x / 3x | 30 | 0 / 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 |
+| police logs found, 163 logs at 5 fps | 13 | 11 | 12 | 11 |
+| logs without police reported, 163 logs at 5 fps | 150 | 0 | 0 | 0 |
+| BDD civilian crops called police, as filed | 5,784 | 2 | 3 | 4 |
+| the same, less the 4 listed police cars | 5,780 | 0 | 0 | 0 |
+| held-out partly hidden police | 36 | 2 | 3 | 8 |
+| the same, not borderline | 18 | 2 | 2 | 5 |
+| held-out visible police | 303 | 123 | 148 | 155 |
+| the same, not borderline | 275 | 118 | 142 | 146 |
+| held-out not-police boxes | 142 | 11 | 21 | 16 |
+| the same, not borderline | 135 | 11 | 20 | 16 |
+| Open Images civilian photos | 1,542 | 11 | 13 | 16 |
+| Commons look-alikes | 193 | 7 | 6 | 11 |
+| Commons taxis | 303 | 5 | 2 | 5 |
+| Argoverse look-alike crops / track frames | 91 / 28 | 0 / 0 | 0 / 0 | 0 / 0 |
+| val police crops called police | 944 | 71.4 % | 73.5 % | 73.9 % |
+| val ambulance / fire crops called police | 554 / 416 | 0.54 % / 0.48 % | 0.90 % / 0.72 % | 0.72 % / 0.72 % |
+
+The 20 Hz clip rows are `clips` at `--speedup` 1, 2 and 3, the 163-log rows the `--clip-half 1 --step 1` run (6 to
+10 minutes each), the BDD and val rows `crops`, the held-out rows `score`. v8 misses ad870270 and eb222d5d on the
+163 logs, v10 eb222d5d, v10_oc the same two as v8. v10_oc's false log at 1x is 91cded81 (one of the 150
+logs, not reported there): it reports a plain white SUV of the Tahoe kind at
+the right edge of the frame, half behind a white Toyota, at up to 0.973 (v10 0.283, v8 0); the raw frames show no
+markings on it.
+
+**BDD civilian crops that show police cars.** The BDD civilian val crops are every vehicle the detector found in
+the BDD100K frames (`tools/build_vehicle_crops.py`), so a few are police cars. `tools/eval_vehicle.py crops` now
+names the civilian crops it scores 0.8 or more as police (`civilian_called_police`). Every BDD crop that v8, v9,
+v10 or v10_oc calls police at 0.85 is one of four, and all four show a marked police car: an NYPD sedan from the
+side in three of them (two are boxes in the same frame) and a white sedan with POLICE on the door in the fourth
+(`configs/police_in_civilian_val.txt`, checked by eye; the other BDD crops were not looked at). So v8's 2 and v9's
+4 in [waze-coverage.md](waze-coverage.md) are police cars called police, and none of these models calls any of
+the other 5,780 BDD civilian crops police. Of the four, v8 calls 2 police, v9 4, v10 3 and v10_oc all 4 (0.87
+to 0.998). The list is read by `gate --not-civilian` only; the val folder is unchanged.
+
+**Paired on the held-out crops.** v10 against v8, crop by crop at 0.85: of the 303 visible police crops it gains
+31 and loses 6; of the 36 partly hidden it gains one, a borderline crop from 7f7e4709 (0.28 to 0.92), and loses
+none; of the 142 not-police boxes it calls 13 more and 3 fewer police. 8 of those 13 are dark cars lit by blue
+lights, some in front of a car fire, in one Commons video of a Berlin fire-brigade scene at night, 3 are one
+white Ford Explorer seen from behind in a police log, 1 is an emergency-management SUV and 1 a white Crown
+Victoria in a photo of a police department. Crops of one source are not independent, so
+`tools/study_hidden_police.py paired --per-crop <score --per-crop output> --b vehicle_v10` also resamples the
+differences by source (each label's test sources drawn with replacement 5,000 times; the exact McNemar p in
+brackets treats crops as independent and reads too low): visible +25, between +12 and +39 in 95 % of draws
+(p = 4e-5); partly hidden +1, between 0 and +3, with no gain in 36 % of draws and none at all on the 18 clear
+ones (p = 1); not-police +10, between -2 and +28 (p = 0.02). On the 36 partly hidden crops v10's median police
+score is 0.08 (v8 0.02), 12 of them reach 0.5 (v8 6), and 21 stay under 0.1 (v8 26): cars behind cones,
+barriers, people, motorbikes or other cars.
+
+v10_oc against v8 (`--b vehicle_v10_oc`): visible +32 (44 gained, 12 lost; +18 to +47 in 95 % of draws,
+p = 2e-5); partly hidden +6 (6 gained, none lost; +2 to +12, no gain in 0.4 % of draws, p = 0.03), +3 of the 18
+clear ones (0 to +6, no gain in 3.5 %); not-police +5 (9 more, 4 fewer; -2 to +15, p = 0.27). Against v10
+(`--a vehicle_v10 --b vehicle_v10_oc`) it gains 5 partly hidden crops and loses none (+1 to +9), and calls 2 more
+and 7 fewer not-police boxes police.
+
+**Photographers on both sides.** `split` keeps every photo v8 was trained or validated on out of test, but not
+other photos by the same Commons photographer, and some of those are near repeats of a v8 photo (the same
+sheriff's car numbered (5) in the study and (1) in v8's folder, or consecutive camera frames).
+`tools/study_hidden_police.py v8-authors --v8-crops <v8's folder> --out v8_authors.txt` finds 59 test sources
+(175 crops: 101 visible, 16 partly hidden and 58 not-police, borderline ones included) whose photographer has
+other photos in v8's training or val folders (3,307 Commons photographers there). `paired --skip-sources
+v8_authors.txt` leaves them out, which leaves 306 crops of 92 sources: v8 calls 88 of the 202 visible, 0 of the 20
+partly hidden and 10 of the 84 not-police crops police, v10 108, 1 and 19, v10_oc 111, 3 and 15. Both of v8's
+partly hidden hits on the full test split come from such sources. v10's partly hidden gain stays one crop (0 to
++3, no gain in 36 % of draws), v10_oc's is +3 (0 to +7, no gain in 11 %), and the visible gains hold (v10 +20,
++10 to +31; v10_oc +23, +12 to +36).
+
+**The rule.** `tools/study_hidden_police.py gate` applies the rule for replacing the shipped classifier to the
+outputs above:
+
+    python tools/study_hidden_police.py gate --new-model models/vehicle_v10.onnx --study study.json \
+        --base-clips v8_x1.json v8_x2.json v8_x3.json --new-clips v10_x1.json v10_x2.json v10_x3.json \
+        --base-crops v8_crops.json --new-crops v10_crops.json --not-civilian configs/police_in_civilian_val.txt
+
+It checks, at 0.85: at each speed-up at least as many police logs found and no more logs without police
+reported; no more BDD civilian crops called police; more held-out partly hidden police called police. It prints
+the table above and exits 1 when a check fails.
+
+**Independent re-run.** A second run from scratch, from the committed tools and models, repeated the v8 and v10
+clip runs at 1x / 2x / 3x, the BDD crop runs and the held-out scores (with its own onnxruntime scorer as well as
+`score`), and scored `models/police_hidden_v1.onnx` again. Every v8 and v10 number above came out the same
+(Hidden signal test scores within 2.5e-5). It did not repeat the 163-log runs or any v10_oc clip run, so v10_oc's
+false log on 91cded81 rests on the first run only. It found:
+
+- The four BDD crops in `configs/police_in_civilian_val.txt` are marked police cars (POLICE on the door, NYPD in
+  three), so every BDD "false positive" of either model is a label error; the list was still made after the
+  results were seen.
+- The 13 not-police boxes v10 adds over v8 (the night fire-brigade scene, the white Explorer from behind, the
+  emergency-management SUV and the Crown Victoria above) are real false alarms, not label errors.
+- No study crop is in both train and test by source, and no v10 training or val file is named after any of the 43
+  clip logs. But 4 of the 13 held-out police logs show a police car v8 trained on: f3cd0d0d the same DC
+  Metropolitan Police car as e4d53680 (embedding cosine 0.996), 2ff4f798 and dc9077b9 the same work-zone sedan as
+  eec8ae97 (0.99), and 931b76ee the Pittsburgh Explorer of v8's train crop `mt_4d324eb4` (perceptual hash
+  distance 4). That is 26 test crops at cosine 0.95 or more. The leak is older than v10 and raises v8's and v10's
+  clip and study numbers alike; it does not explain v10's gains (its extra clip finds, ad870270 and 11ba4e81, have
+  no near-duplicate, cosine at most 0.88 and 0.93). Without the 4 logs, visible is 96 against 122 of 272 and
+  partly hidden 2 against 3. The split should group Argoverse logs by place or vehicle, not by log id.
+- Test crop 672 (an FBI police van) is a pixel copy of v8's val crop `civilian/oc_1696fa9a15edea19_0.jpg`, a police
+  van filed as civilian in the Open Images val crops, so the Open Images counts above are slightly off as well.
+  Test crop 716 is a burst near-copy of a v8 val police photo. Both copies are in val, which only picks the
+  checkpoint.
+- Of 60 random test crops (seed 1129) 5 (8 %) would be labelled differently: three visible crops not identifiable
+  as police from the crop, one box on a blurred car behind the police car and one box with no vehicle. 3 more are
+  marginal (two about 25-30 % covered and labelled visible, one van with no readable text). These lower visible
+  recall for both models alike.
+- No cut of the Hidden signal, even one picked on the test crops, reaches 0.9 precision at 0.3 recall: the best
+  is 0.27 for the track mean and 0.33 for the head.
+
+**Decision: v8 stays; nothing shipped changes.** v10_oc fails the rule: it reports Police on one of the 30
+logs without police at 1x (91cded81, above). v10 passes the gate only with `--not-civilian`; as filed it calls 3
+BDD civilian crops police against v8's 2 (the plain gate exits 1), and the extra one is a police car filed as
+civilian, a label fix made after seeing the results. Its partly hidden gain is one borderline crop (p = 1, no gain
+in 36 % of draws, none on the 18 clear ones), which does not show that it is better on partly hidden police, and
+it calls 21 not-police boxes police against v8's 11, 8 of the 13 it adds in one night video. Its visible gain
+(+25 of 303, +20 of 202 without v8's photographers) is real. Both variants were scored on the same test split,
+so that split is used up for this choice; a next v10 needs new held-out crops, split by photographer and by
+Argoverse place or vehicle. The re-run's leak and label findings raise or lower both models alike and do not change
+the decision.
+
+**Hidden signal.** Population: the police crops (visible or partly hidden) of each split, 468 in train (83
+partly hidden) and 339 in test (36). Commands:
+
+    python tools/study_hidden_police.py features --model models/vehicle_cls.onnx --out feat_v8.csv
+    python tools/study_hidden_police.py embed --weights runs/classify/vehicle_v8/weights/best.pt --cpu --out emb_v8.npz
+    python tools/study_hidden_police.py embed --weights runs/classify/vehicle_v8/weights/best.pt --cpu --grid 2 \
+        --out emb_v8_g2.npz
+    python tools/study_hidden_police.py hidden --features feat_v8.csv --embed emb_v8.npz --no-test   # and emb_v8_g2.npz
+    python tools/study_hidden_police.py hidden --features feat_v8.csv --embed emb_v8.npz \
+        --weights runs/classify/vehicle_v8/weights/best.pt --export models/police_hidden_v1.onnx --out hidden_v1.json
+
+v8's layers up to the pooled values, with its last layer on top, give the shipped ONNX model's probabilities to
+within 1e-5 on all 1,188 crops, and the exported head gives the fitted head's within 4e-6. Chosen on train by
+grouped 5-fold cross-validation (the `--no-test` runs):
+the 1,280 pooled values rather than a 2 x 2 grid of them (head average precision 0.46 against 0.31), PCA to 64
+values with penalty 0.01, and the head's track mean rather than the head alone or the combination with the frame
+geometry (out-of-fold average precision 0.52, 0.46 and 0.35). Results at the cut picked on train (logit 8.66):
+
+| | flagged | partly hidden among them | precision | recall | average precision |
+|---|---|---|---|---|---|
+| train, out of fold (83 partly hidden) | 24 | 20 | 0.83 | 0.24 | 0.52 |
+| test, once (36 partly hidden) | 1 | 1 | 1.0 | 0.03 | 0.28 |
+| test, without borderline crops (18) | 0 | 0 | - | 0 | |
+| test, crops v8 calls police at 0.85 (2) | 0 | 0 | - | 0 | |
+
+For comparison, at cuts picked on train the head alone flags 3 test crops (3 partly hidden), the combination
+none, and the share of the box covered by other boxes 14 (5 partly hidden). The rule for a Hidden report is 0.9
+precision at 0.3 recall on the test split; it is not met, so nothing changes in the app.
+
+The cut does not carry over cleanly. The five fold heads have weight norms of 45, 18, 45, 31 and 13, the head
+fitted on all of train 9.9 (`hidden --no-test` prints them), so a cut picked on out-of-fold logits is stricter on
+the full head's test logits: in sample the full head puts 2 train crops over the track-mean cut, the fold heads
+24 out of fold. The test average precision (0.28) does not depend on the cut, and on train the best precision any
+cut reaches at recall 0.3 or more is 0.67 for the head, 0.79 for its track mean and 0.40 for the combination
+(also printed by `--no-test`), so the outcome does not hang on it; on test no cut at all reaches more than 0.27
+(track mean) or 0.33 (head) at recall 0.3 or more. A stronger penalty fixes the scale but weakens the head:
+with `--head-dims 64 --head-l2 1` the fold heads' norms are 4.6 to 6.2 and the full head's 5.1, but the
+out-of-fold average precision falls to 0.39 (0.41 for the track mean) and the best precision at recall 0.3 or more
+to 0.51; with penalty 10 the two fall to 0.31 and 0.36. A next try could score the test crops with the mean of the
+fold heads instead, and needs new held-out crops, since this test split has been used.
+
 ### Current defaults (2026-11-28)
 
 The same on the desktop (`ReportConfig`, `run_video.py`) and in the phone app (`Settings.kt`, `ReportManager.kt`) unless stated:
