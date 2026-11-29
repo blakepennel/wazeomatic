@@ -50,14 +50,20 @@ classifier ([docs/waze-coverage.md](docs/waze-coverage.md)).
 
 ## Test footage
 
-Not committed either. `tools/fetch_test_videos.py` downloads two CC0 dashcam clips from Wikimedia
-Commons. The UK Road DashCam clips (aap9002, MIT) and the Argoverse 2 sequences (CC BY-NC-SA 4.0)
+Not committed either, with one exception below. `tools/fetch_test_videos.py` downloads two CC0 dashcam
+clips from Wikimedia Commons. The UK Road DashCam clips (aap9002, MIT) and the Argoverse 2 sequences (CC BY-NC-SA 4.0)
 used for the real-footage checks are fetched by hand as described in
 [assets/videos/README.md](assets/videos/README.md). The emergency-vehicle clips used to test police and
 crash reporting come from Wikimedia Commons under CC BY / CC BY-SA (`tools/fetch_commons_videos.py`
 records author and licence per clip). The fog and rain pictures of DAWN (Kenk and Hassaballah,
 Mendeley Data 10.17632/766ygrbt8y.3; all rights reserved, no commercial use or redistribution) are used
 only to measure the weather classifier and are never trained on.
+
+The exception is `docs/images/demo_uk006_construction.gif`, the demo at the top of the README: six seconds
+(1:11.4 to 1:17.3) of clip 006 of [UK Road DashCam](https://huggingface.co/datasets/aap9002/UK-Road-DashCam)
+by aap9002, MIT licence, with the boxes and the report line that `wazeomatic/run_video.py` draws. It was made
+from an 854x480 copy of the clip; the camera's text strip at the bottom (GPS position, speed, date) is cropped
+off, and the result is scaled to 640x324 with 64 colours. It keeps the clip's MIT licence and attribution.
 
 ## Waze
 
