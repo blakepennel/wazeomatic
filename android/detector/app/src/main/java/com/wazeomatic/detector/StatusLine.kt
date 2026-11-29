@@ -48,6 +48,12 @@ object StatusLine {
         }
     }
 
+    /**
+     * The setup parts on the card, one after another: no line starts with the dot (no break before it, which
+     * left "· zoom crop ..." at the start of a line), only after it.
+     */
+    fun setupText(setup: List<String>): String = setup.joinToString("\u00A0\u00A0·  ")
+
     /** The model files a build may carry, with the names the card uses for them. */
     private val BUNDLED = listOf(
         "hazard.onnx" to "hazard", "hazard2.onnx" to "hazard 2", "coco.onnx" to "coco",

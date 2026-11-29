@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ClipsTest {
     @Test
@@ -38,6 +39,16 @@ class ClipsTest {
         assertEquals("1.5 MB", Clips.formatSize(1536L * 1024))
         assertEquals("1:05", Clips.formatDuration(65_000))
         assertEquals("1:01:01", Clips.formatDuration(3_661_000))
+    }
+
+    @Test
+    fun clipInfoOnOneOrTwoLines() {
+        // the main screen's clip card: one line in portrait, the picture size on its own line in the landscape column
+        val f = File.createTempFile("clip", ".mp4").apply { deleteOnExit(); writeBytes(ByteArray(512)) }
+        val info = Clips.Info(19_400, 1280, 1098, null)
+        assertEquals("512 B  ·  0:19  ·  1280×1098", Clips.describe(f, info))
+        assertEquals("512 B  ·  0:19\n1280×1098", Clips.describe(f, info, twoLines = true))
+        assertEquals("512 B", Clips.describe(f, null, twoLines = true))
     }
 
     @Test

@@ -122,4 +122,14 @@ class StatusLineTest {
         assertEquals(listOf("no model bundled", "vehicle, weather, surface missing", "battery: unrestricted"),
             StatusLine.idle({ false }, batteryUnrestricted = true))
     }
+
+    @Test
+    fun theSetupLinesBreakAfterTheDotNotBeforeIt() {
+        val text = StatusLine.setupText(listOf("auto hood", "zoom crop 0.25,0.35,0.75,0.75 on hazard", "battery: unrestricted"))
+        assertEquals("auto hood\u00A0\u00A0·  zoom crop 0.25,0.35,0.75,0.75 on hazard\u00A0\u00A0·  battery: unrestricted", text)
+        // only no-break spaces before each dot: a line never starts with it
+        assertTrue(Regex(" ·").find(text) == null)
+        assertTrue(Regex("\u00A0·").containsMatchIn(text))
+        assertEquals("", StatusLine.setupText(emptyList()))
+    }
 }

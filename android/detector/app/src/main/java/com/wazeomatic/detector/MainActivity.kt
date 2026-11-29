@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
@@ -387,10 +388,12 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
             return
         }
         clipInfo.setTextColor(getColor(R.color.md_on_surface_variant))
-        clipInfo.text = Clips.describe(f, Clips.cachedInfo(f))
+        // the narrow landscape column: the picture size on a line of its own, not wrapped as "· 1280×1098"
+        val twoLines = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        clipInfo.text = Clips.describe(f, Clips.cachedInfo(f), twoLines)
         if (Clips.cachedInfo(f) == null) Thread({
             val info = Clips.info(f)
-            runOnUiThread { if (!isDestroyed && clipName.text == s.video) clipInfo.text = Clips.describe(f, info) }
+            runOnUiThread { if (!isDestroyed && clipName.text == s.video) clipInfo.text = Clips.describe(f, info, twoLines) }
         }, "clip-info").start()
     }
 
@@ -504,7 +507,7 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         val setup = card.setup
         setupRow.visibility = if (setup.isEmpty()) View.GONE else View.VISIBLE
         setupText.visibility = setupRow.visibility
-        setupText.text = setup.joinToString("  ·  ")
+        setupText.text = StatusLine.setupText(setup)
         setupText.maxLines = if (setupOpen) 40 else 2
         setupToggle.text = if (setupOpen) "Show less" else "Show all"
         // the button only when there is more to show (or to fold away again)
