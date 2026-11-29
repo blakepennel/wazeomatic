@@ -52,7 +52,7 @@ class SceneAnalyzerTest {
         for (rule in defaultWeatherRules().values) assertTrue(rule.label, rule.label in Schema.DEFAULT_CLASS_TO_HAZARD)
         for (l in listOf("scene_traffic_standstill", "scene_traffic_heavy", "scene_crash", "scene_crash_other_side",
             "scene_police_other_side", "scene_lane_left", "scene_lane_center", "scene_lane_right", "scene_dark_signal",
-            "police_vehicle")) {
+            "scene_car_on_shoulder", "police_vehicle")) {
             assertTrue(l, l in Schema.DEFAULT_CLASS_TO_HAZARD)
         }
     }

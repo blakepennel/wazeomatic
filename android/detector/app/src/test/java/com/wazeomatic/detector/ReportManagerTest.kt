@@ -115,9 +115,9 @@ class ReportManagerTest {
         val box = BBox(0.8f, 0.66f, 0.09f, 0.11f)
         val m = rm(ReportConfig(globalCooldownS = 0.0, minHits = 1))
         assertTrue((1..5).flatMap { m.update(listOf(det("car", 0.9f, box), det("truck", 0.9f, box))) }.isEmpty())
-        // Car on shoulder was removed (docs/waze-coverage.md): the label its rule gave maps to nothing now
-        assertTrue((1..5).flatMap { m.update(listOf(Detection("scene_car_on_shoulder", 0.8f, box, "scene"))) }.isEmpty())
-        assertTrue("HAZARD_SHOULDER_CAR_STOPPED" in Schema.HAZARD_TYPES)
+        // a vehicle becomes Car on shoulder only through ShoulderCars, whose label is the one mapped
+        assertEquals(listOf("HAZARD_SHOULDER_CAR_STOPPED"),
+            m.update(listOf(Detection("scene_car_on_shoulder", 0.8f, box, "scene"))).map { it.hazardType })
     }
 
     @Test

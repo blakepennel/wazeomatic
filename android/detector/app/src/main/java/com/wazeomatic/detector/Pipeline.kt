@@ -140,7 +140,7 @@ class Pipeline(
             if (w == null && r == null) null else SceneClassifiers(listOf(w, r))
         }
         notes.add(scene?.let { s -> "scene " + (s.cfg.enabled.joinToString(",").ifEmpty { "lights only" }) +
-            (if (s.cfg.policeOtherSide) " +police other side" else "") + (if (s.cfg.driveSide == "left") " (left-hand traffic)" else "") }
+            (if (s.cfg.policeOtherSide) " +police other side" else "") + (if (s.cfg.shoulderCars) " +car on shoulder" else "") + (if (s.cfg.driveSide == "left") " (left-hand traffic)" else "") }
             ?: "scene off")
         modelStatus = if (list.isEmpty()) "model missing" else notes.joinToString(" | ")
         Log.i(TAG, "models: $modelStatus")
@@ -292,6 +292,7 @@ class Pipeline(
                 dets.clear()
                 dets.addAll(gated)
                 lat["police"] = (System.nanoTime() - t1) / 1e6
+                dets.addAll(s.shoulderCars(ts, img, dets, reportManager.hoodFrac.toDouble()))
                 lat["scene"] = (System.nanoTime() - t0) / 1e6
             }
         } catch (e: Exception) {

@@ -78,13 +78,23 @@ class SettingsTest {
         "shoulder_camera_speed" to false, "police_stopped_only" to true)
 
     @Test
-    fun upgradeFromVersionOneDropsTheRemovedShoulderSettings() {
+    fun upgradeFromVersionOneDropsTheOldShoulderSettings() {
+        // the old rule's switch must not switch on the rule that came back under the same key
         assertEquals(2, Settings.SETTINGS_VERSION)
         assertEquals(setOf("shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 1))
         assertEquals("a listener switched on under version 1 stays", true, v1Store["tcp"])
         assertEquals(setOf("tcp", "shoulder_cars", "shoulder_camera_speed"), Settings.migrate(v1Store, 0))
-        assertTrue(Settings.migrate(v1Store - Settings.REMOVED_KEYS, 1).isEmpty())
-        assertTrue(Settings.migrate(v1Store, 2).isEmpty())
+        assertTrue(Settings.migrate(v1Store - Settings.V1_DROPPED_KEYS, 1).isEmpty())
+        assertTrue("a version 2 store keeps the new switch", Settings.migrate(v1Store, 2).isEmpty())
+    }
+
+    @Test
+    fun carOnShoulderIsOffByDefaultLikeTheCommandLine() {
+        assertFalse(Settings().shoulderCars)
+        assertFalse(Settings().sceneConfigOrNull()!!.shoulderCars)
+        assertTrue(Settings(shoulderCars = true).sceneConfigOrNull()!!.shoulderCars)
+        assertTrue("shoulder_cars" in Settings.KNOWN_KEYS)
+        assertTrue(SettingsSpec.ALL.any { it.key == "shoulder_cars" })
     }
 
     @Test
