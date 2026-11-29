@@ -79,6 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--hood-frac", type=float, default=0.10, help="minimum hood/dashboard zone (fraction of height)")
     ap.add_argument("--no-auto-hood", action="store_true",
                     help="do not grow the hood zone from the static bottom rows of the video (wazeomatic/hood.py)")
+    ap.add_argument("--hood-sides", action="store_true",
+                    help="read the learnt hood line from the side quarters of the width (hood.py sides; off by default)")
     add_light_guard_args(ap)
     ap.add_argument("--event-source", default="sim", choices=["sim", "pi", "phone"])
     # sinks
@@ -209,7 +211,7 @@ def main(argv=None) -> int:
     for name, part in (("vehicle classifier", vehicle_clf), ("weather classifier", weather_clf)):
         if part is not None:
             print(f"[info] {name}: {part.clf.path.name}, {part.clf.labels}", file=sys.stderr)
-    hood = None if args.no_auto_hood else HoodEstimator(min_frac=args.hood_frac)
+    hood = None if args.no_auto_hood else HoodEstimator(min_frac=args.hood_frac, sides=args.hood_sides)
     if args.adb_live and args.adb_dry_run:
         raise SystemExit("--adb-live and --adb-dry-run contradict each other")
     try:

@@ -82,16 +82,30 @@ def _hash32(a):
     return (a.astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
 
 
-def drive_frame(i, w=640, h=360):
-    """Scrolling road, a smooth dashboard over the bottom quarter and +-24 sensor noise, from integer hashes only:
-    HoodEstimatorTest.driveFrame builds the same pixels."""
+def drive_frame(i, w=640, h=360, road=24, pillar=False, stripes=0):
+    """Scrolling road (texture 0..255, or 0..15 with road=28), a smooth dashboard over the bottom quarter and +-24
+    sensor noise, from integer hashes only; optionally faint still stripes over the near road just above the dash (a
+    reflection in the glass) or a still mount texture in the outermost 40 px column from 200 px down (the A-pillar
+    and the phone mount). HoodEstimatorTest.driveFrame builds the same pixels."""
     y, x = np.mgrid[0:h, 0:w].astype(np.int64)
     off = (i * 7) % (h * 2)
-    tex = (_hash32((x // 4) * 7919 + ((y + off) // 4) * 104729) >> np.uint64(24)).astype(np.int64)
+    tex = (_hash32((x // 4) * 7919 + ((y + off) // 4) * 104729) >> np.uint64(road)).astype(np.int64)
     dash = 60 + (_hash32((x // 4) * 31 + (y // 4) * 1009 + 5) >> np.uint64(24)).astype(np.int64) % 12
+    g = np.where(y >= 270, dash, tex)
+    if stripes:
+        g = np.where((y >= 170) & (y < 270) & ((x // 8) % 2 == 0), g + stripes, g)
+    if pillar:
+        mount = (_hash32((x // 4) * 131 + (y // 4) * 7 + 11) >> np.uint64(24)).astype(np.int64)
+        g = np.where((x < 40) & (y >= 200), mount, g)
     noise = (_hash32(x * 73 + y * 151 + i * 997 + 1) >> np.uint64(16)).astype(np.int64) % 49 - 24
-    g = np.clip(np.where(y >= 270, dash, tex) + noise, 0, 255).astype(np.uint8)
+    g = np.clip(g + noise, 0, 255).astype(np.uint8)
     return np.dstack([g, g, g])
+
+
+def _drive(est, **kw):
+    for i in range(60):
+        frac = est.update(drive_frame(i, **kw))
+    return frac
 
 
 # hood.py's band ratios on the drive, also in HoodEstimatorTest.noisyDashboardGrowsTheZoneAsOnTheDesktop
@@ -121,3 +135,36 @@ def test_a_bilinear_shrink_keeps_the_noise_and_the_minimum_zone():
     for i in range(60):
         frac = est.update(drive_frame(i))
     assert frac == 0.10
+
+
+# the side rule (sides=True) on the drive over a smooth road: ratios over the side blocks, floored; also in
+# HoodEstimatorTest.sideRuleFindsTheDashboardAndItsRim
+SIDE_RATIOS = [0.0703, 0.0676, 0.0714, 0.0683, 0.0680, 0.0707, 0.0675, 0.0706, 0.0691, 0.0686, 0.0697, 0.0708,
+               0.0703, 0.8627, 0.6249, 0.6306, 0.6215, 0.6015]
+
+
+def test_side_rule_finds_the_dashboard_and_its_rim():
+    # the dash covers bands 14-17 and half of band 13 (its rim): five still bands plus half a band of margin
+    est = HoodEstimator(sides=True)
+    assert abs(_drive(est, road=28) - 5.5 / 18) < 1e-6
+    assert np.allclose(est.ratios(), SIDE_RATIOS, atol=1e-3)
+
+
+def test_side_rule_leaves_a_still_pillar_at_the_edge_out():
+    # the mount in the outermost 40 px stands as still as the dash from 200 px down: read over the whole width it
+    # takes the line to the 40 % maximum, the side rule does not read the outermost block
+    assert _drive(HoodEstimator(), road=28, pillar=True) == 0.40
+    assert abs(_drive(HoodEstimator(sides=True), road=28, pillar=True) - 5.5 / 18) < 1e-6
+
+
+def test_side_rule_floor_keeps_faint_still_stripes_out():
+    # a reflection in the glass 4 grey levels deep over the near road: the floor keeps it out, without the floor
+    # it takes the line to the maximum
+    assert abs(_drive(HoodEstimator(sides=True), road=28, stripes=4) - 5.5 / 18) < 1e-6
+    assert _drive(HoodEstimator(sides=True, floor=0.0), road=28, stripes=4) == 0.40
+
+
+def test_side_rule_takes_a_dashboard_much_smoother_than_the_scene_for_road():
+    # the price of the floor: beside a busy road (texture 0..255) the same dash has under a tenth of the scene's
+    # edges and the line stays at the minimum, where the whole-width rule finds four bands
+    assert _drive(HoodEstimator(sides=True)) == 0.10

@@ -31,7 +31,7 @@ class Pipeline(
     // one thread per pass: every model's whole frame, each zoom pass, the second hazard model
     private val pool = Executors.newFixedThreadPool(5) { r -> Thread(r, "detect").apply { isDaemon = true } }
     /** Learns the dashboard / hood band at the bottom of the picture (null = fixed zone). */
-    val hood: HoodEstimator? = if (settings.autoHood) HoodEstimator(minFrac = settings.hoodFrac) else null
+    val hood: HoodEstimator? = if (settings.autoHood) HoodEstimator(minFrac = settings.hoodFrac, sides = settings.hoodSides) else null
     /** Current hood fraction (for the overlay). */
     val hoodFrac: Float get() = reportManager.hoodFrac
     /** Dark state from the light level of the upper part of the frame (null = setting light_guard off); see LightGuard. */
