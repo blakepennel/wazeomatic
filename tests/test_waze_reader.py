@@ -1,7 +1,7 @@
 from wazeomatic.report_manager import ReportConfig, ReportManager
 from wazeomatic.schema import Detection, HAZARD_TYPES
 from wazeomatic.waze_reader import (WazeAlert, WazeAlerts, WazeScreen, classify_text, group_cards, parse_cards,
-                                    parse_distance, parse_uiautomator_xml)
+                                    parse_distance, parse_uiautomator_xml, takeover_card)
 
 
 def test_distances():
@@ -235,3 +235,83 @@ def test_held_back_counts_by_reason():
         events += m.update([pothole], frame_index=i)
     assert [e.hazard_type for e in events] == ["HAZARD_ON_ROAD_CONSTRUCTION"]
     assert m.held_back_by_reason == {"cooldown": 1, "waze": 1}
+
+
+def _pin(x, y, fill="yellow", kind="hazard", icon="dark"):
+    from wazeomatic.waze_vision import Pin
+    return Pin(x, y, 46, fill, (24, 255, 255), kind, 1.0, {"icon": icon} if icon else {})
+
+
+def test_pins_are_new_only_when_not_in_the_last_screenshot():
+    # twin of pinsAreNewOnlyWhenNotInTheLastScreenshot
+    clk = Clock()
+    clk.t = 5.0
+    w = WazeAlerts(clock=clk)
+    a = _pin(300, 900)
+    assert w.update_pins([a], 1080) == [a] and w.pins_seen_at == 5.0
+    moved = _pin(400, 950)                     # the map moved 112 px, within 15 % of the width: the same pin
+    other = _pin(400, 950, fill="orange", kind="closure", icon=None)
+    far = _pin(400, 1400)                      # 450 px further down: another pin
+    assert w.update_pins([moved, other, far], 1080) == [other, far]
+    assert w.update_pins([], 1080) == []
+    assert w.update_pins([far], 1080) == [far]  # only the last screenshot counts
+
+
+def test_pins_cover_only_when_asked_and_mapped():
+    # twin of pinsCoverOnlyWhenAskedAndMapped
+    clk = Clock()
+    w = WazeAlerts(clock=clk, pin_keys={"police": "POLICE"})
+    w.update_pins([_pin(300, 900, fill="blue", kind="police", icon=None), _pin(700, 900)], 1080)
+    assert w.covering("POLICE") is None                                  # pins only when asked
+    a = w.covering("POLICE_OTHER_SIDE", pins=True)
+    assert (a.hazard_type, a.text, a.distance_m, a.kind) == ("POLICE", "map pin: police", None, "pin")
+    assert w.covering("HAZARD_ON_ROAD_POTHOLE", pins=True) is None       # a hazard pin names no hazard
+    clk.t = 121.0
+    assert w.covering("POLICE", pins=True) is None                       # older than the skip window
+    closure = WazeAlerts(clock=clk)
+    closure.update_pins([_pin(500, 1400, fill="orange", kind="closure", icon=None)], 1080)
+    assert all(closure.covering(k, pins=True) is None for k in HAZARD_TYPES)   # a closure is no hazard
+
+
+def test_pin_skip_is_a_setting():
+    # twin of pinSkipIsASetting
+    clk = Clock()
+    w = WazeAlerts(clock=clk, pin_keys={"police": "POLICE"})
+    w.update_pins([_pin(300, 900, fill="blue", kind="police", icon=None)], 1080)
+    off = ReportManager(ReportConfig(), clock=clk, waze=w)
+    assert [e.hazard_type for e in _police_run(off, clk)] == ["POLICE"]
+    on = ReportManager(ReportConfig(waze_pin_skip=True), clock=clk, waze=w)
+    assert _police_run(on, clk) == [] and on.confirmations[0]["waze"]["kind"] == "pin"
+
+
+# The panel real Waze opens for an alert (a pin tapped on the map, and likely the popup while driving): its texts
+# carry com.waze:id/genTakeOver* ids. Street, age and reporter here are invented.
+def _takeover_xml(line1, line4, dist="0.4 mi away"):
+    def node(rid, text, top):
+        return (f'<node index="0" text="{text}" resource-id="com.waze:id/{rid}" class="android.widget.TextView" '
+                f'package="com.waze" content-desc="" bounds="[60,{top}][1000,{top + 50}]" />')
+    rows = [node("genTakeOverLine4", line4, 1700), node("genTakeOverLine1", line1, 1500),
+            node("genTakeOverLine2", dist, 1560), node("genTakeOverLine3", "Sample St", 1620),
+            node("genTakeOverUser", "2 days ago by Tester", 1800),
+            node("genTakeOverRight1ButtonText", "12", 1500), node("genTakeOverRight3ButtonText", "Not there", 1900),
+            node("navBarEta", "1:05 h", 200)]
+    return ('<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node index="0" text="" '
+            'package="com.waze" bounds="[0,0][1080,2400]">' + "".join(rows) + "</node></hierarchy>")
+
+
+def test_takeover_card_orders_lines_and_drops_buttons():
+    nodes = [("com.waze:id/genTakeOverLine4", "Pothole Detected"), ("com.waze:id/genTakeOverLine1", "Pothole"),
+             ("com.waze:id/genTakeOverRight3ButtonText", "Not there"), ("com.waze:id/genTakeOverLine2", "1 mi away")]
+    assert takeover_card(nodes) == ["Pothole", "1 mi away", "Pothole Detected"]
+
+
+def test_takeover_panel_of_real_waze_is_one_alert():
+    screen = parse_uiautomator_xml(_takeover_xml("Pothole", "Pothole Detected"), now=0)
+    assert [a.hazard_type for a in screen.alerts] == ["HAZARD_ON_ROAD_POTHOLE"]
+    assert abs(screen.alerts[0].distance_m - 643.7) < 1
+    assert screen.unknown == []
+
+
+def test_closure_card_is_not_a_hazard():
+    screen = parse_uiautomator_xml(_takeover_xml("Closed turn", "Construction - Please report when open"), now=0)
+    assert screen.alerts == [] and screen.unknown == []

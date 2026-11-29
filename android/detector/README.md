@@ -143,6 +143,8 @@ extras again (no second `dry_run false` or autostart).
 | `tcp` / `tcp_port` | false / 8765 | JSON-lines listener next to the camera or video source (the `tcp` source always listens). Every event goes through the app's Report Manager, so it shares the one-report-a-minute budget, and every line gets an answer (`ok sent`, `ok cooldown`, `ok held_back`, `ok confirmed`, `ok send_error` or `error <reason>`). It is counted like the camera's own, in the status line and the drive log (`"via":"tcp"`); the light guard does not hold it. Serves local addresses only, at most 4 connections, lines up to 4096 bytes ([docs/raspberry-pi.md](../../docs/raspberry-pi.md#security)); it listens on every interface, and a carrier's private network counts as local, so set `tcp_token` when the listener is on over mobile data. Older builds stored `tcp` as on, so an upgrade from one switches the listener off once (`settings_version`) |
 | `tcp_token` | "" | shared token the events must carry in a `token` field (no spaces, at least 8 characters); a missing or wrong one gets `error token`. Empty accepts any sender on the local network (`--es tcp_token "''"` turns the token off: from PowerShell a bare `""` never reaches the phone); a launch whose `tcp_token` breaks the rule is refused as a whole with a message (and a logcat warning): nothing is imported, saved or started, though a `stop` extra still stops, as `wazeomatic.tcp_listener --token` refuses to start. Sent in clear text: it keeps other devices out, not someone reading the traffic |
 | `waze_reader` | true | before an event is sent, ask the Waze reader whether Waze already shows that report nearby; if so it is counted as a confirmation and not sent (same rule as `waze=` in `wazeomatic/report_manager.py`). Needs the accessibility service below |
+| `waze_pins_s` | 3 | Android 11 and later: while real Waze is the active window, a screenshot this often (seconds) is searched for report pins and dropped (Waze reader below; `--waze-pins` on the desktop). 0 = off; the platform refuses two screenshots less than about a second apart |
+| `waze_pin_skip` | false | a map pin whose colour names its category counts as already reported, like an alert card (`--waze-pin-skip`). Off because a pin has no distance and no pin colour stands for a hazard type yet (`WazeVision.PIN_KEY` is empty) |
 | `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic, shoulder reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
 | `vehicle_classifier` / `vehicle_crops` | true / 4 | second stage on the COCO car / truck / bus boxes (needs `vehicle_cls.onnx` and the COCO model): police, ambulance, fire engine (`--no-vehicle` / `--vehicle-crops` on the desktop) |
 | `weather` | true | weather (whole frame) and road-surface (patch of road ahead) classifiers, twice a second (`--no-weather`) |
@@ -180,6 +182,20 @@ and never taps or changes anything. It parses the alert cards with `WazeText.kt`
 Settings > Accessibility > "Wazeomatic Waze reader"; the app shows a hint while it is off. The status
 line shows what Waze has ahead and how many events were confirmed instead of sent ("held back ... on Waze"). Logcat tag
 `WazeomaticWaze`: `WAZE_ALERT {json}` per new alert, `CONFIRMED {json}` per suppressed event.
+
+Report pins are drawn on Waze's map and are not in the window tree. On Android 11 and later the service
+also takes a screenshot of real Waze (not the mock) every `waze_pins_s` while Waze is the active window and
+the screen is on (`android:canTakeScreenshot` in `res/xml/waze_watcher.xml`), searches a half-size copy for
+pins with `WazeVision.kt` (the twin of `wazeomatic/waze_vision.py`) and drops it: the buffer is closed, the
+bitmaps are recycled and nothing is written to storage. A pin not in the previous screenshot is logged as
+`WAZE_PIN {json}` (centre and radius in screen pixels, colour family and median HSV, category if the colour
+is confirmed, the icon of a yellow disc) and, during a run, as a `waze_pin` record in the drive log. Each
+screenshot adds a debug line `WAZE_SHOT {json}` with its capture, copy and search times. On the N10 a
+screenshot every 3 s costs about 4 % of one core ([docs/waze-coverage.md](../../docs/waze-coverage.md#reading-waze-before-reporting)).
+Android 10 and older find no pins.
+On the N10, switching the service on a second or two after `adb install -r` bound it with the previous
+build's service settings: `adb shell dumpsys accessibility` listed it with `capabilities=1` (no screenshot
+right; 129 with it) and it got no events at all. Switching it off and on again fixed it.
 
 Debug builds also accept a test broadcast that feeds synthetic frames into the running pipeline
 (release builds do not register it):

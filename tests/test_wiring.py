@@ -82,6 +82,22 @@ def test_phone_fusion_overlap_matches_the_desktop():
     assert '"fusion_iou"' in kt.split("KNOWN_KEYS", 1)[1].split(")", 1)[0]
 
 
+def test_phone_waze_pin_settings_match_the_desktop():
+    # the phone searches a Waze screenshot every waze_pins_s and --waze-pins is its twin; a pin holds back a report
+    # only when asked, on both sides
+    import re
+
+    kt = (ROOT / "android" / "detector" / "app" / "src" / "main" / "java" / "com" / "wazeomatic" / "detector"
+          / "Settings.kt").read_text(encoding="utf-8")
+    pins_s = float(re.search(r"val wazePinsS: Float = ([0-9.]+)f", kt).group(1))
+    skip = re.search(r"val wazePinSkip: Boolean = (true|false)", kt).group(1) == "true"
+    args = run_video.build_parser().parse_args(["clip.mp4"])
+    assert args.waze_pins == pins_s and pins_s >= 1.0
+    assert args.waze_pin_skip is skip is ReportConfig().waze_pin_skip is False
+    keys = kt.split("KNOWN_KEYS", 1)[1].split(")", 1)[0]
+    assert '"waze_pins_s"' in keys and '"waze_pin_skip"' in keys
+
+
 def test_label_floor_only_raises_the_bar():
     cfg = ReportConfig(min_confidence=0.6, min_confidence_by_label={"pothole": 0.45}, global_cooldown_s=0)
     rm = ReportManager(cfg, clock=lambda: 1000.0)

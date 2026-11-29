@@ -52,6 +52,8 @@ data class Settings(
     val wazeReader: Boolean = true,         // skip events Waze already shows (needs WazeWatcherService switched on)
     val wazeSkipM: Float = 1200f,           // ... when Waze showed the alert at most this far ahead
     val wazeSkipS: Float = 120f,            // ... and at most this long ago
+    val wazePinsS: Float = 3f,              // a Waze screenshot this often to find report pins; 0 = off (Android 11+)
+    val wazePinSkip: Boolean = false,       // a map pin of a known category may hold back a report too
     val lightGuard: Boolean = true,         // hold back the reports not trusted in the dark (LightGuard), like --no-light-guard
     val vehicleClassifier: Boolean = true,  // police / ambulance / fire on COCO vehicles (needs vehicle_cls.onnx)
     val vehicleCrops: Int = 4,              // largest vehicles classified per frame
@@ -105,6 +107,7 @@ data class Settings(
         globalCooldownS = globalCooldownS.toDouble(),
         wazeSkipM = wazeSkipM.toDouble(),
         wazeSkipS = wazeSkipS.toDouble(),
+        wazePinSkip = wazePinSkip,
         roadTop = (geometry[2] - 0.15).toFloat(),
         classToHazard = Schema.DEFAULT_CLASS_TO_HAZARD + parseClassMap(classMap),
     )
@@ -152,6 +155,8 @@ data class Settings(
             .putBoolean("waze_reader", wazeReader)
             .putFloat("waze_skip_m", wazeSkipM)
             .putFloat("waze_skip_s", wazeSkipS)
+            .putFloat("waze_pins_s", wazePinsS)
+            .putBoolean("waze_pin_skip", wazePinSkip)
             .putBoolean("light_guard", lightGuard)
             .putBoolean("vehicle_classifier", vehicleClassifier)
             .putInt("vehicle_crops", vehicleCrops)
@@ -220,6 +225,8 @@ data class Settings(
             wazeReader = z("waze_reader", wazeReader),
             wazeSkipM = f("waze_skip_m", wazeSkipM),
             wazeSkipS = f("waze_skip_s", wazeSkipS),
+            wazePinsS = f("waze_pins_s", wazePinsS).coerceIn(0f, 60f),
+            wazePinSkip = z("waze_pin_skip", wazePinSkip),
             lightGuard = z("light_guard", lightGuard),
             vehicleClassifier = z("vehicle_classifier", vehicleClassifier),
             vehicleCrops = i("vehicle_crops", vehicleCrops).coerceIn(0, 16),
@@ -251,7 +258,7 @@ data class Settings(
             "global_cooldown", "min_hits", "window", "dry_run", "target_package",
             "tcp", "tcp_port", "tcp_token", "class_map", "zoom_crop", "ensemble", "fusion", "fusion_iou", "ensemble_weights",
             "class_conf", "report_class_conf", "track_iou", "track_grow", "hood_frac", "auto_hood",
-            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
+            "zoom_coco", "rect_input", "ort_threads", "ort_backend", "max_det", "max_per_class", "zoom_every", "orientation", "waze_reader", "waze_skip_m", "waze_skip_s", "waze_pins_s", "waze_pin_skip", "light_guard", "vehicle_classifier", "vehicle_crops", "weather",
             "scene_features", "police_other_side", "police_stopped_only", "shoulder_cars", "shoulder_camera_speed", "drive_side", "use_gps_speed", "camera_geometry",
         )
 
@@ -385,6 +392,8 @@ data class Settings(
                 wazeReader = p.getBoolean("waze_reader", d.wazeReader),
                 wazeSkipM = p.getFloat("waze_skip_m", d.wazeSkipM),
                 wazeSkipS = p.getFloat("waze_skip_s", d.wazeSkipS),
+                wazePinsS = p.getFloat("waze_pins_s", d.wazePinsS),
+                wazePinSkip = p.getBoolean("waze_pin_skip", d.wazePinSkip),
                 lightGuard = p.getBoolean("light_guard", d.lightGuard),
                 vehicleClassifier = p.getBoolean("vehicle_classifier", d.vehicleClassifier),
                 vehicleCrops = p.getInt("vehicle_crops", d.vehicleCrops),

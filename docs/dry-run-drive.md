@@ -397,7 +397,7 @@ items 6 and 8.
 From the laptop's log:
 
 ```powershell
-Select-String -Path runs\drive\2026-12-05\logcat.txt -Pattern 'WAZE_ALERT|WAZE_UNKNOWN|CONFIRMED'
+Select-String -Path runs\drive\2026-12-05\logcat.txt -Pattern 'WAZE_ALERT|WAZE_UNKNOWN|WAZE_PIN|CONFIRMED'
 ```
 
 - `WAZE_ALERT {json}` is an alert the reader understood, with its type and distance.
@@ -406,6 +406,11 @@ Select-String -Path runs\drive\2026-12-05\logcat.txt -Pattern 'WAZE_ALERT|WAZE_U
   `WazeText.kt`, with the logged text as a test case in `tests/test_waze_reader.py` and `WazeTextTest.kt` (street
   names left out). `python -c "from wazeomatic.waze_reader import classify_text; print(classify_text('<text>'))"`
   shows what the Python side makes of a text. A text that is not an alert gets a line in the results saying so.
+- `WAZE_PIN {json}` is a report pin found in a screenshot of the Waze map (Android 11 and later, every
+  `waze_pins_s`): its colour, its category when the colour is confirmed, and where it was on the screen. The drive
+  log has the same as `waze_pin` lines. A pin on the recording's map with no line near that time is one the finder
+  missed; a line with no pin there is a false find. For an unnamed colour, note what the alert card said about it
+  (sprint item 15, `docs/waze-coverage.md`).
 - `CONFIRMED {json}`, and the "held back: on Waze" rows of the report, are hazards counted as confirmed instead of
   reported. The item needs at least one.
 

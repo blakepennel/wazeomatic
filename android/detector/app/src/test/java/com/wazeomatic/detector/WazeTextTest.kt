@@ -136,6 +136,42 @@ class WazeTextTest {
         assertNull(w.covering("TRAFFIC_HEAVY"))
     }
 
+    private fun pin(x: Int, y: Int, fill: String = "yellow", kind: String? = "hazard", icon: String? = "dark") =
+        WazePin(x, y, 46, fill, 24, 255, 255, kind, icon, null, 1.0)
+
+    @Test
+    fun pinsAreNewOnlyWhenNotInTheLastScreenshot() {
+        // twin of test_pins_are_new_only_when_not_in_the_last_screenshot
+        now = 5.0
+        val w = WazeAlerts(clock = { now })
+        val a = pin(300, 900)
+        assertEquals(listOf(a), w.updatePins(listOf(a), 1080))
+        assertEquals(5.0, w.pinsSeenAt, 0.0)
+        val moved = pin(400, 950)                 // the map moved 112 px, within 15 % of the width: the same pin
+        val other = pin(400, 950, "orange", "closure", null)
+        val far = pin(400, 1400)                  // 450 px further down: another pin
+        assertEquals(listOf(other, far), w.updatePins(listOf(moved, other, far), 1080))
+        assertTrue(w.updatePins(emptyList(), 1080).isEmpty())
+        assertEquals(listOf(far), w.updatePins(listOf(far), 1080))   // only the last screenshot counts
+    }
+
+    @Test
+    fun pinsCoverOnlyWhenAskedAndMapped() {
+        // twin of test_pins_cover_only_when_asked_and_mapped
+        now = 0.0
+        val w = WazeAlerts(clock = { now }, pinKeys = mapOf("police" to "POLICE"))
+        w.updatePins(listOf(pin(300, 900, "blue", "police", null), pin(700, 900)), 1080)
+        assertNull(w.covering("POLICE"))                                 // pins only when asked
+        val a = w.covering("POLICE_OTHER_SIDE", pins = true)!!
+        assertEquals(listOf<Any?>("POLICE", "map pin: police", null, "pin"), listOf(a.hazardType, a.text, a.distanceM, a.kind))
+        assertNull(w.covering("HAZARD_ON_ROAD_POTHOLE", pins = true))    // a hazard pin names no hazard
+        now = 121.0
+        assertNull(w.covering("POLICE", pins = true))                    // older than the skip window
+        val closure = WazeAlerts(clock = { now })
+        closure.updatePins(listOf(pin(500, 1400, "orange", "closure", null)), 1080)
+        assertTrue(Schema.HAZARD_TYPES.keys.all { closure.covering(it, pins = true) == null })   // a closure is no hazard
+    }
+
     @Test
     fun farAlertDoesNotCover() {
         val w = WazeAlerts(maxDistanceM = 500.0, clock = { now })
@@ -213,5 +249,38 @@ class WazeTextTest {
         assertNotNull(w.covering("POLICE", maxAge = 300.0))    // still remembered (ttl 600 s)
         now = 700.0
         assertNull(w.covering("POLICE", maxAge = 1000.0))
+    }
+
+    /** Real Waze's alert panel: texts with com.waze:id/genTakeOver* ids (street, age, reporter invented). */
+    private fun takeover(line1: String, line4: String) = listOf(
+        TextNode("1:05 h", 60, 200, 300, 250, "com.waze:id/navBarEta"),
+        TextNode(line4, 60, 1700, 1000, 1750, "com.waze:id/genTakeOverLine4"),
+        TextNode(line1, 60, 1500, 1000, 1550, "com.waze:id/genTakeOverLine1"),
+        TextNode("0.4 mi away", 60, 1560, 1000, 1610, "com.waze:id/genTakeOverLine2"),
+        TextNode("Sample St", 60, 1620, 1000, 1670, "com.waze:id/genTakeOverLine3"),
+        TextNode("2 days ago by Tester", 60, 1800, 1000, 1850, "com.waze:id/genTakeOverUser"),
+        TextNode("12", 900, 1500, 1000, 1550, "com.waze:id/genTakeOverRight1ButtonText"),
+        TextNode("Not there", 60, 1900, 1000, 1950, "com.waze:id/genTakeOverRight3ButtonText"),
+    )
+
+    @Test
+    fun takeoverCardOrdersLinesAndDropsButtons() {
+        assertEquals(listOf("Pothole", "0.4 mi away", "Sample St", "Pothole Detected", "2 days ago by Tester"),
+            WazeText.takeoverCard(takeover("Pothole", "Pothole Detected")))
+    }
+
+    @Test
+    fun takeoverPanelOfRealWazeIsOneAlert() {
+        val screen = WazeText.parseNodes("com.waze", takeover("Pothole", "Pothole Detected"), now = 0.0)
+        assertEquals(listOf("HAZARD_ON_ROAD_POTHOLE"), screen.alerts.map { it.hazardType })
+        assertEquals(643.7, screen.alerts[0].distanceM!!, 1.0)
+        assertTrue(screen.unknown.isEmpty())
+    }
+
+    @Test
+    fun closureCardIsNotAHazard() {
+        val screen = WazeText.parseNodes("com.waze", takeover("Closed turn", "Construction - Please report when open"), now = 0.0)
+        assertTrue(screen.alerts.isEmpty())
+        assertTrue(screen.unknown.isEmpty())
     }
 }

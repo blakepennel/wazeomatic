@@ -1,13 +1,14 @@
 package com.wazeomatic.detector
 
 import java.util.Locale
+import kotlin.math.max
 
 // Port of wazeomatic/waze_reader.py: what the Waze screen says, as text. Pure Kotlin (no Android
 // imports) so it runs in the JVM unit tests; WazeWatcherService feeds it the accessibility tree.
 // Patterns, their order and the grouping rules are the same as the Python file; change both together.
 
-/** One on-screen text with its bounds in screen pixels (left, top, right, bottom). */
-data class TextNode(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int)
+/** One on-screen text with its bounds in screen pixels (left, top, right, bottom) and its view id, if any. */
+data class TextNode(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int, val id: String = "")
 
 /** One alert Waze shows (a card of another driver's report, or a "Still there?" prompt). */
 class WazeAlert(
@@ -16,7 +17,7 @@ class WazeAlert(
     /** The texts of the card, joined with " · ". */
     val text: String,
     distanceM: Double?,
-    /** "alert" or "still_there". */
+    /** "alert", "still_there", or "pin" (a map pin, [WazeAlerts.covering] with pins). */
     val kind: String = "alert",
     ts: Double = nowSeconds(),
 ) {
@@ -95,6 +96,10 @@ object WazeText {
         RegexOption.IGNORE_CASE,
     )
     private val REPORTED = Regex("reported", RegexOption.IGNORE_CASE)
+    /** A card titled as a closure is a Closure report (never automated), whatever its sub-line says. */
+    private val CLOSURE_TITLE = Regex(
+        "^(closed|closure)\\b|\\b(road|street|lane|turn) closed$|^closure", RegexOption.IGNORE_CASE,
+    )
     /** Alert context without the bare distance: what makes an unclassified card worth logging. */
     private val WORDED_CONTEXT = Regex(
         "reported|ahead|still there|\\bago\\b|\\bthanks\\b|not there|on your route", RegexOption.IGNORE_CASE,
@@ -151,6 +156,8 @@ object WazeText {
         for (card in cards) {
             val joined = card.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
             if (joined.isEmpty() || !ALERT_CONTEXT.containsMatchIn(joined)) continue
+            // "Closed turn": a closure, a report we never make; its "Construction" sub-line must not count
+            if (card.isNotEmpty() && CLOSURE_TITLE.containsMatchIn(card[0].trim())) continue
             // the title line names the type; try every line before the joined text
             val key = card.firstNotNullOfOrNull { classifyText(it) } ?: classifyText(joined)
             val kind = if (STILL_THERE.containsMatchIn(joined)) "still_there" else "alert"
@@ -172,9 +179,28 @@ object WazeText {
         val texts = nodes.map { it.text }
         val sheet = texts.any { isReportSheet(it) }
         if (sheet) return WazeScreen(packageName, emptyList(), true, texts)
-        val (alerts, unknown) = parseCardsAndUnknown(groupCards(nodes), now)
+        val (panelNodes, rest) = nodes.partition { TAKEOVER_ID.containsMatchIn(it.id) }
+        val panel = takeoverCard(panelNodes)
+        val cards = if (panel.isEmpty()) groupCards(rest) else listOf(panel) + groupCards(rest)
+        val (alerts, unknown) = parseCardsAndUnknown(cards, now)
         return WazeScreen(packageName, alerts, false, texts, unknown)
     }
+
+    /**
+     * Real Waze (5.28) shows an alert, both the one that pops up on the way and the one opened from a map pin,
+     * in one "take-over" panel whose lines carry view ids: genTakeOverLine1 is the type ("Pothole"), Line2 the
+     * distance ("0.4 mi away"), Line3 the street, Line4 the sub-type, User the age and reporter. The panel's
+     * buttons (thumbs up and its count) are not part of the alert.
+     */
+    private val TAKEOVER_ID = Regex("TakeOver", RegexOption.IGNORE_CASE)
+    private val TAKEOVER_SKIP = Regex("Button", RegexOption.IGNORE_CASE)
+    private val LINE_NO = Regex("Line(\\d+)")
+
+    /** The texts of the take-over panel in reading order; buttons left out. */
+    fun takeoverCard(nodes: List<TextNode>): List<String> =
+        nodes.filter { TAKEOVER_ID.containsMatchIn(it.id) && !TAKEOVER_SKIP.containsMatchIn(it.id) }
+            .sortedWith(compareBy<TextNode>({ LINE_NO.find(it.id)?.groupValues?.get(1)?.toInt() ?: 99 }, { it.id }))
+            .map { it.text }
 
     /**
      * Does an alert of [alertKey] already stand for an event of [eventKey]? Same key, always. Traffic and
@@ -212,21 +238,28 @@ object WazeText {
  *
  * [ttlS] is how long an alert is remembered at all. [covering] and [ahead] look at a shorter window
  * ([maxAgeS], or the age the caller passes from ReportConfig.wazeSkipS), so the skip window is a setting
- * that does not need a new shared instance.
+ * that does not need a new shared instance. [pinKeys] maps a pin category to the hazard key it stands for.
  */
 class WazeAlerts(
     val ttlS: Double = 600.0,
     val maxDistanceM: Double = 1200.0,
     val maxAgeS: Double = 120.0,
     private val clock: () -> Double = ::nowSeconds,
+    private val pinKeys: Map<String, String> = WazeVision.PIN_KEY,
 ) {
     private val lock = Any()
     private val alerts = ArrayList<WazeAlert>()
+    /** Pin category ([WazePin.kind]) to the last time a screenshot showed one. */
+    private val pinSeen = HashMap<String, Double>()
+    private var lastPins: List<WazePin> = emptyList()
 
     @Volatile var reportSheetOpen = false
         private set
     /** Last time a Waze screen was read at all (0 = never). */
     @Volatile var lastSeen = 0.0
+        private set
+    /** Last time a Waze screenshot was searched for pins (0 = never). */
+    @Volatile var pinsSeenAt = 0.0
         private set
 
     /** Merge one screen read. Returns the alerts that are new (not seen within the TTL). */
@@ -252,17 +285,37 @@ class WazeAlerts(
         return new
     }
 
+    /**
+     * Merge the pins found in one screenshot [width] pixels wide. Returns the pins that are new: no pin of the
+     * same fill and icon within max(3 r, 15 % of the width) in the previous screenshot (the map moves between two).
+     */
+    fun updatePins(pins: List<WazePin>, width: Int): List<WazePin> {
+        val now = clock()
+        synchronized(lock) {
+            expire(now)
+            val new = pins.filter { p -> lastPins.none { q -> q.fill == p.fill && q.icon == p.icon && samePin(p, q, width) } }
+            lastPins = pins
+            pinsSeenAt = now
+            for (p in pins) p.kind?.let { pinSeen[it] = now }
+            return new
+        }
+    }
+
     /** Caller holds lock. */
     private fun expire(now: Double) {
         alerts.removeAll { now - it.ts > ttlS }
+        pinSeen.entries.removeAll { now - it.value > ttlS }
     }
 
     /**
      * The alert that already reports [hazardType] nearby, if any (most recently seen first): the same report
      * ([WazeText.sameReport]), last on screen at most [maxAge] seconds ago and shown at most [maxDistance]
      * metres ahead. An alert without a distance ("Still there?") is at the car and always near enough.
+     * With [pins], a map pin of a category that stands for a report ([WazeVision.PIN_KEY]) seen in a screenshot
+     * at most [maxAge] seconds ago counts too (kind "pin", no distance).
      */
-    fun covering(hazardType: String, maxDistance: Double = maxDistanceM, maxAge: Double = maxAgeS): WazeAlert? {
+    fun covering(hazardType: String, maxDistance: Double = maxDistanceM, maxAge: Double = maxAgeS,
+                 pins: Boolean = false): WazeAlert? {
         val now = clock()
         synchronized(lock) {
             expire(now)
@@ -273,6 +326,13 @@ class WazeAlerts(
                 val d = a.distanceM
                 if (d != null && d > maxDistance) continue
                 return a
+            }
+            if (pins) {
+                for ((kind, at) in pinSeen.entries.sortedByDescending { it.value }) {
+                    if (now - at > maxAge) continue
+                    val key = pinKeys[kind] ?: continue
+                    if (WazeText.sameReport(key, hazardType)) return WazeAlert(key, "map pin: $kind", null, kind = "pin", ts = at)
+                }
             }
         }
         return null
@@ -288,7 +348,11 @@ class WazeAlerts(
     }
 
     fun clear() {
-        synchronized(lock) { alerts.clear() }
+        synchronized(lock) {
+            alerts.clear()
+            pinSeen.clear()
+            lastPins = emptyList()
+        }
     }
 
     fun summary(limit: Int = 3): String {
@@ -306,5 +370,13 @@ class WazeAlerts(
     companion object {
         /** The process-wide instance: WazeWatcherService writes it, the detector's ReportManager reads it. */
         val shared = WazeAlerts()
+
+        /** Two finds in consecutive screenshots that are one pin (waze_reader._same_pin). */
+        fun samePin(p: WazePin, q: WazePin, width: Int): Boolean {
+            val tol = max(3.0 * max(p.r, q.r), 0.15 * width)
+            val dx = (p.x - q.x).toDouble()
+            val dy = (p.y - q.y).toDouble()
+            return dx * dx + dy * dy <= tol * tol
+        }
     }
 }

@@ -1,15 +1,25 @@
 package com.wazeomatic.detector
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityService.ScreenshotResult
+import android.accessibilityservice.AccessibilityService.TakeScreenshotCallback
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Reads what Waze (or mock Waze) shows on screen, so the detector does not send a report Waze already
@@ -21,6 +31,13 @@ import android.view.accessibility.AccessibilityNodeInfo
  * with their bounds, parses them with [WazeText] and merges them into [WazeAlerts.shared], which the
  * pipeline's ReportManager consults before it sends an event. New alerts go to logcat as
  * `WAZE_ALERT {json}` under tag [TAG].
+ *
+ * Report pins are drawn on Waze's map surface and are not in the tree. On Android 11 and later, while real Waze
+ * is the active window and the reader is on, the service takes a screenshot every "waze_pins_s" seconds (0 = off;
+ * the platform refuses two closer than about a second), searches a half-size copy for pins ([WazeVision]) and
+ * drops it: no screenshot is stored, the buffer is closed and the bitmaps recycled. New pins go to
+ * [WazeAlerts.shared] and to logcat as `WAZE_PIN {json}`, and to the drive log of a run in progress; one
+ * `WAZE_SHOT` debug line per screenshot gives its cost. Older Android versions find no pins.
  *
  * The user switches it on under Settings > Accessibility; the "waze_reader" setting turns the check off
  * without touching the system setting.
@@ -36,6 +53,16 @@ class WazeWatcherService : AccessibilityService() {
         readScheduled = false
         readNow()
     }
+    private var pinsS = 0f
+    private var pinLoopPosted = false
+    private val shotBusy = AtomicBoolean(false)
+    private var shotExecutor: ExecutorService? = null
+    /** One screenshot's pixels, reused while Waze stays in front and dropped when it leaves. */
+    @Volatile private var pixels: IntArray? = null
+    private val pinRunnable = Runnable {
+        pinLoopPosted = false
+        pinTick()
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -47,6 +74,7 @@ class WazeWatcherService : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg !in WazeText.WAZE_PACKAGES) return
         if (!readerEnabled()) return
+        if (pkg == WazeText.WAZE_PACKAGES[0]) startPins()
         val now = SystemClock.uptimeMillis()
         val wait = lastReadAt + MIN_READ_INTERVAL_MS - now
         if (wait <= 0 && !readScheduled) {
@@ -57,15 +85,109 @@ class WazeWatcherService : AccessibilityService() {
         }
     }
 
-    /** The setting is re-read once every few seconds, not on every event. */
+    /** The settings are re-read once every few seconds, not on every event. */
     private fun readerEnabled(): Boolean {
         val now = SystemClock.uptimeMillis()
         if (now - enabledCheckedAt > 5000L) {
             enabledCheckedAt = now
-            enabledCache = try { Settings.load(this).wazeReader } catch (e: Exception) { true }
+            val s = try { Settings.load(this) } catch (e: Exception) { null }
+            enabledCache = s?.wazeReader ?: true
+            pinsS = s?.wazePinsS ?: 0f
         }
         return enabledCache
     }
+
+    /** Starts the screenshot loop if it is not running; it stops itself when Waze is no longer in front. */
+    private fun startPins() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || pinLoopPosted || pinsS <= 0f) return
+        pinLoopPosted = true
+        handler.postDelayed(pinRunnable, intervalMs())
+    }
+
+    private fun intervalMs(): Long = (maxOf(pinsS, MIN_PINS_S) * 1000).toLong()
+
+    private fun pinTick() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (!readerEnabled() || pinsS <= 0f || !wazeInFront()) {
+            pixels = null
+            return
+        }
+        val interactive = try { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive } catch (e: Exception) { true }
+        if (interactive && shotBusy.compareAndSet(false, true)) shoot()
+        pinLoopPosted = true
+        handler.postDelayed(pinRunnable, intervalMs())
+    }
+
+    /** Real Waze, not the mock: the active window's package. */
+    private fun wazeInFront(): Boolean {
+        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return false
+        return root.packageName?.toString() == WazeText.WAZE_PACKAGES[0]
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun shoot() {
+        val ex = shotExecutor ?: Executors.newSingleThreadExecutor().also { shotExecutor = it }
+        val asked = SystemClock.elapsedRealtimeNanos()
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, ex, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    try {
+                        search(result, asked)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "pin search failed", e)
+                    } finally {
+                        shotBusy.set(false)
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    shotBusy.set(false)
+                    shotErrors++
+                    if (shotErrors <= 5 || shotErrors % 100 == 0) Log.w(TAG, "screenshot refused ($errorCode), $shotErrors so far")
+                }
+            })
+        } catch (e: Exception) {
+            shotBusy.set(false)
+            shotErrors++
+            Log.w(TAG, "screenshot not possible", e)
+        }
+    }
+
+    /** Searches one screenshot for pins and drops it: buffer closed, bitmaps recycled, nothing stored. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun search(result: ScreenshotResult, asked: Long) {
+        val got = SystemClock.elapsedRealtimeNanos()
+        val buffer = result.hardwareBuffer
+        var hw: Bitmap? = null
+        var sw: Bitmap? = null
+        try {
+            hw = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace) ?: return
+            sw = hw.copy(Bitmap.Config.ARGB_8888, false) ?: return
+            val w = sw.width
+            val h = sw.height
+            val px = pixels?.takeIf { it.size == w * h } ?: IntArray(w * h).also { pixels = it }
+            sw.getPixels(px, 0, w, 0, 0, w, h)
+            sw.recycle(); sw = null
+            hw.recycle(); hw = null
+            val copied = SystemClock.elapsedRealtimeNanos()
+            val pins = WazeVision.screenPins(px, w, h)
+            val searched = SystemClock.elapsedRealtimeNanos()
+            shots++
+            for (p in WazeAlerts.shared.updatePins(pins, w)) {
+                Log.i(TAG, "WAZE_PIN ${p.toJson()}")
+                DriveLog.current?.wazePin(p, w, h)
+            }
+            Log.d(TAG, "WAZE_SHOT {\"capture_ms\":${ms(got - asked)},\"copy_ms\":${ms(copied - got)}," +
+                "\"search_ms\":${ms(searched - copied)},\"w\":$w,\"h\":$h,\"pins\":[" +
+                pins.joinToString(",") { "[${it.x},${it.y},${it.r},${WazeText.quote(it.fill)},${it.icon?.let { i -> WazeText.quote(i) } ?: "null"}]" } + "]}")
+        } finally {
+            sw?.recycle()
+            hw?.recycle()
+            buffer.close()
+        }
+    }
+
+    private fun ms(ns: Long): String = String.format(java.util.Locale.US, "%.1f", ns / 1e6)
 
     private fun readNow() {
         lastReadAt = SystemClock.uptimeMillis()
@@ -94,7 +216,7 @@ class WazeWatcherService : AccessibilityService() {
             if (text.isNotEmpty()) {
                 val r = Rect()
                 node.getBoundsInScreen(r)
-                out.add(TextNode(text, r.left, r.top, r.right, r.bottom))
+                out.add(TextNode(text, r.left, r.top, r.right, r.bottom, node.viewIdResourceName.orEmpty()))
             }
         }
         for (i in 0 until node.childCount) {
@@ -107,6 +229,9 @@ class WazeWatcherService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(readRunnable)
+        handler.removeCallbacks(pinRunnable)
+        shotExecutor?.shutdown()
+        pixels = null
         connected = false
         Log.i(TAG, "Waze reader disconnected")
         super.onDestroy()
@@ -119,6 +244,8 @@ class WazeWatcherService : AccessibilityService() {
         private const val MAX_DEPTH = 40
         private const val MAX_NODES = 1500
         private const val MAX_UNKNOWN = 200
+        /** The platform refuses screenshots closer than about a second (ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT). */
+        private const val MIN_PINS_S = 1f
 
         @Volatile var connected = false
             private set
@@ -126,6 +253,11 @@ class WazeWatcherService : AccessibilityService() {
             private set
         /** Reads that found at least one alert card. */
         @Volatile var alertReads = 0
+            private set
+        /** Screenshots searched for pins, and screenshots the platform refused. */
+        @Volatile var shots = 0
+            private set
+        @Volatile var shotErrors = 0
             private set
 
         /** Is the service switched on in the system accessibility settings? */
