@@ -141,6 +141,11 @@ per screenshot, about half of it the copy. The first screenshot after the servic
 capture, 253 ms copy and 125 ms search on the debug build, 41, 89 and 106 ms on the release build. The default
 stays one screenshot every 3 s; the share with the detector running was not measured.
 
+With the loop limited to a run (same phone, debug build of 2026-11-29): a TCP dry run with no sender and Waze
+parked in front on a night map gave 88 screenshots in 263 s, one every 3.0 s (2.98 to 3.07 s apart), with
+medians of 17.6 ms capture, 72.4 ms copy and 40.0 ms search. In the 30 s after the run stopped, with Waze
+still in front, the service took none.
+
 On these screens the phone and the desktop agree: 18 screenshots pulled with `adb exec-out screencap` within a
 second of one of the phone's own (12 in the debug run, 6 in the release run) give `waze_vision.screen_pins`
 the pin the phone's `WAZE_SHOT` line has, at the same place and size, and `find_pins` at full size the same pin
@@ -164,6 +169,12 @@ time showed no pin. 24 points on interstates in 17 cities (Boston to Miami, Chic
 05:00 Eastern time showed two orange pins in Orlando and nothing else; both lay where the report button sits,
 so they were not tapped. Naming the police, crash, traffic or weather colours needs a daytime session in North
 America.
+
+In the TCP dry run above, the finder also took Waze's own marker for the saved Work place, an orange disc with
+a white rim, a tail and a briefcase icon, for an orange pin and named it a closure (`WAZE_PIN` median HSV
+13,127,254; the two closure pins in the stored screenshots are 9,179,253). Saved-place markers are not told
+apart from report pins yet. A pin holds nothing back while `PIN_KEY` is empty and `waze_pin_skip` is off, so
+for now such a marker only adds `WAZE_PIN` and `waze_pin` lines.
 
 ## Measured
 

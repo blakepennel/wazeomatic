@@ -421,8 +421,9 @@ Select-String -Path runs\drive\2026-12-05\logcat.txt -Pattern 'WAZE_ALERT|WAZE_U
 - `WAZE_PIN {json}` is a report pin found in a screenshot of the Waze map (Android 11 and later, every
   `waze_pins_s` during a run): its colour, its category when the colour is confirmed, and where it was on the screen. The drive
   log has the same as `waze_pin` lines. A pin on the recording's map with no line near that time is one the finder
-  missed; a line with no pin there is a false find. For an unnamed colour, note what the alert card said about it
-  (sprint item 15, `docs/waze-coverage.md`).
+  missed; a line with no pin there is a false find. Waze's own marker for a saved place is a false find too: the
+  Work marker (orange disc, briefcase icon) is logged as an orange closure pin. For an unnamed colour, note what
+  the alert card said about it (sprint item 15, `docs/waze-coverage.md`).
 - `CONFIRMED {json}`, and the "held back: on Waze" rows of the report, are hazards counted as confirmed instead of
   reported. The item needs at least one.
 

@@ -196,7 +196,8 @@ portrait one. A pin not in the previous screenshot is logged as
 is confirmed, the icon of a yellow disc) and as a `waze_pin` record in the run's drive log. Each
 screenshot adds a debug line `WAZE_SHOT {json}` with its capture, copy and search times. On the N10, on a still
 night map, a screenshot every 3 s costs about 4 % of one core ([docs/waze-coverage.md](../../docs/waze-coverage.md#reading-waze-before-reporting)).
-Android 10 and older find no pins.
+Waze's own marker for a saved place is found too: on the N10 the Work marker was logged as an orange closure
+pin. Android 10 and older find no pins.
 On the N10, switching the service on a second or two after `adb install -r` bound it with the previous
 build's service settings: `adb shell dumpsys accessibility` listed it with `capabilities=1` (no screenshot
 right; 129 with it) and it got no events at all. Switching it off and on again fixed it.
