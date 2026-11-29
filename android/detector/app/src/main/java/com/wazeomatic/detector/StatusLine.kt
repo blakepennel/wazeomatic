@@ -3,7 +3,7 @@ package com.wazeomatic.detector
 /**
  * The service's status line (PipelineBus.status: "hazard: ... | coco: ... | stalled 12s | qualified 3 = ... |
  * battery: restricted") sorted for the main screen into what needs a hand now, what the run is doing, and what it
- * was set up with. The line itself, as the service posts and logs it, stays as it is; only the screen sorts it.
+ * was set up with. The line itself, as the service posts it, stays as it is; only the screen sorts it.
  */
 object StatusLine {
     enum class Kind {

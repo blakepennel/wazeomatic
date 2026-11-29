@@ -233,9 +233,11 @@ With the phone's clock time (the minute is enough; the recording has the seconds
 The status line shows on the Status card of the detector's main screen, so it is only visible with the detector
 in front: look at it at the start, at the end, and when something seems wrong. Switching to the detector for a
 few seconds right after a macro run is safe, because for 60 s after a broadcast nothing else is broadcast. The
-service posts (and logs) its parts in the order below. The card sorts them: the amber ones first, then what the
-run is doing (the clip, light, Waze, counts and scene parts), one a line, then the models, speed and battery
-under **Models and setup**, two lines until **Show all**.
+service posts its parts in the order below. The whole line is not logged; logcat gets some parts worded a little
+differently, for example the `models:` line, the battery and GPS speed lines, the stalls, the light guard, and at
+the stop the counts in `drive log closed (...)`. The card sorts the parts: the amber ones first, then what the run
+is doing (the clip, light, Waze, counts and scene parts), one a line, then the models, speed and battery under
+**Models and setup**, two lines until **Show all**.
 
 | Part | Example | Meaning |
 |---|---|---|
