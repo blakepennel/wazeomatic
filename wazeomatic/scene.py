@@ -210,7 +210,8 @@ class EgoMotion:
     the power 0.8), with its own thresholds: a stop's change is about 0.02 of the gradient, driving about 0.3 at
     10 fps. On the same drives a car above 6 m/s reads stationary on 7 % and 8 % of frames, but a crawl under
     3 m/s reads stationary more often, and the event checks gain a false Crash and lose a true Police report with
-    it (docs/waze-coverage.md, "Traffic: what the camera can tell about our own speed").
+    it (and find one more true Police report on the police logs sped up 2x and 3x; docs/waze-coverage.md,
+    "Traffic: what the camera can tell about our own speed").
     """
 
     W, H = 80, 45

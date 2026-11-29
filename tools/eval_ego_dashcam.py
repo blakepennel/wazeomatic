@@ -7,8 +7,10 @@ The UK Road DashCam clips (``<datasets>/dashcam_uk``, Nextbase 4K at 30 fps, thr
 one NMEA ``$GPRMC`` sentence every 0.1 s in a subtitle track of the MP4, whose speed the camera also burns into the
 strip at the bottom of the picture (in mph). The sentences are found by scanning the file's bytes, and a frame at
 video time ``t`` gets the speed of the sentence stamped ``t`` seconds after the clip's first one (the track's packets
-are 0.1 s apart from the first frame on; the sentence clock agrees with the packet times within 0.1 s on the clips
-below). By eye, the strip's mph and the speed of the sentence at the same video time agree within 1 mph (104
+are 0.1 s apart from the first frame on). The alignment check is the packet times: on clips 006, 009, 050 and 056
+each subtitle packet's time and its sentence's time differ by at most 0.06 s. The burned-in strip is not: it
+trails the sentences by about 1 s (on clip 009, braking, it reads 37 mph at 36 s where the track gives 33.3 and
+reaches the track's speed a second later). At a steady speed the two agree within about 1 mph by eye (104
 readings on five clips).
 
 A first pass decodes each clip once and stores, for every frame of a 10 fps stream (every 3rd frame) and a 6 fps

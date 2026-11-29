@@ -460,8 +460,11 @@ Heavy on 470 of 500 slow and 2 of 500 free-flowing windows.
 
 **Open roads.** Argoverse is city driving. On open roads the estimate also reads a moving car as stopped. The
 UK Road DashCam clips (Nextbase, 30 fps, three minutes each) carry the car's GPS speed in the MP4, a `$GPRMC`
-sentence every 0.1 s, and the camera burns the same speed into the strip at the bottom of the picture in mph;
-by eye the two agree within about 1 mph (104 readings on five clips, three more on clip 006). `tools/eval_ego_dashcam.py` scores 22
+sentence every 0.1 s, and the camera burns the same speed into the strip at the bottom of the picture in mph.
+The strip trails the `$GPRMC` track by about 1 s, so the two differ while the speed changes (braking on clip 009:
+37 mph on the strip at 36 s, 33.3 mph on the track); at a steady speed they agree within about 1 mph by eye (104
+readings on five clips, three more on clip 006). The frames are matched to the track by the subtitle packet
+times, which differ from the sentence times by at most 0.06 s on clips 006, 009, 050 and 056. `tools/eval_ego_dashcam.py` scores 22
 clips of four kinds against it with the same cut-offs (not scored: the first second, 2 s around each change of
 the true state, since the GPS reads a start late, and speeds within 0.3 m/s of a cut-off). Share of frames
 read stopped:
@@ -514,9 +517,9 @@ It stays off by default because of the event checks. Without GPS, the shipped es
 | UK 006 drive log (`run_video ... --drive-side left --clip-clock`) | one Construction at 1:15.7; camera road fit 27 s of 180 s | the same |
 | eight dashcam drives of `assets/videos` (14.6 min, `clips --hazard`) | 5 Construction, 2 Blocked lane, 1 Police | the same |
 | Mendeley pothole clip (`--hazard --step 1`, next section) | none | none |
-| the 22 UK clips (63.9 min, `--hazard --step 5`, `--shoulder-cars --drive-side left`) | 12 Construction, 6 Pothole, 1 Crash, 2 Standstill, 2 Heavy | one Crash more (clip 009, false), one Construction fewer (clip 025) |
+| the 22 UK clips (63.9 min, `--hazard --step 5`, `--shoulder-cars --drive-side left`) | 12 Construction, 6 Pothole, 1 Crash, 2 Standstill, 2 Heavy | one Crash more (clip 009, false); one Construction fewer (clip 025), a timing effect of the tool, not of the option (below) |
 | Argoverse held-out half (37.9 min, every rule and `--shoulder-cars`, `--step 1`) | 110 Construction, 6 Blocked lane, Police 11 of 13, none false | Police 10 of 13 (931b76ee lost) |
-| Argoverse 20 Hz police logs sped up 1x, 2x, 3x | Police 11, 10, 6 of 13, none false | the same |
+| Argoverse 20 Hz police logs sped up 1x, 2x, 3x | Police 11, 10, 6 of 13, none false | Police 11, 11, 7 of 13, none false (f3cd0d0d found at 2x and 3x) |
 | Commons responder videos (12.8 min) | 10 Crash, 2 Police | 9 Crash (an ambulance in Edinburgh) |
 | Police standing check per track (`tools/eval_police_motion.py`, 1x): standing cars passed at 0-30 / 30-60 / 60+ m; moving cars passed | 0.52 / 0.49 / 0.16; 0.09 / 0.13 / 0.05 | 0.52 / 0.50 / 0.19; 0.10 / 0.15 / 0.05 |
 | Other side and Car on shoulder (`tools/eval_road_side.py`) | other-side precision and recall as in Other side above; 133 of 269 parked cars marked | other side the same; 136 of 269 |
@@ -531,8 +534,16 @@ No Traffic report and no Car on shoulder report appears or disappears. What chan
   estimate reads us stopped up to 3.4 s into the clip, at 2.5-3.4 m/s (the shipped one reads slow from 2.8 s).
   While we read stopped, the check compares the car with its own box, which moves because we do, so the car
   never reads as standing.
-- One of the two Construction reports on UK clip 241220_140810_025 is lost. Nothing on the Construction path
-  reads the speed state, and this one is not traced.
+- A true Police report is gained on Argoverse f3cd0d0d at 2x and 3x, a DC police sedan standing ahead: the
+  shipped estimate never lets it read as standing there (at 2x, of the 45 frames with its box over the police
+  floor, 37 read moving and none standing), the textured one does (36 of 45 standing, and it is reported).
+- One of the two Construction reports on UK clip 241220_140810_025 is missing, but not because of the option.
+  Nothing on the Construction path reads the speed state, and `tools/eval_vehicle.py` times the 60 s per-type
+  cooldown on the wall clock, so whether a repeat gets through depends on how fast the machine runs (those 12
+  clips took 41 min for the shipped run and 28 min for the textured one). On the clip clock
+  (`run_video --clip-clock --step 5 --global-cooldown 0 --shoulder-cars --drive-side left`) the clip gives one
+  Construction, at 83.9 s, with either estimate: the second one in the shipped run is a repeat of the same cones
+  that the slower run let through.
 - One Crash fewer on the Commons videos, an ambulance driving past in Edinburgh: the Commons Crash events are
   responders driving towards a camera, not scenes (see Crash above), so this is one false report fewer.
 
