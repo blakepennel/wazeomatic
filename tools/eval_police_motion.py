@@ -43,12 +43,13 @@ def _truth(v) -> str | None:
     return None if not sp else "stopped" if max(sp) < 0.5 else "moving" if min(sp) > 2.0 else None
 
 
-def run_clip(path: Path, rows: list[dict], truth: dict, cfg: MotionConfig, speedup: int = 1) -> dict:
+def run_clip(path: Path, rows: list[dict], truth: dict, cfg: MotionConfig, speedup: int = 1,
+             ego_textured: bool = False) -> dict:
     """Track key -> list of (verdict, speed, depth) per scored frame. ``speedup`` k keeps every k-th frame and
     stamps it as if the frames still came at the clip's rate: static objects then move as they would from a car
     driving k times as fast (the truth is looked up at the frame's real time)."""
     cap = cv2.VideoCapture(str(path))
-    ego, pm = EgoMotion(), PoliceMotion(cfg)
+    ego, pm = EgoMotion(textured=ego_textured), PoliceMotion(cfg)
     out = defaultdict(list)
     for n, r in enumerate(sorted(rows, key=lambda r: r["t"])):
         ok, img = cap.read()
@@ -84,6 +85,8 @@ def main() -> None:
     ap.add_argument("--max-clips", type=int, default=0)
     ap.add_argument("--speedup", type=int, default=1, help="keep every k-th frame, stamped at the clip's rate "
                     "(static objects move as seen from a car k times as fast)")
+    ap.add_argument("--ego-textured", action="store_true", help="the ego state of EgoMotion(textured=True), as "
+                    "--ego-textured gives the pipeline")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     cfg = MotionConfig()
@@ -107,10 +110,11 @@ def main() -> None:
         clips = clips[: args.max_clips]
     tracks = {}
     for i, clip in enumerate(clips):
-        tracks.update(run_clip(root / "clips" / clip, frames[clip], truth[clip], cfg, args.speedup))
+        tracks.update(run_clip(root / "clips" / clip, frames[clip], truth[clip], cfg, args.speedup,
+                               args.ego_textured))
         print(f"[{i + 1}/{len(clips)}] {clip}: {len(tracks)} tracks", flush=True)
 
-    result = {"config": vars(cfg), "speedup": args.speedup, "bands": {}}
+    result = {"config": vars(cfg), "speedup": args.speedup, "ego_textured": args.ego_textured, "bands": {}}
     for lo, hi in BANDS:
         c = {k: {"n": 0, "stopped": 0, "moving": 0, "pending": 0, "hit2": 0} for k in ("stopped", "moving")}
         for v in tracks.values():

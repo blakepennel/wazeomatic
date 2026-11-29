@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
+import kotlin.math.pow
 
 /**
  * Mirrors tests/test_scene.py. Python builds BGR images; these are RGB, so a Python (255, 40, 0) bar is
@@ -102,6 +103,101 @@ class SceneAnalyzerTest {
         gps.setGpsSpeed(20.0, 0.0)
         assertEquals("moving", gps.state(1.0))
         assertEquals("stationary", gps.state(6.0))      // stale GPS: back to the image (no frames: flow 0)
+    }
+
+    /** Flat grey (overcast sky, smooth asphalt) over all but the bottom 40 %, which has 8 px stripes moved by [shift] px. */
+    private fun roadBand(shift: Int, h: Int = 180, w: Int = 320): RgbImage {
+        val out = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val g = if (y < h * 3 / 5) 120 else if (((x + shift) / 8) % 2 == 0) 60 else 200
+            out[y * w + x] = RgbImage.pack(g, g, g)
+        }
+        return RgbImage(w, h, out)
+    }
+
+    @Test
+    fun texturedEgoMotionCountsOnlyTexturedPixels() {
+        // test_textured_ego_motion_counts_only_textured_pixels: most of the frame is flat and never changes, at any
+        // speed (the default reads stationary); over the textured pixels the change is large. Same number as the Python.
+        val plain = EgoMotion()
+        val moving = EgoMotion(textured = true)
+        val still = EgoMotion(textured = true)
+        for (i in 0 until 10) {
+            plain.update(i * 0.1, roadBand(i * 6), emptyList())
+            moving.update(i * 0.1, roadBand(i * 6), emptyList())
+            still.update(i * 0.1, roadBand(0), emptyList())
+        }
+        assertEquals(0.0, plain.flow, 0.0)
+        assertEquals("stationary", plain.state(1.0))
+        assertEquals(1.48488, moving.flow, 1e-4)
+        assertEquals("moving", moving.state(1.0))
+        assertEquals(0.0, still.flow, 0.0)
+        assertEquals("stationary", still.state(1.0))
+    }
+
+    @Test
+    fun texturedEgoMotionScalesALongFrameGapByAPower() {
+        // test_textured_ego_motion_scales_a_long_frame_gap_by_a_power: the same change per frame at 2 fps instead of 10
+        val ego = EgoMotion(textured = true)
+        for (i in 0 until 10) ego.update(i * 0.5, roadBand(i * 6), emptyList())
+        assertEquals(1.48488 * 0.2.pow(0.8), ego.flow, 1e-4)
+        assertEquals("moving", ego.state(5.0))
+    }
+
+    @Test
+    fun texturedEgoMotionIgnoresTheTopOfTheFrame() {
+        // test_textured_ego_motion_ignores_the_top_of_the_frame: texture moving only in the top third is not the car moving
+        val ego = EgoMotion(textured = true)
+        for (i in 0 until 10) {
+            val img = roadBand(0)
+            val moved = texture(i * 6)
+            for (y in 0 until 60) for (x in 0 until 320) img.argb[y * 320 + x] = moved.argb[y * 320 + x]
+            ego.update(i * 0.1, img, emptyList())
+        }
+        assertEquals("stationary", ego.state(1.0))
+    }
+
+    /** (first frame, second frame) gradient of each 16 px column segment in [mixedBand]; MIXED_ROWS in the Python. */
+    private val mixedRows: Map<Int, List<Pair<Int, Int>>> = mapOf(
+        24 to List(6) { 130 to 130 } + List(8) { 100 to 90 } + List(5) { 4 to 1 },
+        25 to List(9) { 20 to 14 } + listOf(2 to -2, 2 to -2, 3 to -1, 1 to -1),
+    )
+
+    /** Flat grey except rows 24-25 of 45: each 16 px segment a square wave of 8 px bars of that segment's gradient. */
+    private fun mixedBand(second: Int, h: Int = 180, w: Int = 320): RgbImage {
+        val out = IntArray(w * h) { RgbImage.pack(120, 120, 120) }
+        for ((r, segs) in mixedRows) for (x in 0 until minOf(w, 16 * segs.size)) {
+            val amp = if (second == 0) segs[x / 16].first else segs[x / 16].second
+            val g = 120 + amp * ((x / 8) % 2)
+            for (y in 4 * r until 4 * r + 4) out[y * w + x] = RgbImage.pack(g, g, g)
+        }
+        return RgbImage(w, h, out)
+    }
+
+    @Test
+    fun texturedEgoMotionFloorAndMedian() {
+        // test_textured_ego_motion_floor_and_median: relative changes 0, 0.1, 0.3 and 0.75 (gradient exactly 4) with a
+        // median of 0.2; moving gradients of 1-3 are under the floor. Same number as the Python.
+        val ego = EgoMotion(textured = true)
+        for (i in 0 until 10) ego.update(i * 0.1, mixedBand(i % 2), emptyList())
+        assertEquals(0.2 * (1 - 0.6.pow(9)), ego.flow, 1e-5)
+        assertEquals("slow", ego.state(1.0))
+    }
+
+    @Test
+    fun texturedEgoMotionIsOptInWithItsOwnThresholds() {
+        // test_textured_ego_motion_is_opt_in_with_its_own_thresholds, and the ego_textured setting reaches it
+        val plain = SceneAnalyzer().ego
+        assertFalse(plain.textured)
+        assertEquals(0.6, plain.stationaryThr, 0.0)
+        assertEquals(2.5, plain.slowThr, 0.0)
+        val ego = SceneAnalyzer(SceneConfig(egoTextured = true)).ego
+        assertTrue(ego.textured)
+        assertEquals(0.15, ego.stationaryThr, 0.0)
+        assertEquals(0.35, ego.slowThr, 0.0)
+        assertEquals(0.1, EgoMotion(textured = true, stationaryThr = 0.1).stationaryThr, 0.0)
+        assertFalse(Settings().sceneConfigOrNull()!!.egoTextured)
+        assertTrue(Settings(egoTextured = true).sceneConfigOrNull()!!.egoTextured)
     }
 
     @Test

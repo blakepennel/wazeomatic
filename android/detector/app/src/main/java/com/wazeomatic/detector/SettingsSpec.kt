@@ -191,6 +191,8 @@ object SettingsSpec {
                 noneValue = "none"),
             SettingSpec.Toggle("police_stopped_only", "Police only when standing", "Report a police car only when it is standing still, not driving in traffic."),
             SettingSpec.Toggle("police_other_side", "Police on the other side", "Report a police car far on the opposite carriageway as Police > Other side."),
+            SettingSpec.Toggle("ego_textured", "Speed from textured road only",
+                "Judge stopped, slow or moving from the textured part of the road. Fewer cars at speed read as stopped, a crawl more often."),
             SettingSpec.Choice("drive_side", "Traffic drives on the", "Which side the far carriageway is on.",
                 listOf("right" to "Right (US, Europe)", "left" to "Left (UK, Japan)")),
             SettingSpec.Geometry("camera_geometry", "Camera geometry", "Field of view, mount height and where the horizon sits; used for distances on the road."),

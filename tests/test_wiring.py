@@ -45,6 +45,18 @@ def test_eval_events_default_keeps_the_shipped_label_floors():
     assert parse_class_thresholds(args.report_class_conf) == DEFAULT_LABEL_FLOORS
 
 
+def test_textured_ego_motion_is_off_unless_asked():
+    # the phone's ego_textured setting is off by default too (Settings.kt)
+    import argparse
+
+    from wazeomatic.build import add_scene_args, build_second_stage
+    ap = argparse.ArgumentParser()
+    add_scene_args(ap)
+    for extra, textured in (([], False), (["--ego-textured"], True)):
+        _, _, scene = build_second_stage(ap.parse_args(["--no-vehicle", "--no-weather"] + extra))
+        assert scene.ego.textured is textured
+
+
 def test_detector_threshold_never_above_the_report_floor():
     # the phone runs its detectors at Settings.effectiveDetConf = min(det_conf, conf); the desktop resolves
     # --conf and --report-conf the same way, so the same pair of settings drops the same boxes
