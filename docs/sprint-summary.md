@@ -50,11 +50,11 @@ Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md
 | # | Item | State ([sprint2.md](sprint2.md)) |
 |---|---|---|
 | 5 | Report offset | Recorded on both pipelines (`since_first_seen_s`, `speed_mps`, `travelled_m`, `tools/drive_report.py`); nothing measured yet |
-| 7 | Night and rain | Per-frame rates on BDD100K stills; the light guard holds back five report types while it is dark and says so; no event-level rate on night or wet video |
+| 7 | Night and rain | Per-frame rates on BDD100K stills; the light guard holds back four report types while it is dark and says so; no event-level rate on night or wet video |
 | 8 | Pothole accuracy | Pothole box AP50 0.38 on the 1,201-image subset at the detector's 0.25 cut-off, target 0.5 ([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)); the one real dashcam pothole clip is missed ([waze-coverage.md](waze-coverage.md#pothole-on-a-real-dashcam)) |
 | 9 | Loss accounting | Built and unit-tested on both pipelines; that the numbers explain every report needs the drive |
 | 10 | Pi camera path | Built; run end to end on a desktop only |
-| 11 | Stopped-vehicle heuristic | The Car on shoulder rule (`--shoulder-cars`, alias `--stopped-vehicle`), off by default; scored on Argoverse city clips; highway footage with cars on the shoulder is missing ([waze-coverage.md](waze-coverage.md#other-side-and-car-on-shoulder)) |
+| 11 | Stopped-vehicle heuristic | Tried and removed on 2026-11-29. On 6.28 h of UK dashcam drives the Car on shoulder rule made 20 reports with GPS speed, none of a vehicle on a shoulder, and missed the one stop on a shoulder found in that footage (a car and a lorry in a motorway emergency area) ([waze-coverage.md](waze-coverage.md#car-on-shoulder-removed-2026-11-29)) |
 | 13 | Weights release | Waiting for a licence answer from the StarLine dataset authors ([NOTICE.md](../NOTICE.md)) |
 | 15 | Waze reader | Mock Waze on the emulator; real Waze 5.28 on the N10 parked and read only (4 of 4 tapped pin panels read from uiautomator dumps, report pins found in screenshots); not yet on a drive |
 

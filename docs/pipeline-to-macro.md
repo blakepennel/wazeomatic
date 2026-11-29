@@ -58,7 +58,7 @@ The full diagram, with the second stage, the police motion check and the reasons
 | `lat`, `lon` | float or null | Never filled in: positions are not recorded (Waze uses its own GPS fix). The phone's TCP listener, and `wazeomatic.tcp_listener`, drop what a sender puts here |
 | `since_first_seen_s` | float or null | Optional. Frame time from the first hit of the run of hits that qualified to the frame that qualified (3 dp) |
 | `speed_mps` | float or null | Optional. Our speed at that frame, m/s (2 dp); null when unknown |
-| `speed_source` | string or null | Optional. `gps` (the app's use-GPS-speed setting, a fix under 5 s old) or `camera` (the road fit of the police motion check or the shoulder rule) |
+| `speed_source` | string or null | Optional. `gps` (the app's use-GPS-speed setting, a fix under 5 s old) or `camera` (the road fit of the police motion check) |
 | `travelled_m` | float or null | Optional. Distance driven between the first hit and the event, the speed integrated over the frame times (1 dp); null when the speed was unknown for any frame in between |
 | `schema` | int | Bump when a field changes meaning |
 | `waze_category`, `waze_subcategory` | string | Informational; the macro does not need them |
@@ -190,7 +190,7 @@ Every hazard that qualifies in the report manager (enough hits in the window, it
 | `held_back` | `cooldown` | Another hazard type was sent less than 60 s ago (the global cooldown); counted once per hazard type per cooldown window |
 | `held_back` | `waze` | The Waze reader saw the same hazard on the Waze screen nearby; the drive log line carries the Waze alert |
 | `held_back` | `send_error` | `sendBroadcast` threw (app), or a sink returned failure or raised (desktop: a TCP sink with no connection, an `adb` broadcast that failed, an HTTP error) |
-| `held_back` | `dark` | The light guard: the camera's picture is dark and the type is one not trusted at night (Pothole, Crash, Broken traffic light, Traffic, Car on shoulder); counted once per hazard type per its cooldown. Only while the guard is on (the app's `light_guard` setting, `--no-light-guard` on the desktop), and never for an event that came over TCP ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)) |
+| `held_back` | `dark` | The light guard: the camera's picture is dark and the type is one not trusted at night (Pothole, Crash, Broken traffic light, Traffic); counted once per hazard type per its cooldown. Only while the guard is on (the app's `light_guard` setting, `--no-light-guard` on the desktop), and never for an event that came over TCP ([waze-coverage.md](waze-coverage.md#night-and-bad-weather)) |
 
 So `qualified = broadcast + held back`, reason by reason. A reason added later (a new hold point in the report manager) is counted and logged under its own name the same way.
 

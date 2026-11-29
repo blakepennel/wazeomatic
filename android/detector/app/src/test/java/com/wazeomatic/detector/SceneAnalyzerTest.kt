@@ -374,7 +374,55 @@ class SceneAnalyzerTest {
     }
 
     @Test
+    fun otherSideFromTheGroundPoint() {
+        // test_other_side_from_the_ground_point
+        val aspect = 16.0 / 9.0
+        val sa = SceneAnalyzer(SceneConfig(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3))
+        val dv = 0.5 / kotlin.math.tan(Math.toRadians(35.0)) * aspect * 1.3 / 25.0   // the box meets the road 25 m ahead
+        fun at(lateral: Double) =                                                    // ... lateral m to the right
+            BBox((0.5 + lateral * dv / (1.3 * aspect)).toFloat(), (0.5 + dv - 0.04).toFloat(), 0.06f, 0.08f)
+        assertTrue(sa.otherSide(at(-5.0), aspect))                       // oncoming lane
+        assertFalse(sa.otherSide(at(-1.0), aspect))                      // ahead in our lane
+        assertFalse(sa.otherSide(at(4.0), aspect))                       // our side
+        assertTrue(sa.otherSide(at(-4.1), aspect))                       // the 4 m line
+        assertFalse(sa.otherSide(at(-3.9), aspect))
+        assertFalse(sa.otherSide(BBox(0.1f, 0.3f, 0.05f, 0.05f), aspect))  // above the horizon: no ground point
+        // left-hand traffic: mirrored
+        val lht = SceneAnalyzer(SceneConfig(horizonY = 0.5, hfovDeg = 70.0, camHeightM = 1.3, driveSide = "left"))
+        assertTrue(lht.otherSide(at(5.0), aspect))
+        assertFalse(lht.otherSide(at(-5.0), aspect))
+    }
+
+    @Test
+    fun crashOnTheOtherSideOfTheRoad() {
+        // test_crash_on_the_other_side_of_the_road: lit responders stand ahead while we wait; Crash > Other side needs
+        // every one of them to meet the road 4 m or more across the centre line
+        class AllLit : EmergencyLights() {
+            override fun update(t: Double, img: RgbImage, dets: List<Detection>): List<Detection> =
+                dets.map { Detection("emergency_lights", 0.8f, it.bbox, "lights") }
+        }
+        fun labels(cfg: SceneConfig, ambX: Float, polX: Float): Set<String> {
+            val sa = SceneAnalyzer(cfg).apply { lights = AllLit() }
+            val boxes = listOf(Detection("ambulance", 0.9f, BBox(ambX, 0.5f, 0.12f, 0.12f), "vehicle"),
+                Detection("police_vehicle", 0.9f, BBox(polX, 0.5f, 0.1f, 0.1f), "vehicle"))
+            val out = HashSet<String>()
+            for (i in 0 until 16) sa.update(i * 0.5, texture(0), boxes).mapTo(out) { it.label }
+            return out.intersect(setOf("scene_crash", "scene_crash_other_side"))
+        }
+        val rht = SceneConfig(enabled = setOf("crash"))
+        val lht = SceneConfig(enabled = setOf("crash"), driveSide = "left")
+        // the ambulance meets the road 27 m ahead: 3.9 m right at x 0.6, 9.6 m left / right at x 0.25 / 0.75; the
+        // police car 33 m ahead: 11.6 m right at x 0.75, 16.2 m left / right at x 0.15 / 0.85
+        assertEquals(setOf("scene_crash"), labels(rht, 0.6f, 0.75f))                 // beside our lane
+        assertEquals(setOf("scene_crash_other_side"), labels(rht, 0.25f, 0.15f))     // both across the road
+        assertEquals(setOf("scene_crash"), labels(rht, 0.25f, 0.75f))                // one of them on our side
+        assertEquals(setOf("scene_crash"), labels(lht, 0.25f, 0.15f))                // left-hand traffic: the left is ours
+        assertEquals(setOf("scene_crash_other_side"), labels(lht, 0.75f, 0.85f))
+    }
+
+    @Test
     fun policeOtherSideIsOptIn() {
+        // test_police_other_side_is_opt_in; the box meets the road 18 m to the left
         val far = { _: Double -> listOf(Detection("police_vehicle", 0.8f, BBox(0.1f, 0.5f, 0.1f, 0.1f), "vehicle")) }
         assertTrue(runScene(SceneConfig(enabled = emptySet()), 2, far).all { "scene_police_other_side" !in it })
         assertTrue("scene_police_other_side" in runScene(SceneConfig(enabled = emptySet(), policeOtherSide = true), 2, far).last())

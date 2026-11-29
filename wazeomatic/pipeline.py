@@ -174,7 +174,6 @@ class Pipeline:
         if self.scene is not None:
             dets.extend(self.scene.update(frame.ts, frame.image, dets, weather))
             dets = self.scene.gate_police(frame.ts, frame.image, dets, self.manager.hood_frac)
-            dets.extend(self.scene.shoulder_cars(frame.ts, frame.image, dets, self.manager.hood_frac))
         if self.hood is not None:
             self.manager.set_hood_frac(self.hood.update(frame.image))
         if self.scene_classifier is not None and hasattr(self.scene_classifier, "set_hood_frac"):
@@ -240,9 +239,8 @@ class Pipeline:
         sc = self.scene
         if sc is None:
             return None, ()
-        motion, shoulder = getattr(sc, "motion", None), getattr(sc, "shoulder", None)
-        return sc.ego.gps_speed(t), (motion.speed if motion is not None else None,
-                                     shoulder.speed if shoulder is not None else None)
+        motion = getattr(sc, "motion", None)
+        return sc.ego.gps_speed(t), (motion.speed if motion is not None else None,)
 
     def _record(self, ev: HazardEvent, outcome: str, reason: Optional[str] = None, t: Optional[float] = None,
                 waze: Optional[dict] = None) -> None:

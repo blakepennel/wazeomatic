@@ -5,7 +5,7 @@ What is held and why (docs/waze-coverage.md, "Night and bad weather"; ``tools/ev
 * Pothole. On BDD100K stills the pothole class fires on 10 of 1,000 clear night frames against 2 of 1,000
   clear daytime frames from the same cameras, and on 19 of 2,300 night frames in all, every one of them on
   lane paint, a road marking or a drain grate lit by the headlights.
-* Crash, Broken traffic light, Traffic and Car on shoulder. Their evidence is light itself (flashing lamps,
+* Crash, Broken traffic light and Traffic. Their evidence is light itself (flashing lamps,
   lamps that are or are not lit, how much the picture changes from frame to frame), they need video, and
   there is no night video to measure them on. They are daylight only until there is.
 
@@ -47,7 +47,6 @@ DEFAULT_DARK_HAZARDS: tuple[str, ...] = (
     "HAZARD_ON_ROAD_TRAFFIC_LIGHT",
     "TRAFFIC_HEAVY",
     "TRAFFIC_STANDSTILL",
-    "HAZARD_SHOULDER_CAR_STOPPED",
 )
 
 # what the status line calls each held type

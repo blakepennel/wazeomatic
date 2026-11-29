@@ -134,7 +134,7 @@ its thresholds and how well it is measured, is [docs/waze-coverage.md](docs/waze
 | A pothole in the lane ahead | hazard model | Hazard › Pothole |
 | Debris lying on the road | hazard model | Hazard › Object |
 | An animal on or near the road | COCO model | Hazard (no animal subtype since 2024) |
-| A car standing beside the road while we drive above 50 km/h (off by default) | COCO model + optical flow + GPS or camera speed | Hazard › Car on shoulder |
+| A car stopped on the shoulder: not reported (the rule gave only false reports on 6.3 h of UK drives and was removed) | nothing; the key stays for events over TCP | Hazard › Car on shoulder |
 | Two or more signal heads ahead, none lit | COCO model + lamp check | Hazard › Broken traffic light |
 | A police car standing still | COCO vehicle + vehicle classifier + motion check (optical flow) | Police (› Other side, off by default) |
 | An ambulance or fire engine with flashing lights, at the scene | vehicle classifier + light flicker + ego motion | Crash (› Other side) |
@@ -143,8 +143,8 @@ its thresholds and how well it is measured, is [docs/waze-coverage.md](docs/waze
 | Standing water, ice, snow on the road (off: no road-surface model good enough to ship yet) | road-surface classifier | Bad weather › Flood / Icy road / Unplowed road |
 | Cones placed in our lane, left, centre or right | hazard model + flat-road camera model | Blocked lane › Left / Center / Right |
 
-In the dark, Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are paused and the status line
-says so; see [Safety](#safety).
+In the dark, Pothole, Crash, Broken traffic light and Traffic are paused and the status line says so; see
+[Safety](#safety).
 
 Before it reports, the app reads the alerts Waze already shows (an accessibility service with no rights to tap,
 `WazeWatcherService.kt`; `wazeomatic/waze_reader.py` over adb on the desktop). A hazard Waze already shows
@@ -206,7 +206,7 @@ flags:
 | `--hazard-model models/hazard_yolo11s_v3.onnx` | Run the bigger model |
 | `--ensemble-model <onnx>` | Fuse another hazard model (Weighted Boxes Fusion, parallel threads) |
 | `--no-zoom`, `--no-auto-hood`, `--track-iou 0.3` | Turn the zoom pass or learnt hood zone off, turn spatial tracking on |
-| `--no-light-guard` | Report in the dark too (by default Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are held back while it is dark) |
+| `--no-light-guard` | Report in the dark too (by default Pothole, Crash, Broken traffic light and Traffic are held back while it is dark) |
 | `0 --camera` | Read a webcam (`tools/camera/start_obs_camera.ps1` turns a clip into one); `/dev/video0 --camera` a USB camera on Linux |
 | `--picamera` | Read the Raspberry Pi camera module ([raspberry-pi.md](docs/raspberry-pi.md)) |
 
@@ -284,9 +284,9 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
   a battery restriction.
 - **Paused in the dark where night is not trusted.** On dashcam stills from the same cameras the pothole class
   fires on lane paint and drain grates in the headlights five times as often on clear nights as on clear days, and
-  Crash, Broken traffic light, Traffic and Car on shoulder have never been measured at night. While the
-  picture is dark those five are held back, counted as `dark`, and the status line says "Dark: pothole, crash,
-  signal, traffic, shoulder reports paused" (`light_guard`, `--no-light-guard`). Construction, Object, Police
+  Crash, Broken traffic light and Traffic have never been measured at night. While the picture is dark those
+  four are held back, counted as `dark`, and the status line says "Dark: pothole, crash, signal, traffic reports
+  paused" (`light_guard`, `--no-light-guard`). Construction, Object, Police
   and Animal fire no more often at night, in rain or in fog than in daylight on the same stills
   ([docs/waze-coverage.md](docs/waze-coverage.md#night-and-bad-weather)). Night and rain are measured frame by
   frame, not on video, and the pin lands where the phone is when the sheet sends, not where the hazard was.

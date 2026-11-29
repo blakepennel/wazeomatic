@@ -32,14 +32,9 @@ classDiagram
     class SceneAnalyzer {
         +update(t, frame, detections, weather) List~Detection~
         +gate_police(t, frame, detections, hood_frac) List~Detection~
-        +shoulder_cars(t, frame, detections, hood_frac) List~Detection~
     }
     class PoliceMotion {
         +update(t, frame, detections, ego_state, hood_frac, gps_mps) List~Detection~
-    }
-    class ShoulderCars {
-        <<off by default>>
-        +update(t, frame, detections, ego_state) List~Detection~
     }
     class HoodEstimator {
         +min_frac = 0.10
@@ -163,7 +158,6 @@ classDiagram
     OnnxDetector ..> Detection : creates
     VehicleClassifier ..> Detection : police_vehicle, ambulance, fire_truck
     SceneAnalyzer --> PoliceMotion : gate_police
-    SceneAnalyzer --> ShoulderCars : shoulder_cars
     PoliceMotion ..> Detection : relabels police boxes not read as standing
     HoodEstimator ..> ReportManager : hood zone
     ReportManager --> ReportConfig

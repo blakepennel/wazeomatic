@@ -16,9 +16,9 @@ flowchart LR
         Veh["«component»<br/>Vehicle classifier, YOLO11n-cls<br/>civilian / police / ambulance / fire<br/>on the largest car, truck, bus boxes"]
         Motion["«component»<br/>Police motion check<br/>optical flow against the road:<br/>only a police car read as standing counts"]
         Wx["«component»<br/>Weather + road-surface classifiers<br/>whole frame / road patch, 2 Hz"]
-        Scene["«component»<br/>Scene analyzer<br/>ego motion, flashing lights, traffic,<br/>crash, blocked lanes, dark signals, weather,<br/>car on shoulder (off by default)"]
+        Scene["«component»<br/>Scene analyzer<br/>ego motion, flashing lights, traffic,<br/>crash, blocked lanes, dark signals, weather"]
         RM["«component»<br/>Report Manager<br/>persistence, floors, cooldowns,<br/>already-in-Waze check, admit() for TCP"]
-        Light["«component»<br/>Light guard<br/>dark picture: holds back<br/>5 types not trusted at night"]
+        Light["«component»<br/>Light guard<br/>dark picture: holds back<br/>4 types not trusted at night"]
         Log["«component»<br/>Drive log<br/>one line per qualified hazard:<br/>broadcast or held back, and why"]
         Prep --> Hazard
         Prep --> Coco

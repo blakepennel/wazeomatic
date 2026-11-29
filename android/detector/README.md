@@ -117,8 +117,6 @@ extras again (no second `dry_run false` or autostart).
 | `conf` | 0.40 | report min confidence (detector box threshold is min(`det_conf`, conf), `det_conf` 0.35 by default; the desktop resolves `--conf` and `--report-conf` the same way) |
 | `cooldown` / `global_cooldown` | 60 / 60 | seconds per hazard type / between any two events; the second matches the macro, which files at most one report a minute, so a held-back hazard is counted here (`heldBack`) instead of vanishing there |
 | `min_hits` / `window` | 3 / 10 | persistence rule; Police needs 2 hits whatever `min_hits` says (`DEFAULT_MIN_HITS_BY_HAZARD` in `ReportManager.kt`) |
-| `shoulder_cars` | false | Hazard > Car on shoulder: a car, truck or bus standing beside the road on our side while we drive above 50 km/h (`ShoulderCars.kt`) |
-| `shoulder_camera_speed` | true | without a GPS speed, the camera's own speed estimate may open the 50 km/h condition (it reads about 0.87 of the true speed) |
 | `class_map` | "" | extra mappings for testing, e.g. `car=HAZARD_ON_ROAD_OBJECT` |
 | `zoom_crop` | true | two-pass zoom (on by default since the 2026-11-06 evaluation: +6 points of event recall, no false events on the clips with the adaptive hood zone): `--ez zoom_crop true` = default crop `0.25,0.35,0.75,0.75`, `--es zoom_crop x1,y1,x2,y2` = that region (frame fractions); empty or malformed = off |
 | `rect_input` | true | a model exported with an open input shape (`export_onnx.py --dynamic`, bundled by default when present) runs at the frame's own aspect: 640x384 for a 16:9 frame and 640x288 for the zoom crop instead of 640x640, the same pixels without the grey bands (`--rect` on the desktop). No effect on a square export |
@@ -145,7 +143,7 @@ extras again (no second `dry_run false` or autostart).
 | `waze_reader` | true | before an event is sent, ask the Waze reader whether Waze already shows that report nearby; if so it is counted as a confirmation and not sent (same rule as `waze=` in `wazeomatic/report_manager.py`). Needs the accessibility service below |
 | `waze_pins_s` | 3 | Android 11 and later: during a run, while real Waze is the active window and the screen is on, a screenshot of the whole screen this often (seconds) is searched for report pins and dropped (Waze reader below; `--waze-pins` on the desktop). 0 = off; a value under 1 counts as 1 (the platform refuses two screenshots less than about a second apart), at most 60; a value that is not a finite number is ignored |
 | `waze_pin_skip` | false | a map pin whose colour names its category counts as already reported, like an alert card (`--waze-pin-skip`). Off because a pin has no distance and no pin colour stands for a hazard type yet (`WazeVision.PIN_KEY` is empty) |
-| `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light, Traffic and Car on shoulder are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic, shoulder reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
+| `light_guard` | true | hold back the reports not trusted in the dark (`LightGuard.kt`, `--no-light-guard` on the desktop): Pothole, Crash, Broken traffic light and Traffic are not sent while the upper part of the picture stays darker than luma 40 (light again above 55, both held for 3 s), and the status line says "Dark: pothole, crash, signal, traffic reports paused". A held report is counted under `dark` in the held-back counters. Why these types and not the others: `docs/waze-coverage.md`, "Night and bad weather" |
 | `vehicle_classifier` / `vehicle_crops` | true / 4 | second stage on the COCO car / truck / bus boxes (needs `vehicle_cls.onnx` and the COCO model): police, ambulance, fire engine (`--no-vehicle` / `--vehicle-crops` on the desktop) |
 | `weather` | true | weather (whole frame) and road-surface (patch of road ahead) classifiers, twice a second (`--no-weather`) |
 | `scene_features` | traffic,crash,lanes,signals,weather | scene rules to run, a comma list like `--scene-features`; `none` switches the scene layer off (`--no-scene`), an empty list keeps only ego motion and the emergency-light check |
@@ -154,6 +152,10 @@ extras again (no second `dry_run false` or autostart).
 | `drive_side` | right | `left` mirrors the side rules for left-hand traffic (`--drive-side`) |
 | `camera_geometry` | 70,1.3,0.5 | horizontal field of view (degrees), mount height (metres) and horizon row (fraction of the height) for the flat-road camera model of the blocked-lane rule and a top-view road-surface model (`--camera-geometry`); a malformed value falls back to the default |
 | `use_gps_speed` | false | camera source: feed the GPS speed into the stopped / moving estimate. Only with this on does the app ask for location; the speed is used on the phone and no position is stored or sent |
+
+The settings `shoulder_cars` and `shoulder_camera_speed` went with the Car on shoulder rule
+(docs/waze-coverage.md, Car on shoulder); an upgrade from an older build drops their stored values once
+(`settings_version` 2, `Settings.migrate`).
 
 ## Second stage and scene layer
 
