@@ -25,16 +25,15 @@ sequenceDiagram
             Note over RM,App: On phone: in-process. Pi variant: NDJSON over TCP :8765,<br/>admitted by the phone's ReportManager (one budget for both)
             App->>MD: broadcast com.wazeomatic.HAZARD_DETECTED<br/>extras: hazard_type, confidence, ts, source,<br/>waze_category, waze_subcategory, dry_run
             Note over App: a broadcast that fails is held back (send_error)
-            MD->>MD: hazard_type into local variable
-            alt Waze not in foreground or report in last 60 s
+            MD->>MD: hazard_type, dry_run into local variables
+            alt unknown hazard_type, Waze not in foreground, previous run still tapping, or live and report in last 60 s
                 MD->>MD: stop, nothing tapped
-            else eligible
-                MD->>Waze: tap Report, category, subcategory
-                alt DRY_RUN = true or dry_run extra = true
-                    MD->>MD: screenshot, Cancel (no send)
-                else live
-                    MD->>Waze: tap Report (send)
-                end
+            else dry run on real Waze
+                MD->>Waze: tap the Report button, then Back<br/>(no tile: a tile opens the confirm sheet, which sends by itself)
+            else dry run on Mock Waze
+                MD->>Waze: tap the Report button, category, subcategory, Cancel
+            else live
+                MD->>Waze: tap the Report button, category, subcategory, Report (send)
             end
         end
     else otherwise

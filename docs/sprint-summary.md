@@ -63,7 +63,7 @@ Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md
 | Needs | Items |
 |---|---|
 | Pixel 9 Pro in the mount | 2 (detector on the Pixel), 3 (latency and heat), 16 (camera geometry), 6 (own footage). Its latency is unmeasured; from CPU benchmarks about 45 to 70 ms a frame is expected, against the 100 ms target |
-| The macro on the real Waze, dry run | 1 (the trigger contract), 14 (all 20 `hazard_type` keys to the confirm sheet with `tools/macro_selftest.py`) |
+| The macro on the real Waze, dry run | 1 (the trigger contract), 14 (all 20 `hazard_type` keys reach the right confirm sheet in Mock Waze with `tools/macro_selftest.py --check-mock`; on real Waze each one opens and closes the report menu, no tile, since Waze's confirm sheet sends by itself) |
 | The dry-run drive: Pixel, macro, a car and a passenger | 4: 20 minutes or more past a real work zone ([dry-run-drive.md](dry-run-drive.md)); 5, 9, 15 and 17 depend on it |
 | Raspberry Pi with a camera | 10: there is no frame rate for any Pi yet ([raspberry-pi.md](raspberry-pi.md#measuring-speed)) |
 

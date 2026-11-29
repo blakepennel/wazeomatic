@@ -46,7 +46,8 @@ object Config {
     /**
      * Apply config keys found in intent extras. Accepts ints/booleans or their string forms
      * (so --ei, --ez and --es all work). Also handles the one-shot actions
-     * reset_rate_limit and clear_reports. Returns true if anything was applied.
+     * reset_rate_limit, clear_reports and share_target (turns the "Save to Mock Waze" share
+     * target on or off). Returns true if anything was applied.
      */
     @Suppress("DEPRECATION")
     fun applyExtras(ctx: Context, intent: Intent?): Boolean {
@@ -68,6 +69,7 @@ object Config {
         }
         if (parseBool(ex.get("reset_rate_limit")) == true) { MacroEngine.resetRateLimit(); changed = true }
         if (parseBool(ex.get("clear_reports")) == true) { ReportLog.clear(ctx); changed = true }
+        parseBool(ex.get("share_target"))?.let { SaveSharedFileActivity.setEnabled(ctx, it); changed = true }
         if (changed) Log.i(TAG, "config: ${dump(ctx)}")
         return changed
     }

@@ -22,7 +22,10 @@ data class MacroJob(
  *  2. only one real report per minute (rate_limit_ms)
  *  3. only tap when Waze is in the foreground
  *  4. tap report button, wait, tap category, wait, tap sub item, wait, tap Send
- *  5. dry_run=true: go all the way to the confirm sheet, wait, tap Cancel instead
+ *  5. dry_run=true: go all the way to the confirm sheet, wait, tap Cancel instead. That is the
+ *     mock-only rehearsal: on real Waze a dry run closes the report menu before any tile, since
+ *     a tile opens the confirm sheet and Waze sends from there by itself
+ *     (docs/pipeline-to-macro.md, DRY_RUN semantics)
  * The taps themselves are done by MainActivity.runMacro (real touch events at view centres).
  * Everything runs on the main thread.
  */

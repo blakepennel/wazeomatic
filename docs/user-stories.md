@@ -11,7 +11,7 @@ Points use the Fibonacci scale (1, 2, 3, 5, 8, 13, 21) and are estimated relativ
 | US3 | Driver | As a driver, I want detection to run on my phone next to Waze without making navigation lag, so that I need no extra hardware. | 8 | 1–2 |
 | US4 | Driver | As a driver, I want animals and stopped cars on the shoulder reported too, so that the less obvious hazards are covered. | 5 | 2 |
 | US5 | Macro maintainer | As the teammate maintaining the macro, I want a fixed, documented Intent action and extras, so that pipeline changes do not break my macro. | 2 | 1 |
-| US6 | Macro maintainer | As the macro maintainer, I want a DRY_RUN mode that does every step except send, so that I can test against real Waze without filing live reports. | 3 | 1 |
+| US6 | Macro maintainer | As the macro maintainer, I want a DRY_RUN mode that files nothing (on real Waze it stops at the report menu, since the confirm sheet sends by itself), so that I can test against real Waze without filing live reports. | 3 | 1 |
 | US7 | Developer | As a developer, I want to replay dashcam clips through the pipeline on my PC with camera-style degradation, so that I can tune thresholds without driving. | 5 | 1 |
 | US8 | Developer | As a developer, I want an emulator setup with a mock Waze app that runs the whole chain and checks which report was made, so that end-to-end tests are repeatable and safe. | 8 | 1–2 |
 | US9 | Developer | As a developer, I want a hazard model trained from merged open datasets and exported to ONNX with benchmarks, so that we can pick a model size that fits the phone. | 13 | 1–2 |

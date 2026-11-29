@@ -232,8 +232,9 @@ each part.
 Mount the phone like a dashcam and start the detector. Then install MacroDroid, follow
 [android_setup/macro_setup_guide.md](android_setup/macro_setup_guide.md), and add the Intent Received trigger and the
 `DRY_RUN` variable from [docs/pipeline-to-macro.md](docs/pipeline-to-macro.md). Keep `DRY_RUN` on until you have
-watched the macro stop at the confirm sheet a few times. For a drive, use a release build
-(`.\gradlew.bat assembleRelease -PdebugSignedRelease`) and follow [docs/dry-run-drive.md](docs/dry-run-drive.md):
+watched the macro go through every type in Mock Waze (`tools/macro_selftest.py --check-mock`) and open and close
+Waze's report menu a few times. A dry run never opens real Waze's confirm sheet, which sends by itself. For a
+drive, use a release build (`.\gradlew.bat assembleRelease -PdebugSignedRelease`) and follow [docs/dry-run-drive.md](docs/dry-run-drive.md):
 settings, the parked rehearsal, what to record, and how to read the drive log afterwards. No drive has been done
 yet.
 
@@ -281,9 +282,10 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 
 ## Safety
 
-- **Dry run by default, on every sender.** The macro's `DRY_RUN` variable stops it one tap before Report. The
-  phone app and the desktop adb sink both send `dry_run=true` unless told otherwise, and either switch alone is
-  enough to stop a live report. The mock Waze exists so that the whole loop can be tested without the real app.
+- **Dry run by default, on every sender.** With the macro's `DRY_RUN` variable on, the macro closes Waze's report
+  menu before any tile, since a tile opens the confirm sheet, which sends by itself. The phone app and the desktop
+  adb sink both send `dry_run=true` unless told otherwise, and either switch alone is enough to stop a live
+  report. The mock Waze exists so that the whole loop can be tested without the real app.
 - **Nothing leaves the phone.** Inference, the report manager and the broadcast are local. There is no account,
   no server and no telemetry in this repository.
 - **Reports are rate limited twice, by the same rule.** One report a minute in the report manager, and the

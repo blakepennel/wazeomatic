@@ -119,7 +119,7 @@ object SettingsSpec {
         )),
         SettingGroup("Reporting", listOf(
             SettingSpec.Toggle("dry_run", "Dry run",
-                "The macro walks through the report without submitting it. Leave on unless you mean to file real Waze reports."),
+                "On Waze the macro only opens the report menu and closes it, so nothing is reported (on Mock Waze it goes on to the confirm sheet and cancels). Leave on unless you mean to file real Waze reports."),
             SettingSpec.Range("conf", "Report confidence", "A detection must score at least this to count towards a report.",
                 0.05f, 0.95f, 0.05f, decimals = 2),
             SettingSpec.Range("min_hits", "Hits needed", "Frames that must show the hazard within the window before it is reported (Police needs 2).",

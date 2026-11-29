@@ -217,9 +217,12 @@ Once Waze runs somewhere (real phone):
 
 * The real app is the reference for the mock: compare screenshots of the report sheets and
   adjust `WazeMenu.kt` / `Ui.kt` if a label, tile order or position differs.
-* Macro rehearsals against the real app stay in dry-run: tap through to the confirm sheet and
-  Cancel. Never let a test tap Report or wait out the auto-send countdown in real Waze, as that
-  publishes a report to other drivers. Automated full sends stay on mock Waze (`pixel9pro_test`).
+* Macro rehearsals against the real app stay in dry-run, and there a dry run opens the report
+  menu and closes it with Back before any tile: in Waze the category tile opens the confirm sheet,
+  which sends the report by itself a few seconds later. Never let a test tap a tile or Report in
+  real Waze, as that publishes a report to other drivers. The tiles and the Cancel step are
+  rehearsed on mock Waze (`pixel9pro_test`, or the mock next to Waze on a phone), and automated
+  full sends stay there.
 * The two emulators can run side by side (serials `emulator-5554` and `emulator-5556`); pass
   `--serial emulator-5556` to `run_e2e.py --stage b` to replay a clip into the detector app on
   the Play device while Waze is in front.
