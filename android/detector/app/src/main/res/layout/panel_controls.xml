@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- source, clip, hints, last report and status, and the recent reports; shared by both orientations -->
+<!-- source, clip, the camera hint, last report and status, the battery and Waze reader hints, and the recent reports;
+     shared by both orientations -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -111,25 +112,11 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- what needs a hand first: camera refused, battery restricted, Waze reader off -->
+    <!-- the camera refused stops detection: its hint comes before the report. The battery and Waze reader hints
+         do not stop a run and sit below the card, so the report and the status stay in view (the Waze reader one
+         shows on every install until the reader is on) -->
     <include
         android:id="@+id/cameraHint"
-        layout="@layout/hint_card"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:visibility="gone" />
-
-    <include
-        android:id="@+id/batteryHint"
-        layout="@layout/hint_card"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:visibility="gone" />
-
-    <include
-        android:id="@+id/wazeHint"
         layout="@layout/hint_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -251,6 +238,22 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+
+    <include
+        android:id="@+id/batteryHint"
+        layout="@layout/hint_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/wazeHint"
+        layout="@layout/hint_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
