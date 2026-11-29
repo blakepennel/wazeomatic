@@ -239,3 +239,187 @@ def test_track_mean_uses_the_track_so_far():
             {"group": "a", "track": "", "frame": "0"}]
     out = sh.track_mean(rows, [0.2, 0.8, 0.5, 0.9, 0.3])
     assert out == pytest.approx([0.35, 0.5, 0.5, 0.9, 0.3])
+
+
+# ------------------------------------------------------------------ replacement rule
+def _clips(found, false_clips, with_police=13, without=30):
+    return {"police_truth": {"clips_with_police": with_police, "found": found, "missed": [],
+                             "clips_without_police": without, "false_clips": [f"c{i}" for i in range(false_clips)]}}
+
+
+def _crops(calls, rate=None, n=5784):
+    """A tools/eval_vehicle.py crops output; ``calls`` is its civilian_called_police list (None: an older output)."""
+    row = {"police_recall": 0.7, "civilian_bdd_fpr": rate if rate is not None else 0.0, "civilian_bdd_n": n,
+           "civilian_tx_fpr": 0.0, "civilian_tx_n": 303, "ambulance_as_police": 0.01, "fire_as_police": 0.0}
+    out = {"per_class": {"police": {"n": 944}, "ambulance": {"n": 554}, "fire": {"n": 416}},
+           "at_threshold": {"0.8": row, "0.85": row, "0.9": row}}
+    if calls is not None:
+        out["civilian_called_police"] = calls
+    return out
+
+
+def _study(base_hidden, new_hidden, floor=0.85):
+    def entry(h):
+        cell = {"n": 10, "at_floor": 1, "share": 0.1}
+        sub = {"visible": cell, "partly_hidden": {"n": 36, "at_floor": h, "share": h / 36}, "not_police": cell}
+        return {"test": {"all": sub, "not_borderline": sub, "app_candidates": sub}}
+    return {"floor": floor, "models": {"models/vehicle_cls.onnx": entry(base_hidden),
+                                       "models/vehicle_v10.onnx": entry(new_hidden)}}
+
+
+def test_read_name_list_skips_comments(tmp_path):
+    p = tmp_path / "list.txt"
+    p.write_text("# header\nbdd_a_1.jpg  # NYPD sedan\n\n  bdd_b_2.jpg\n", encoding="utf-8")
+    assert sh.read_name_list(p) == {"bdd_a_1.jpg", "bdd_b_2.jpg"}
+
+
+def test_civilian_police_calls_from_the_list_or_the_rate():
+    calls = [["bdd_a_1.jpg", 0.99], ["tx_b.jpg", 0.95], ["bdd_c_0.jpg", 0.86], ["bdd_d_2.jpg", 0.82]]
+    assert sh.civilian_police_calls(_crops(calls), "bdd", 0.85) == 2          # 0.82 is under the floor
+    assert sh.civilian_police_calls(_crops(calls), "bdd", 0.8) == 3
+    assert sh.civilian_police_calls(_crops(calls), "tx", 0.85) == 1
+    assert sh.civilian_police_calls(_crops(calls), "bdd", 0.85, {"bdd_a_1.jpg"}) == 1
+    assert sh.civilian_police_calls(_crops(None, rate=0.00052), "bdd", 0.85) == 3   # 0.00052 x 5784
+    with pytest.raises(ValueError):                    # an older output cannot leave listed crops out
+        sh.civilian_police_calls(_crops(None, rate=0.00052), "bdd", 0.85, {"bdd_a_1.jpg"})
+    with pytest.raises(ValueError):                    # no counts at that floor
+        sh.civilian_police_calls(_crops(calls), "bdd", 0.5)
+
+
+def test_model_entry_by_path_or_stem():
+    st = _study(2, 3)
+    assert sh.model_entry(st, "models/vehicle_v10.onnx") is st["models"]["models/vehicle_v10.onnx"]
+    assert sh.model_entry(st, "F:/elsewhere/vehicle_v10.onnx") is st["models"]["models/vehicle_v10.onnx"]
+    with pytest.raises(KeyError):
+        sh.model_entry(st, "models/vehicle_v11.onnx")
+
+
+def test_replacement_gate_passes_only_when_every_check_holds():
+    base = [_clips(11, 0), _clips(10, 0), _clips(6, 0)]
+    good = [_clips(12, 0), _clips(10, 0), _clips(7, 0)]
+    calls_base = [["bdd_p_3.jpg", 0.98], ["bdd_q_2.jpg", 0.87]]
+    calls_new = calls_base + [["bdd_p_1.jpg", 0.92]]
+    res = sh.replacement_gate(base, good, _crops(calls_base), _crops(calls_base), _study(2, 3),
+                              "models/vehicle_cls.onnx", "models/vehicle_v10.onnx")
+    assert res["passes"] and len(res["checks"]) == 8
+    assert [c["check"] for c in res["checks"]][:2] == ["police logs found at 1x", "logs without police reported at 1x"]
+    # one more police log missed at 2x, one more false log at 3x, one more BDD call, no gain on hidden police
+    for args in ((base, [_clips(12, 0), _clips(9, 0), _clips(7, 0)], calls_base, (2, 3)),
+                 (base, [_clips(12, 0), _clips(10, 0), _clips(7, 1)], calls_base, (2, 3)),
+                 (base, good, calls_new, (2, 3)),
+                 (base, good, calls_base, (2, 2))):
+        b, n, calls, hid = args
+        r = sh.replacement_gate(b, n, _crops(calls_base), _crops(calls), _study(*hid),
+                                "models/vehicle_cls.onnx", "models/vehicle_v10.onnx")
+        assert not r["passes"]
+        assert sum(not c["ok"] for c in r["checks"]) == 1
+    # the listed police cars leave the BDD count; the plain count stays in the report
+    r = sh.replacement_gate(base, good, _crops(calls_base), _crops(calls_new), _study(2, 3),
+                            "models/vehicle_cls.onnx", "models/vehicle_v10.onnx",
+                            not_civilian={"bdd_p_3.jpg", "bdd_q_2.jpg", "bdd_p_1.jpg"})
+    assert r["passes"]
+    bdd = [c for c in r["checks"] if c["check"].startswith("BDD")][0]
+    assert (bdd["of"], bdd["base"], bdd["new"]) == (5781, 0, 0)
+    plain = [c for c in r["info"] if c["check"].startswith("BDD")][0]
+    assert (plain["base"], plain["new"]) == (2, 3) and "ok" not in plain
+    assert "passes every check" in sh.gate_table(r)
+
+
+def test_replacement_gate_refuses_mismatched_runs():
+    base = [_clips(11, 0), _clips(10, 0)]
+    with pytest.raises(ValueError):                    # one run per speed-up for each model
+        sh.replacement_gate(base, base[:1], _crops([]), _crops([]), _study(2, 3), "models/vehicle_cls.onnx",
+                            "models/vehicle_v10.onnx")
+    with pytest.raises(ValueError):                    # the runs cover different clips
+        sh.replacement_gate(base, [_clips(11, 0), _clips(10, 0, without=29)], _crops([]), _crops([]), _study(2, 3),
+                            "models/vehicle_cls.onnx", "models/vehicle_v10.onnx")
+    with pytest.raises(ValueError):                    # the score output was made at another floor
+        sh.replacement_gate(base, base, _crops([]), _crops([]), _study(2, 3, floor=0.8), "models/vehicle_cls.onnx",
+                            "models/vehicle_v10.onnx")
+
+
+# ------------------------------------------------------------------ paired comparison
+def test_mcnemar_p_exact_two_sided():
+    assert sh.mcnemar_p(0, 0) == 1.0
+    assert sh.mcnemar_p(1, 0) == 1.0                   # one crop either way proves nothing
+    assert sh.mcnemar_p(5, 0) == pytest.approx(2 / 32)
+    assert sh.mcnemar_p(0, 5) == sh.mcnemar_p(5, 0)
+    assert sh.mcnemar_p(31, 6) == pytest.approx(4.13e-5, rel=0.01)
+
+
+def test_source_bootstrap_resamples_whole_sources():
+    up = sh.source_bootstrap({"a": [1, 1], "b": [1], "c": [0, 1]}, draws=500, seed=1)
+    assert up["low"] >= 3 and up["no_gain"] == 0          # every source gains, so every draw does
+    flat = sh.source_bootstrap({"a": [1, -1], "b": [0], "c": [0]}, draws=500)
+    assert flat == {"low": 0, "high": 0, "no_gain": 1.0}
+    # one source holds the whole gain: a third of the draws leave it out
+    one = sh.source_bootstrap({"a": [1, 1, 1], "b": [0], "c": [0]}, draws=3000, seed=0)
+    assert one["low"] == 0 and 0.25 < one["no_gain"] < 0.35
+    assert sh.source_bootstrap({"a": [1], "b": [0]}, seed=3) == sh.source_bootstrap({"b": [0], "a": [1]}, seed=3)
+
+
+def test_paired_table_counts_and_sources(tmp_path):
+    split = tmp_path / "split.csv"
+    split.write_text("crop_id,split,fold,why,kind,shard_key,label,borderline\n"
+                     "1,test,0,hash,k,s1,partly_hidden,0\n2,test,0,hash,k,s1,partly_hidden,1\n"
+                     "3,test,0,hash,k,s2,partly_hidden,0\n4,test,0,hash,k,s3,not_police,0\n"
+                     "5,train,1,hash,k,s4,partly_hidden,0\n", encoding="utf-8")
+    sources = sh.read_sources(split)
+    assert sources == {1: "s1", 2: "s1", 3: "s2", 4: "s3", 5: "s4"}
+    rows = [{"crop_id": "1", "split": "test", "label": "partly_hidden", "borderline": "0", "pa": "0.9", "pb": "0.95"},
+            {"crop_id": "2", "split": "test", "label": "partly_hidden", "borderline": "1", "pa": "0.1", "pb": "0.9"},
+            {"crop_id": "3", "split": "test", "label": "partly_hidden", "borderline": "0", "pa": "0.86", "pb": "0.2"},
+            {"crop_id": "4", "split": "test", "label": "not_police", "borderline": "0", "pa": "0.5", "pb": "0.85"},
+            {"crop_id": "5", "split": "train", "label": "partly_hidden", "borderline": "0", "pa": "0", "pb": "1"}]
+    res = {(r["subset"], r["label"]): r for r in sh.paired_table(rows, sources, "pa", "pb", draws=200)}
+    ph = res[("all", "partly_hidden")]
+    assert (ph["n"], ph["sources"], ph["a"], ph["b"], ph["b_only"], ph["a_only"]) == (3, 2, 2, 2, 1, 1)
+    assert ph["mcnemar_p"] == 1.0 and ph["low"] <= 0 <= ph["high"]
+    clear = res[("not_borderline", "partly_hidden")]
+    assert (clear["n"], clear["a"], clear["b"], clear["b_only"], clear["a_only"]) == (2, 2, 1, 0, 1)
+    npol = res[("all", "not_police")]
+    assert (npol["a"], npol["b"], npol["b_only"]) == (0, 1, 1)    # 0.85 is at the floor, so it counts
+    vis = res[("all", "visible")]
+    assert vis["n"] == 0 and "low" not in vis
+
+
+def test_paired_table_leaves_out_skipped_sources():
+    sources = {1: "s1", 2: "s2", 3: "s2"}
+    rows = [{"crop_id": "1", "split": "test", "label": "visible", "borderline": "0", "pa": "0.1", "pb": "0.9"},
+            {"crop_id": "2", "split": "test", "label": "visible", "borderline": "0", "pa": "0.9", "pb": "0.9"},
+            {"crop_id": "3", "split": "test", "label": "visible", "borderline": "0", "pa": "0.1", "pb": "0.1"}]
+    full = {(r["subset"], r["label"]): r for r in sh.paired_table(rows, sources, "pa", "pb", draws=50)}
+    assert (full[("all", "visible")]["n"], full[("all", "visible")]["b_only"]) == (3, 1)
+    cut = {(r["subset"], r["label"]): r for r in sh.paired_table(rows, sources, "pa", "pb", draws=50,
+                                                                 skip_sources=["s1"])}
+    vis = cut[("all", "visible")]
+    assert (vis["n"], vis["sources"], vis["a"], vis["b"], vis["b_only"]) == (2, 1, 1, 1, 0)
+
+
+# ------------------------------------------------------------------ v8's photographers
+def test_author_match_ignores_case_and_punctuation():
+    assert sh.author_match("Paul Goyette") == sh.author_match("paul goyette") == "paulgoyette"
+    assert sh.author_match("J. Smith-Jones") == "jsmithjones"
+    assert sh.author_match("\u2c6e") == "\u2c6e"    # a name with no Latin letters or digits stays itself
+    assert sh.author_match("unknown") == sh.author_match("  ") == ""
+
+
+def test_photo_authors_keys_by_the_cut_stem():
+    long = "A" * 90 + ".jpg"
+    meta = {"Car 1.jpg": {"author": "Paul Goyette\nmore"}, long: {"author": "Ann"},
+            "Car 2.png": {}}
+    out = sh.photo_authors(meta)
+    assert out["Car 1"] == "Paul Goyette"
+    assert out["A" * 80] == "Ann"
+    assert out["Car 2"] == "unknown"
+
+
+def test_v8_author_splits_and_crops():
+    photos = {("police", "Car 1"): {"train"}, ("civilian", "Car 3"): {"val"},
+              ("police", "Car 1_deg1"): {"train"}, ("police", "Car 9"): {"train"}}
+    authors = {"Car 1": "Paul Goyette", "Car 3": "paul goyette", "Car 9": "unknown"}
+    seen = sh.v8_author_splits(photos, authors)
+    assert seen == {"paulgoyette": {"train", "val"}}
+    rows = [{"kind": "commons_photo", "author": "PAUL GOYETTE"}, {"kind": "commons_video", "author": "Ann"},
+            {"kind": "bdd", "author": "Paul Goyette"}, {"kind": "commons_photo", "author": "unknown"}]
+    assert sh.v8_author_crops(rows, seen) == [rows[0]]

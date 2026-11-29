@@ -7,6 +7,12 @@
     python tools/study_hidden_police.py embed --weights runs/classify/vehicle_v8/weights/best.pt --out study_v8.npz
     python tools/study_hidden_police.py hidden --features runs/eval/study_feat.csv --embed study_v8.npz \
         --out runs/eval/hidden.json [--no-test] [--export models/police_hidden_v1.onnx --weights <best.pt>]
+    python tools/study_hidden_police.py gate --new-model models/vehicle_v10.onnx --study runs/eval/study_v10.json \
+        --base-clips v8_x1.json v8_x2.json v8_x3.json --new-clips v10_x1.json v10_x2.json v10_x3.json \
+        --base-crops v8_crops.json --new-crops v10_crops.json [--not-civilian configs/police_in_civilian_val.txt]
+    python tools/study_hidden_police.py paired --per-crop runs/eval/study_v10_crops.csv --a vehicle_cls --b vehicle_v10 \
+        [--skip-sources runs/eval/v8_authors.txt]
+    python tools/study_hidden_police.py v8-authors --v8-crops <v8's crops folder> --out runs/eval/v8_authors.txt
 
 The study (tools/mine_hidden_police.py, ``<datasets>/police_hidden_v1``) holds 1,188 real crops of police vehicles
 and of the boxes around them, labelled by hand in three shards (``labels_shard<N>.csv``: ``visible``,
@@ -58,6 +64,24 @@ train precision of any cut at ``--min-recall`` or more.
 The signal does not read the vehicle classifier's probabilities, so it does not depend on which classifier ships.
 ``--no-test`` stops before the test split; ``--export`` writes the head as an ONNX classifier (classes visible,
 partly_hidden; its logit is log(p_partly_hidden / p_visible)).
+
+**gate** applies the rule for a new vehicle classifier to replace the shipped one to the outputs of the same checks
+run on both: tools/eval_vehicle.py clips --police-truth at each speed-up (at least as many police logs found, no
+more logs without police reported), tools/eval_vehicle.py crops (no more BDD civilian crops called police at the
+floor) and ``score`` (more held-out partly hidden police crops at the floor). ``--not-civilian`` names civilian
+val crops checked by eye to show a police car, which then do not count as BDD false positives; the plain count is
+reported too. It prints the numbers and the verdict and exits 1 when the new model fails a check.
+
+**paired** compares two classifiers crop by crop on the test split of a ``score --per-crop`` output, at the floor:
+per label, on all crops and on those not borderline, the crops only one of them calls police, the exact McNemar p,
+and, since crops of one source are not independent, the difference resampled by whole sources (``--draws``
+draws of the test sources with replacement; its 2.5 % and 97.5 % points and the share of draws with no gain).
+``--skip-sources`` leaves out the crops of the sources in a list file.
+
+**v8-authors** finds the study crops of Commons photographers that v8 also has other photos from (in
+``--v8-crops``, the folder v8 was trained on): ``split`` keeps v8's own photos out of test, not other photos by the
+same person, which can be near repeats of the same car. It prints the sources and crops per split and label, and
+``--out`` writes the test sources for ``paired --skip-sources``.
 """
 from __future__ import annotations
 
@@ -830,6 +854,291 @@ def cmd_hidden(args) -> None:
         Path(args.out).write_text(json.dumps(res, indent=1), encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------------------------- replacement rule
+CIVILIAN_SOURCES = (("bdd", "BDD civilian crops"), ("oc", "Open Images civilian photos"),
+                    ("cm", "Commons look-alikes"), ("tx", "Commons taxis"), ("mn", "Argoverse look-alike crops"),
+                    ("mt", "Argoverse look-alike track frames"))
+
+
+def read_name_list(path: Path) -> set[str]:
+    """The names in a list file: one per line, ``#`` starts a comment."""
+    out = set()
+    for ln in Path(path).read_text(encoding="utf-8").splitlines():
+        name = ln.split("#", 1)[0].strip()
+        if name:
+            out.add(name)
+    return out
+
+
+def civilian_police_calls(crops: dict, prefix: str, floor: float = POLICE_FLOOR,
+                          not_civilian: Iterable[str] = ()) -> int:
+    """Civilian val crops of one source (file name prefix) that a model calls police at the floor, from a
+    tools/eval_vehicle.py crops output, less the crops listed as showing a police car. Counted from the output's
+    crop list when it has one, else from its rate (an older output; it cannot leave listed crops out)."""
+    if str(floor) not in crops["at_threshold"]:
+        raise ValueError(f"the crops eval has no counts at {floor}")
+    skip = set(not_civilian)
+    calls = crops.get("civilian_called_police")
+    if calls is not None:
+        return sum(1 for name, p in calls if name.startswith(prefix + "_") and p >= floor and name not in skip)
+    if skip:
+        raise ValueError("the crops eval lists no crops (civilian_called_police): run tools/eval_vehicle.py crops again")
+    row = crops["at_threshold"][str(floor)]
+    return round(row[f"civilian_{prefix}_fpr"] * row[f"civilian_{prefix}_n"])
+
+
+def model_entry(study: dict, model: str) -> dict:
+    """A model's entry in a ``score`` output, by its path or, failing that, by its file stem."""
+    models = study["models"]
+    if model in models:
+        return models[model]
+    hits = [k for k in models if Path(k).stem == Path(model).stem]
+    if len(hits) != 1:
+        raise KeyError(f"{model} is not in the score output ({', '.join(models)})")
+    return models[hits[0]]
+
+
+def replacement_gate(base_clips: Sequence[dict], new_clips: Sequence[dict], base_crops: dict, new_crops: dict,
+                     study: dict, base_model: str, new_model: str, floor: float = POLICE_FLOOR,
+                     not_civilian: Iterable[str] = (), speeds: Optional[Sequence[float]] = None) -> dict:
+    """Every check of the replacement rule (``checks``, each with ``ok``), the other numbers of the same runs
+    (``info``) and the verdict (``passes``: every check ok)."""
+    if len(base_clips) != len(new_clips) or not base_clips:
+        raise ValueError("give one clip run per speed-up for each model, in the same order")
+    speeds = list(speeds) if speeds else list(range(1, len(base_clips) + 1))
+    if len(speeds) != len(base_clips):
+        raise ValueError("give one speed-up per clip run")
+    if abs(float(study.get("floor", -1.0)) - floor) > 1e-9:
+        raise ValueError(f"the score output was made at the floor {study.get('floor')}, not {floor}")
+    skip = sorted(set(not_civilian))
+    checks: list[dict] = []
+    info: list[dict] = []
+
+    def row(where: list, name: str, of, base, new, ok=None) -> None:
+        where.append({"check": name, "of": of, "base": base, "new": new, **({} if ok is None else {"ok": bool(ok)})})
+
+    for k, a, b in zip(speeds, base_clips, new_clips):
+        ta, tb = a["police_truth"], b["police_truth"]
+        if (ta["clips_with_police"], ta["clips_without_police"]) != (tb["clips_with_police"], tb["clips_without_police"]):
+            raise ValueError(f"the {k:g}x runs cover different clips")
+        row(checks, f"police logs found at {k:g}x", ta["clips_with_police"], ta["found"], tb["found"],
+            tb["found"] >= ta["found"])
+        fa, fb = len(ta["false_clips"]), len(tb["false_clips"])
+        row(checks, f"logs without police reported at {k:g}x", ta["clips_without_police"], fa, fb, fb <= fa)
+    n_bdd = base_crops["at_threshold"][str(floor)]["civilian_bdd_n"]
+    raw = civilian_police_calls(base_crops, "bdd", floor), civilian_police_calls(new_crops, "bdd", floor)
+    if skip:
+        kept = (civilian_police_calls(base_crops, "bdd", floor, skip),
+                civilian_police_calls(new_crops, "bdd", floor, skip))
+        n_listed = sum(1 for s in skip if s.startswith("bdd_"))
+        row(checks, f"BDD civilian crops called police, less the {n_listed} listed as police cars",
+            n_bdd - n_listed, kept[0], kept[1], kept[1] <= kept[0])
+        row(info, "BDD civilian crops called police, as filed", n_bdd, raw[0], raw[1])
+    else:
+        row(checks, "BDD civilian crops called police", n_bdd, raw[0], raw[1], raw[1] <= raw[0])
+    sa, sb = model_entry(study, base_model)["test"], model_entry(study, new_model)["test"]
+    pa, pb = sa["all"]["partly_hidden"], sb["all"]["partly_hidden"]
+    row(checks, "held-out partly hidden police called police", pa["n"], pa["at_floor"], pb["at_floor"],
+        pb["at_floor"] > pa["at_floor"])
+    for subset, what in (("all", "held-out"), ("not_borderline", "held-out, not borderline")):
+        for lab, name in (("visible", "visible police called police"), ("partly_hidden", "partly hidden police "
+                          "called police"), ("not_police", "not-police boxes called police")):
+            if subset == "all" and lab == "partly_hidden":
+                continue
+            row(info, f"{what} {name}", sa[subset][lab]["n"], sa[subset][lab]["at_floor"],
+                sb[subset][lab]["at_floor"])
+    for prefix, name in CIVILIAN_SOURCES[1:]:
+        key = f"civilian_{prefix}_n"
+        if key in base_crops["at_threshold"][str(floor)]:
+            row(info, f"{name} called police", base_crops["at_threshold"][str(floor)][key],
+                civilian_police_calls(base_crops, prefix, floor), civilian_police_calls(new_crops, prefix, floor))
+    ta_, tb_ = base_crops["at_threshold"][str(floor)], new_crops["at_threshold"][str(floor)]
+    row(info, "val police crops called police (share)", base_crops["per_class"]["police"]["n"],
+        ta_["police_recall"], tb_["police_recall"])
+    for other in ("ambulance", "fire"):
+        if f"{other}_as_police" in ta_:
+            row(info, f"val {other} crops called police (share)", base_crops["per_class"][other]["n"],
+                ta_[f"{other}_as_police"], tb_[f"{other}_as_police"])
+    return {"floor": floor, "base": base_model, "new": new_model, "not_civilian": skip, "checks": checks,
+            "info": info, "passes": all(c["ok"] for c in checks)}
+
+
+def gate_table(res: dict) -> str:
+    """The gate's numbers as a Markdown table."""
+    lines = [f"| at the police floor {res['floor']:g} | of | {Path(res['base']).stem} | {Path(res['new']).stem} | |",
+             "|---|---|---|---|---|"]
+    for r in res["checks"]:
+        lines.append(f"| {r['check']} | {r['of']} | {r['base']} | {r['new']} | {'ok' if r['ok'] else 'fails'} |")
+    for r in res["info"]:
+        lines.append(f"| {r['check']} | {r['of']} | {r['base']} | {r['new']} | |")
+    lines.append(f"\n{Path(res['new']).stem} {'passes every check' if res['passes'] else 'fails at least one check'}")
+    return "\n".join(lines)
+
+
+def cmd_gate(args) -> None:
+    def load(p):
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+
+    res = replacement_gate([load(p) for p in args.base_clips], [load(p) for p in args.new_clips],
+                           load(args.base_crops), load(args.new_crops), load(args.study), args.base_model,
+                           args.new_model, args.floor, read_name_list(Path(args.not_civilian)) if args.not_civilian
+                           else (), args.speeds)
+    print(gate_table(res))
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(res, indent=1), encoding="utf-8")
+    raise SystemExit(0 if res["passes"] else 1)
+
+
+# ---------------------------------------------------------------------------------------------- paired comparison
+def mcnemar_p(gains: int, losses: int) -> float:
+    """Exact two-sided McNemar p of ``gains`` against ``losses`` crops that only one of two models gets."""
+    n = gains + losses
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(min(gains, losses) + 1)) / 2 ** n)
+
+
+def source_bootstrap(diffs: dict, draws: int = 5000, seed: int = 0) -> dict:
+    """Resample whole sources. ``diffs`` maps each source to its crops' differences (+1: only the second model calls
+    the crop police, -1: only the first). The 2.5 % and 97.5 % points of the summed difference over ``draws`` draws
+    of as many sources with replacement, and the share of draws with no gain (a sum of 0 or less)."""
+    keys = sorted(diffs)
+    sums = [sum(diffs[k]) for k in keys]
+    rng = random.Random(seed)
+    totals = sorted(sum(sums[rng.randrange(len(keys))] for _ in keys) for _ in range(draws))
+    return {"low": totals[int(0.025 * draws)], "high": totals[int(0.975 * draws) - 1],
+            "no_gain": round(sum(t <= 0 for t in totals) / draws, 4)}
+
+
+def read_sources(path: Path) -> dict[int, str]:
+    """crop_id -> source (shard_key) from a ``split`` output."""
+    with Path(path).open(encoding="utf-8", newline="") as f:
+        return {int(r["crop_id"]): r["shard_key"] for r in csv.DictReader(f)}
+
+
+def paired_table(rows: Sequence[dict], sources: dict[int, str], col_a: str, col_b: str, floor: float = POLICE_FLOOR,
+                 split: str = "test", draws: int = 5000, seed: int = 0,
+                 skip_sources: Iterable[str] = ()) -> list[dict]:
+    """Model b against model a on one split's crops (``score --per-crop`` rows), crop by crop at the floor, per label,
+    on all crops and on those not borderline: how many each calls police, the crops only one of them does, the
+    exact McNemar p (which treats crops as independent) and the source bootstrap of the difference. The crops of
+    ``skip_sources`` are left out."""
+    skip = set(skip_sources)
+    out = []
+    for subset in ("all", "not_borderline"):
+        for lab in ("visible", "partly_hidden", "not_police"):
+            rs = [r for r in rows if r["split"] == split and r["label"] == lab
+                  and (subset == "all" or str(r["borderline"]) == "0") and sources[int(r["crop_id"])] not in skip]
+            diffs: dict[str, list[int]] = defaultdict(list)
+            n_a = n_b = gains = losses = 0
+            for r in rs:
+                a, b = float(r[col_a]) >= floor, float(r[col_b]) >= floor
+                n_a, n_b = n_a + a, n_b + b
+                gains, losses = gains + (b and not a), losses + (a and not b)
+                diffs[sources[int(r["crop_id"])]].append(int(b) - int(a))
+            row = {"subset": subset, "label": lab, "n": len(rs), "sources": len(diffs), "a": n_a, "b": n_b,
+                   "b_only": gains, "a_only": losses, "mcnemar_p": mcnemar_p(gains, losses)}
+            if diffs:
+                row.update(source_bootstrap(diffs, draws, seed))
+            out.append(row)
+    return out
+
+
+def cmd_paired(args) -> None:
+    root = Path(args.study) if args.study else datasets_root() / "police_hidden_v1"
+    sources = read_sources(Path(args.split) if args.split else root / "split.csv")
+    with Path(args.per_crop).open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    col_a, col_b = f"p_police_{args.a}", f"p_police_{args.b}"
+    for c in (col_a, col_b):
+        if rows and c not in rows[0]:
+            raise SystemExit(f"{args.per_crop} has no column {c}")
+    skip = sorted(read_name_list(Path(args.skip_sources))) if args.skip_sources else []
+    res = paired_table(rows, sources, col_a, col_b, args.floor, "test", args.draws, args.seed, skip)
+    if skip:
+        print(f"leaving out the crops of {len(skip)} sources listed in {args.skip_sources}")
+    print(f"| held-out crops at {args.floor:g} | n | sources | {args.a} | {args.b} | only {args.b} | "
+          f"only {args.a} | McNemar p | {args.b} minus {args.a}, 95 % of draws | no gain |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for r in res:
+        boot = f"{r['low']:+d} to {r['high']:+d}" if "low" in r else ""
+        print(f"| {r['label']}{', not borderline' if r['subset'] == 'not_borderline' else ''} | {r['n']} | "
+              f"{r['sources']} | {r['a']} | {r['b']} | {r['b_only']} | {r['a_only']} | {r['mcnemar_p']:.2g} | "
+              f"{boot} | {r.get('no_gain', '')} |")
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps({"a": args.a, "b": args.b, "floor": args.floor, "draws": args.draws,
+                                              "seed": args.seed, "skip_sources": skip, "rows": res}, indent=1),
+                                  encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------------------------- v8's photographers
+def photo_authors(meta: dict[str, dict]) -> dict[str, str]:
+    """Photo name as v8's Commons crops carry it (the file stem cut to 80) -> its author, cleaned as
+    tools/mine_hidden_police.py cleans the study's (index.csv ``author``). ``meta``: file name -> meta.jsonl record."""
+    import mine_hidden_police as mh
+
+    out: dict[str, str] = {}
+    for file, m in meta.items():
+        out.setdefault(Path(file).stem[:80], mh.clean_author(m.get("author", "")))
+    return out
+
+
+def author_match(author: str) -> str:
+    """An author's name as v8-authors compares it: its lower-case letters and digits, as the study's source keys are
+    made, or the name itself when that leaves nothing (a name in another script); "" for an unknown author."""
+    if author.strip() in ("", "unknown"):
+        return ""
+    return re.sub(r"[^a-z0-9]+", "", author.lower()) or author.strip()
+
+
+def v8_author_splits(photos: dict, authors: dict[str, str]) -> dict[str, set]:
+    """Commons author (``author_match``) -> the v8 splits that hold a crop of one of the author's photos. ``photos``
+    is tools/mine_hidden_police.py's V8Index.photo ((class folder, photo name) -> splits). Names that are no photo's
+    (the index also files each degraded copy under its own name) and unknown authors are left out."""
+    out: dict[str, set] = defaultdict(set)
+    for (_, name), splits in photos.items():
+        key = author_match(authors.get(name[:80], ""))
+        if key:
+            out[key] |= set(splits)
+    return dict(out)
+
+
+def v8_author_crops(rows: Sequence[dict], seen: dict[str, set]) -> list[dict]:
+    """The study crops (index.csv rows) of Commons photos and videos whose author v8 has photos from (``seen``)."""
+    return [r for r in rows if str(r["kind"]).startswith("commons") and author_match(r["author"]) in seen]
+
+
+def cmd_v8_authors(args) -> None:
+    import mine_hidden_police as mh
+
+    root = Path(args.study) if args.study else datasets_root() / "police_hidden_v1"
+    v8 = mh.V8Index.load(Path(args.v8_crops))
+    if not v8.photo:
+        raise SystemExit(f"no Commons crops under {args.v8_crops}: pass the folder v8 was trained on")
+    commons = Path(args.commons) if args.commons else datasets_root() / "commons_vehicles"
+    meta: dict[str, dict] = {}
+    for p in sorted(commons.glob("*/meta.jsonl")):
+        for file, m in mh.read_meta_jsonl(p).items():
+            meta.setdefault(file, m)
+    seen = v8_author_splits(v8.photo, photo_authors(meta))
+    sp = read_split(root / "split.csv")
+    hits = v8_author_crops(load_study(root), seen)
+    summary: dict = {"v8_commons_authors": len(seen)}
+    for split in ("train", "test"):
+        rs = [r for r in hits if sp[r["crop_id"]]["split"] == split]
+        summary[split] = {"sources": len({r["shard_key"] for r in rs}), "crops": len(rs),
+                          "crops_by_label": dict(Counter(r["label"] + (" borderline" if r["borderline"] else "")
+                                                         for r in rs))}
+    print(json.dumps(summary, indent=1))
+    if args.out:
+        keys = sorted({r["shard_key"] for r in hits if sp[r["crop_id"]]["split"] == "test"})
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        lines = ["# test sources whose Commons author has photos in v8's training or val folders (v8-authors)"] + keys
+        Path(args.out).write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------------------------- main
 def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -885,11 +1194,43 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     hp.add_argument("--export", help="write the crop head as an ONNX classifier here (needs --weights)")
     hp.add_argument("--out")
     hp.add_argument("--scores", help="CSV of every police crop's hidden score (train out of fold, test)")
+    gp = sub.add_parser("gate", help="the rule for a new vehicle classifier to replace the shipped one")
+    gp.add_argument("--base-clips", nargs="+", required=True,
+                    help="tools/eval_vehicle.py clips --police-truth outputs of the shipped model, one per speed-up")
+    gp.add_argument("--new-clips", nargs="+", required=True, help="the same runs of the new model, in the same order")
+    gp.add_argument("--speeds", type=float, nargs="+", help="the speed-up of each clip run (default 1 2 3 ...)")
+    gp.add_argument("--base-crops", required=True, help="tools/eval_vehicle.py crops output of the shipped model")
+    gp.add_argument("--new-crops", required=True)
+    gp.add_argument("--study", required=True, help="``score`` output holding both models")
+    gp.add_argument("--base-model", default="models/vehicle_cls.onnx")
+    gp.add_argument("--new-model", required=True)
+    gp.add_argument("--not-civilian", help="list of civilian val crops checked by eye to show a police car "
+                                           "(configs/police_in_civilian_val.txt)")
+    gp.add_argument("--floor", type=float, default=POLICE_FLOOR)
+    gp.add_argument("--out", help="write the numbers and the verdict as JSON here")
+    pp = sub.add_parser("paired", help="two classifiers crop by crop on the held-out crops, resampled by source")
+    pp.add_argument("--per-crop", required=True, help="``score --per-crop`` output holding both models")
+    pp.add_argument("--a", default="vehicle_cls", help="file stem of the first model (default the shipped one)")
+    pp.add_argument("--b", required=True, help="file stem of the second model")
+    pp.add_argument("--study")
+    pp.add_argument("--split", help="default <study>/split.csv")
+    pp.add_argument("--floor", type=float, default=POLICE_FLOOR)
+    pp.add_argument("--draws", type=int, default=5000)
+    pp.add_argument("--seed", type=int, default=0)
+    pp.add_argument("--skip-sources", help="list of sources (shard_key, one a line) whose crops are left out, "
+                                           "such as a ``v8-authors`` output")
+    pp.add_argument("--out")
+    vp = sub.add_parser("v8-authors", help="the study sources whose Commons author v8 also has photos from")
+    vp.add_argument("--study")
+    vp.add_argument("--v8-crops", required=True, help="the crops folder v8 was trained on (as for "
+                                                      "tools/mine_hidden_police.py --v8-crops)")
+    vp.add_argument("--commons", help="the Commons photo folders with meta.jsonl (default <datasets>/commons_vehicles)")
+    vp.add_argument("--out", help="write the test sources found, one a line (for paired --skip-sources)")
     args = ap.parse_args(argv)
     if args.cmd == "hidden" and args.export and not args.weights:
         ap.error("--export needs --weights")
     {"split": cmd_split, "build": cmd_build, "score": cmd_score, "features": cmd_features, "embed": cmd_embed,
-     "hidden": cmd_hidden}[args.cmd](args)
+     "hidden": cmd_hidden, "gate": cmd_gate, "paired": cmd_paired, "v8-authors": cmd_v8_authors}[args.cmd](args)
 
 
 if __name__ == "__main__":
