@@ -291,17 +291,23 @@ def segment_frames(seg: Segment, number: int, total: int, run: dict, step: int, 
     return counter, info
 
 
-def write_gif(frames_dir: Path, out: Path, gif_fps: float) -> None:
+DENOISE = "hqdn3d=3:3:6:6"
+
+
+def write_gif(frames_dir: Path, out: Path, gif_fps: float, colours: int) -> None:
+    """One palette for the whole GIF (light denoise first: dashcam noise costs more bytes than detail), ordered
+    dither, only the changed rectangle per frame, loops forever."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise SystemExit("ffmpeg is needed on PATH to write the GIF")
     out.parent.mkdir(parents=True, exist_ok=True)
     palette = frames_dir.parent / "palette.png"
     src = ["-framerate", f"{gif_fps:g}", "-i", str(frames_dir / "%05d.png")]
-    subprocess.run([ffmpeg, "-v", "error", "-y", *src, "-vf", "palettegen=max_colors=256:stats_mode=full",
-                    str(palette)], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-y", *src, "-vf",
+                    f"{DENOISE},palettegen=max_colors={colours}:stats_mode=diff", str(palette)], check=True)
     subprocess.run([ffmpeg, "-v", "error", "-y", *src, "-i", str(palette), "-lavfi",
-                    "paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", str(out)], check=True)
+                    f"[0:v]{DENOISE}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+                    "-loop", "0", str(out)], check=True)
 
 
 def main(argv=None) -> int:
@@ -312,7 +318,8 @@ def main(argv=None) -> int:
     ap.add_argument("--work", default=str(ROOT / "runs" / "demo_us"), help="pipeline runs and GIF frames")
     ap.add_argument("--out", default=str(ROOT / "docs" / "images" / "demo_us.gif"))
     ap.add_argument("--width", type=int, default=640)
-    ap.add_argument("--gif-fps", type=float, default=10.0)
+    ap.add_argument("--gif-fps", type=float, default=8.0)
+    ap.add_argument("--colours", type=int, default=128, help="palette size; lowered step by step to 32 while the GIF is over --max-mb")
     ap.add_argument("--hold", type=float, default=1.0, help="seconds the first report frame is held")
     ap.add_argument("--max-mb", type=float, default=8.0)
     ap.add_argument("--reuse", action="store_true", help="reuse earlier pipeline runs in --work")
@@ -345,10 +352,17 @@ def main(argv=None) -> int:
         print(f"[segment {n}] {seg.hazard}: report at {info['first_report_t']:.1f} s ({info['first_report']}); "
               f"in span {json.dumps(info['reports_in_span'])}", file=sys.stderr)
     out = Path(args.out)
-    write_gif(frames_dir, out, args.gif_fps)
-    mb = out.stat().st_size / 1e6
+    colours = args.colours
+    while True:
+        write_gif(frames_dir, out, args.gif_fps, colours)
+        mb = out.stat().st_size / 1e6
+        if mb <= args.max_mb or colours <= 32:
+            break
+        colours = max(32, colours * 3 // 4)
+        print(f"[gif] {mb:.2f} MB, again with {colours} colours", file=sys.stderr)
     (work / "summary.json").write_text(json.dumps({"gif": str(out), "mb": round(mb, 2), "frames": counter,
-                                                   "licence": gif_licence(segments), "segments": summary},
+                                                   "colours": colours, "licence": gif_licence(segments),
+                                                   "segments": summary},
                                                   indent=2), encoding="utf-8")
     print(f"[gif] {out}: {counter} frames, {mb:.2f} MB, licence {gif_licence(segments)}", file=sys.stderr)
     if mb > args.max_mb:
