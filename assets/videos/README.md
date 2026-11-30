@@ -38,7 +38,7 @@ are on Wikimedia Commons; fetch them with a descriptive User-Agent, as `tools/fe
 
 | File | Source page | Author | Licence | Content |
 |------|-------------|--------|---------|---------|
-| `demo_us/branson_480p.webm` | [Dashcam vid of 2012 Branson tornado damage](https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm), the Commons 480p transcode (854x480, 59.94 fps, 6 min) | SvobodaKC | CC BY 3.0 | Branson, Missouri, March 2012, after a tornado; cones, delineators and utility crews along the road |
+| `demo_us/branson_480p.webm` | [Dashcam vid of 2012 Branson tornado damage](https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm), the Commons 480p transcode (854x480, 59.94 fps, 6 min) | SvobodaKC | CC BY 3.0 (a Commons upload of a YouTube video whose licence Commons has not reviewed; NOTICE.md) | Branson, Missouri, March 2012, after a tornado; cones, delineators and utility crews along the road |
 | `demo_us/or_cattle_drive.webm` | [Cattle drive on southern Oregon road](https://commons.wikimedia.org/wiki/File:Cattle_drive_on_southern_Oregon_road_(41211547371).webm), the original file (1280x720, 29.97 fps, 13 s) | BLM Oregon & Washington | Public domain (US federal government work) | Cattle walking down a two-lane road toward the car, off Oregon Route 140, 3 April 2018 |
 
 Neither clip was used to train, mine or tune anything. The 480p transcode is used rather than the 1080p original so

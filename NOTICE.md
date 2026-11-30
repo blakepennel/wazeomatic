@@ -67,10 +67,18 @@ are scaled to 640 px wide with a palette of at most 128 colours.
 
 | Segment | Clip and span | Author | Licence | Source |
 |---|---|---|---|---|
-| Construction | Dashcam vid of 2012 Branson tornado damage (Branson, Missouri, March 2012), 3:08 to 3:14, from the Commons 480p transcode | SvobodaKC | CC BY 3.0 (licence of the YouTube original reviewed on Commons) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm) |
+| Construction | Dashcam vid of 2012 Branson tornado damage (Branson, Missouri, March 2012), 3:08 to 3:14, from the Commons 480p transcode | SvobodaKC | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm); original: [YouTube video urX8qOU56h4](https://www.youtube.com/watch?v=urX8qOU56h4) by SvobodaKC |
 | Animal | Cattle drive on southern Oregon road (off Oregon Route 140, 3 April 2018), 0:00 to 0:06 | BLM Oregon & Washington (Bureau of Land Management) | Public domain (work of the US federal government) | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Cattle_drive_on_southern_Oregon_road_(41211547371).webm) |
 
-No clip in it is share-alike, so the GIF is under CC BY 3.0 with the credit above; the Animal frames on their own
+The Branson file came to Commons from YouTube: it was uploaded on 2026-04-05 by another Commons user as "a work
+by SvobodaKC" from the YouTube video above, and Commons has not reviewed its licence (the file page carries no
+licence review). The licence was checked on the YouTube page on 2026-11-29: channel SvobodaKC, published
+2012-03-07, licence "Creative Commons Attribution license (reuse allowed)", which YouTube grants as CC BY 3.0. The
+Animal clip is a Flickr upload of the Bureau of Land Management.
+
+The GIF is a modified excerpt of both clips: scaled, cut to the spans above, reduced to 128 colours, with boxes,
+text and a label bar drawn over the picture. No clip in it is share-alike, so the GIF is under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) with the credit above; the Animal frames on their own
 are public domain. A share-alike clip added to the segment list makes the whole GIF CC BY-SA (`make_demo.py`
 prints the licence the GIF ends up with).
 

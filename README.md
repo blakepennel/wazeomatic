@@ -20,7 +20,8 @@ against a pixel-matched mock of Waze.**
 <p align="center"><sub>Output of <code>run_video.py</code> with the default models and settings (no opt-in flag) on two US clips that no model,
 rule, threshold or floor was trained, mined or tuned on; <code>tools/make_demo.py</code> builds it from
 <code>configs/demo_segments.csv</code>. <b>1. Construction</b>, 3:08 to 3:14 of <a href="https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm">Dashcam vid of 2012 Branson tornado damage</a>
-(SvobodaKC, CC BY 3.0, Wikimedia Commons; Branson, Missouri, March 2012): utility crews at work, a delineator post
+(SvobodaKC, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, Wikimedia Commons, from the
+<a href="https://www.youtube.com/watch?v=urX8qOU56h4">YouTube original</a>; Branson, Missouri, March 2012): utility crews at work, a delineator post
 on the left of the lane, one Construction report at 3:10.6 (delineator 0.58). The red <code>pothole</code> boxes on the road
 (0.37 to 0.42) are false and stay under the 0.55 Pothole floor; the green box over the whole picture from 3:11 to 3:13
 is a false COCO <code>airplane</code> (0.53) that no rule uses. <b>2. Animal</b>, 0:00 to 0:06 of
@@ -29,7 +30,12 @@ is a false COCO <code>airplane</code> (0.53) that no rule uses. <b>2. Animal</b>
 The white <code>car</code> box is the car's own hood, and one cow is briefly boxed <code>person</code> (0.38); neither leads to a report.
 The pipeline starts 3 s before the Construction span and at the first frame of the Animal clip, so each report is the
 first one of its run; the frame a report goes out on is held for 1 s ("paused" in the bar under the picture, which
-<code>make_demo.py</code> adds). The thin red line is the learnt hood zone; <code>ego</code> is the speed state from the picture
+<code>make_demo.py</code> adds). The Construction span and its start were picked by hand from earlier runs. On the whole
+6-minute clip (the 1080p original) the default pipeline made 9 reports: 7 true Construction, 1 false (a
+signal-ahead sign read as a work-zone sign) and 1 doubtful Blocked lane, and none at 3:10.6. A run of the 480p file
+started at 2:30 reports a delineator at 2:37 and nothing at 3:10.6, though the post there is boxed (0.58): which
+sighting goes out depends on where the run starts. No threshold, floor or rule was changed for the demo. The GIF is a modified excerpt (scaled, cut, 128 colours, drawn over) under CC BY 3.0;
+credits and licence links are in <a href="NOTICE.md">NOTICE.md</a>. The thin red line is the learnt hood zone; <code>ego</code> is the speed state from the picture
 alone. Police, Car on shoulder and Hazard &gt; Object are not in the demo: no openly licensed, held-out US clip was
 found on which the pipeline makes those reports (six police clips gave no Police report, five clips with objects
 on the road gave no Object report, and the held-out US drives have no car stopped on the shoulder).</sub></p>
