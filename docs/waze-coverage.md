@@ -546,8 +546,12 @@ its distance, which a pitching road does not move). A box gives a `scene_car_on_
 The report manager's hit rule (3 in 10 frames at 0.40) and cooldown do the rest. Boxes whose bottom edge lies in
 the report manager's hood zone are left out; the rule reads only `hood_frac`, so it takes whichever hood estimate
 the pipeline has. It uses no camera speed. The light guard holds the report while it is dark (the rule was only
-measured in daylight). A police car on the shoulder carries the vehicle classifier's police label, not car, so it
-gives a Police report and not this one.
+measured in daylight). The vehicle classifier adds its police box beside the COCO car box and keeps the car box, so
+the rule leaves out a vehicle box that a police box (`police_vehicle`, `_pending` or `_moving`) of 0.85 or more,
+the Police floor, covers (IoU 0.9 or more): a patrol car the classifier is sure of is the Police rule's, and does
+not take the global cooldown from its Police report. Under 0.85 the box counts as any vehicle (the classifier adds a
+police box to any of the four largest vehicles it scores 0.05 or more as police). An ambulance or fire engine on the shoulder counts as a vehicle. The replay below has no
+vehicle classifier, so this does not change its numbers.
 
 **Footage.** Dev, looked at while the rule was built: the UK Road DashCam set (137 clips, 6.28 h, GPS, left-hand
 traffic; `configs/shoulder_footage.csv`, the eval crop below with the horizon on row 0.54) and five US drives from
@@ -570,7 +574,19 @@ drives hold none, so they measure false reports only.
 the rule with the report manager's hit rule and a 60 s cooldown (the US clips at 1280x720 whole, the UK ones at
 the eval crop). The camera geometry: UK 70,1.3,0.54 (Horizon, below); Illinois 39,1.23,0.506, measured from the
 lane dashes (a 12.19 m period) and the 3.66 m lane width, hood 0.07; California 70,1.25,0.5 by eye, hood 0.16;
-Colorado and the held-out clips the shipped 70,1.3,0.5, not measured.
+Colorado and the held-out clips the shipped 70,1.3,0.5, not measured. `tools/eval_shoulder_replay.py` does both
+steps, with each clip's geometry, hood, drive side and crop in `configs/shoulder_replay.csv`:
+
+```
+python tools/eval_shoulder_replay.py scan --set uk --out runs/shoulder_scan/uk      # the UK 6 fps copies
+python tools/eval_shoulder_replay.py scan --set us --out runs/shoulder_scan/us      # <datasets>/demo_us/shoulder
+python tools/eval_shoulder_replay.py replay --set uk --scans runs/shoulder_scan/uk --gps
+python tools/eval_shoulder_replay.py replay --set uk --scans runs/shoulder_scan/uk
+python tools/eval_shoulder_replay.py replay --set us_dev --scans runs/shoulder_scan/us
+python tools/eval_shoulder_replay.py replay --set us_held_out --scans runs/shoulder_scan/us
+```
+
+The replay has no vehicle classifier and no light guard.
 
 **Results.**
 
@@ -596,17 +612,26 @@ drives and gave a false one (a queue from the HOV lane).
 **Camera geometry.** The held-out clips were run once more with 32 geometries (field of view 50-110 degrees,
 height 1.2 or 1.4 m, horizon 0.40-0.55) as for an unmeasured mount: 27 give no report, 5 give 1-4, all on the
 Virginia pursuit, where the police car drives well over 40 m/s past traffic at night (the light guard holds those
-in the dark; the replay does not apply it). With GPS the ratio test keeps those out.
+in the dark; the replay does not apply it). With GPS the ratio test keeps those out. Command:
+`python tools/eval_shoulder_replay.py sweep --set us_held_out --scans runs/shoulder_scan/us`.
 
 **The other checks with the rule on.** The 8 test drives (14.6 min, `tools/eval_vehicle.py clips --clips
 assets/videos --hazard -- --shoulder-cars`) and the 163 Argoverse clips (37.9 min, `--clip-half 1 --step 1 --hazard
--- --shoulder-cars --camera-geometry 47.2,1.44,0.53`) gave no Car on shoulder report, so the rule added no report and
-held none back there. The video check of `tools/eval_events.py` (the same drives) runs no scene layer, so the rule
-cannot report there.
+-- --shoulder-cars --camera-geometry 47.2,1.44,0.53`) gave no Car on shoulder report. That drives run took every
+clip as right-hand traffic, so on the two UK clips (`uk_dashcam_002`, `uk_dashcam_006`, 6.0 min) the rule watched
+the wrong side. Run again as left-hand traffic with the shipped geometry (`tools/eval_vehicle.py clips --clips
+<folder with the two UK clips> --hazard -- --shoulder-cars --drive-side left`), `uk_dashcam_002` gives one Car on
+shoulder report and `uk_dashcam_006` none. That report is false: the clip is a village edge and rural road
+(241220_125301_002) whose GPS speed never goes over 15.9 m/s, under the 25 m/s a standing vehicle must close at.
+The shipped 70-degree geometry is wrong for the whole 1080p frame of that dashcam (about 100 degrees across: the
+eval crop of 59 % of the width is 70), so ground points read too far and closing speeds too fast. It is the
+unmeasured-geometry failure of the sweep above. The video check of `tools/eval_events.py` (the same drives) runs no
+scene layer, so the rule cannot report there.
 
-**Decision: off by default, behind `--shoulder-cars` / `shoulder_cars`.** No false report on 12.7 h of drives or
-on the checks above, but it found 2 of 6 stops, the held-out drives hold no stop to find, and it depends on a
-measured camera geometry (an unmeasured one gave false reports on the pursuit). Without GPS it cannot tell a
+**Decision: off by default, behind `--shoulder-cars` / `shoulder_cars`.** No false report on 12.7 h of drives
+replayed with their geometry, but it found 2 of 6 stops, the held-out drives hold no stop to find, and it depends on
+a measured camera geometry (an unmeasured one gave false reports on the pursuit, and the shipped one a false report
+on the whole frame of UK drive 002). Without GPS it cannot tell a
 standing vehicle from one we pass 25 m/s faster, and it cannot tell the shoulder from the next lane when that lane
 stands and its vehicles read over 3.5 m out (an exit queue, a jam beside an HOV lane). It is for highway drives
 with GPS on and the geometry measured. Settings stay at version 2: the step from version 1 drops a stored
