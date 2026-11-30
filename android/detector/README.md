@@ -159,15 +159,16 @@ extras again (no second `dry_run false` or autostart).
 | `weather` | true | weather (whole frame) and road-surface (patch of road ahead) classifiers, twice a second (`--no-weather`) |
 | `scene_features` | traffic,crash,lanes,signals,weather | scene rules to run, a comma list like `--scene-features`; `none` switches the scene layer off (`--no-scene`), an empty list keeps only ego motion and the emergency-light check |
 | `police_other_side` | false | a police car far on the opposite side becomes Police > Other side (`--police-other-side`) |
+| `shoulder_cars` | false | Car on shoulder: a car, truck or bus standing beside a highway (`--shoulder-cars`; best with `use_gps_speed` on and `camera_geometry` measured; docs/waze-coverage.md, Car on shoulder) |
 | `police_stopped_only` | true | Police only for a police car read as standing still (`PoliceMotion`, optical flow); false reports moving ones too (`--police-any-motion`) |
 | `drive_side` | right | `left` mirrors the side rules for left-hand traffic (`--drive-side`) |
 | `camera_geometry` | 70,1.3,0.5 | horizontal field of view (degrees), mount height (metres) and horizon row (fraction of the height) for the flat-road camera model of the blocked-lane rule and a top-view road-surface model (`--camera-geometry`); a malformed value falls back to the default |
 | `use_gps_speed` | false | camera source: feed the GPS speed into the stopped / moving estimate. Only with this on does the app ask for location; the speed is used on the phone and no position is stored or sent |
 | `ego_textured` | false | judge stopped / slow / moving from the textured part of the road only (`--ego-textured`): on 22 UK dashcam drives at 6 fps a car above 6 m/s reads stopped on 8 % of frames instead of 50 %, but a crawl reads stopped more often, and on the event checks it adds a false Crash and loses a true Police report, while finding one more on police logs sped up 2x and 3x ([docs/waze-coverage.md](../../docs/waze-coverage.md#traffic-what-the-camera-can-tell-about-our-own-speed)) |
 
-The settings `shoulder_cars` and `shoulder_camera_speed` went with the Car on shoulder rule
-(docs/waze-coverage.md, Car on shoulder); an upgrade from an older build drops their stored values once
-(`settings_version` 2, `Settings.migrate`).
+The first Car on shoulder rule was removed with its settings `shoulder_cars` and `shoulder_camera_speed`;
+an upgrade from a build of that time drops their stored values once (`settings_version` 2, `Settings.migrate`),
+so the new rule's `shoulder_cars` starts off.
 
 ## Second stage and scene layer
 

@@ -54,7 +54,7 @@ Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md
 | 8 | Pothole accuracy | Pothole box AP50 0.38 on the 1,201-image subset at the detector's 0.25 cut-off, target 0.5 ([sprint2.md](sprint2.md#where-the-sprint-1-acceptance-line-stands)); the one real dashcam pothole clip is missed ([waze-coverage.md](waze-coverage.md#pothole-on-a-real-dashcam)) |
 | 9 | Loss accounting | Built and unit-tested on both pipelines; that the numbers explain every report needs the drive |
 | 10 | Pi camera path | Built; run end to end on a desktop only |
-| 11 | Stopped-vehicle heuristic | Tried and removed on 2026-11-29. On 6.28 h of UK dashcam drives the Car on shoulder rule made 20 reports with GPS speed, none of a vehicle on a shoulder, and missed the one stop on a shoulder found in that footage (a car and a lorry in a motorway emergency area) ([waze-coverage.md](waze-coverage.md#car-on-shoulder-removed-2026-11-29)) |
+| 11 | Stopped-vehicle heuristic | The first rule made 20 reports on 6.28 h of UK drives, none of a vehicle on a shoulder, and was removed on 2026-11-29. Its successor reads the closing speed on the ground plane and needs a highway: 0 false reports on 12.7 h of UK and US drives replayed with their camera geometry, 2 of 6 stops found, one false report on a UK drive with the shipped geometry; off by default (`--shoulder-cars`) ([waze-coverage.md](waze-coverage.md#car-on-shoulder)) |
 | 13 | Weights release | Waiting for a licence answer from the StarLine dataset authors ([NOTICE.md](../NOTICE.md)) |
 | 15 | Waze reader | Mock Waze on the emulator; real Waze 5.28 on the N10 parked and read only (4 of 4 tapped pin panels read from uiautomator dumps, report pins found in screenshots); not yet on a drive |
 

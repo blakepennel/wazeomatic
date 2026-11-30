@@ -9,7 +9,7 @@ Three layers, in order:
    stops the same pothole being reported ten times while we drive over it.
 3. **Heuristics** - a hood exclusion zone (boxes touching the bottom edge of the frame are
    the car's own bonnet reflection, not road), livery and pet checks, debris that must lie on the
-   road. A car, truck or bus alone is never reported (Car on shoulder was removed, docs/waze-coverage.md).
+   road. A car, truck or bus alone is never reported (Car on shoulder comes only from wazeomatic/shoulder.py).
 4. **Spatial consistency** (``track_iou`` > 0) - the hits that make up a report must come from
    boxes that overlap frame to frame, i.e. from one object the car is approaching, not from a
    flicker here and a flicker there. Per-label confidence floors (``min_confidence_by_label``)

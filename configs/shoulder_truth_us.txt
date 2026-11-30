@@ -1,0 +1,38 @@
+# Vehicles beside the road on the drive side of the US drives (configs/shoulder_footage_us.csv), by eye from the
+# frames (six frames 0.4 s apart, or one frame): <clip> <first>-<last s> <side> <stopped>  # note
+# side: right or left of our lane. stopped: yes (standing on the shoulder or verge of a fast road), no (driving,
+# or in a lane), unclear (the frames do not settle it). The spans are the clip times the rule or the search below
+# followed the vehicle. Dev clips: every report of the rule while it was built, every track that its standing test
+# passed at some frame, and the loose search (any box shape, 1.5-12 m to the side, closing 12 m/s or more on both
+# readings) on IL. Held-out clips: the same loose search at 15 m/s or more, 3-9 m to the side, plus sheets of
+# md_i270_south (one frame every 3 s) and md_clopper_i270 (every 2 s).
+#
+# dev
+ca_la_to_lv 9441.7-9442.4 right yes        # dark minivan on the right shoulder of I-15 in the desert
+ca_la_to_lv 9453.2-9453.9 right yes        # silver sedan on the right shoulder
+ca_la_to_lv 9481.7-9482.4 right yes        # white sedan on the right shoulder
+ca_la_to_lv 9539.0-9540.2 right yes        # flatbed lorry with a load on the right shoulder
+ca_la_to_lv 10332.5-10333.5 right yes      # semi-trailer lorry on the right shoulder
+ca_la_to_lv 1161.7-1164.7 right no         # queue in the next lane, passed from the HOV lane
+ca_la_to_lv 1200.2-1200.8 right no         # queue in the next lanes, passed from the HOV lane
+ca_la_to_lv 1386.2-1386.2 right no         # lorry in the next lane, driving
+ca_la_to_lv 2996.7-2996.8 right no         # queue in the next lanes, passed from the HOV lane
+ca_la_to_lv 8561.5-8561.5 right no         # van in the right lane, driving
+ca_la_to_lv 9309.0-9310.3 right no         # lorry in the right lane, overtaken
+ca_la_to_lv 10245.7-10246.5 right no       # pickup towing a boat in the right lane, slow on a grade
+il_i70_east_1 12.3-13.2 right no           # car overtaking us on the right
+il_i70_east_1 433.7-434.8 right no         # lorry in the right lane or merging, driving
+il_i70_east_1 777.5-777.5 right no         # lorries ahead in our lanes
+il_i70_east_1 1145.5-1146.0 right no       # pickup in the right lane, driving
+il_i70_east_1 1904.0-1905.0 right no       # lorry on an entrance ramp, driving
+il_i70_east_3 353.2-353.2 right unclear    # pickup and lorry in the grass about 9 m out
+il_i70_east_3 1012.2-1012.5 right unclear  # SUV on the right shoulder after a bridge, may still be rolling
+#
+# held out (no vehicle standing on the drive-side shoulder seen in md_*, ny_33_erie, fl_i4_shoulder_use or
+# va_i264_pursuit)
+md_i270_south 134.3-134.3 right no         # car in the next lane in heavy traffic
+va_i264_pursuit 267.8-268.0 right no       # cars in the lanes, passed by the police car at speed (night)
+va_i264_pursuit 325.8-325.8 right no       # car in the right lane, passed at speed (night)
+va_i264_pursuit 404.3-404.3 right no       # van in the right lane, passed at speed (night)
+va_i264_pursuit 455.5-455.8 right no       # car in the right lane, passed at speed (night)
+va_i264_pursuit 549.0-549.0 right no       # car in the right lane, passed at speed (night)

@@ -8,6 +8,8 @@ What is held and why (docs/waze-coverage.md, "Night and bad weather"; ``tools/ev
 * Crash, Broken traffic light and Traffic. Their evidence is light itself (flashing lamps,
   lamps that are or are not lit, how much the picture changes from frame to frame), they need video, and
   there is no night video to measure them on. They are daylight only until there is.
+* Car on shoulder (opt in). It was measured on daylight highway video only, and an unlit car parked beside
+  a dark road is seen late or not at all.
 
 Construction, Blocked lane, Object, Animal, Police and the weather reports are not held: on the same stills
 none of them fires more often at night than in daylight (Construction about a quarter as often).
@@ -47,6 +49,7 @@ DEFAULT_DARK_HAZARDS: tuple[str, ...] = (
     "HAZARD_ON_ROAD_TRAFFIC_LIGHT",
     "TRAFFIC_HEAVY",
     "TRAFFIC_STANDSTILL",
+    "HAZARD_SHOULDER_CAR_STOPPED",
 )
 
 # what the status line calls each held type

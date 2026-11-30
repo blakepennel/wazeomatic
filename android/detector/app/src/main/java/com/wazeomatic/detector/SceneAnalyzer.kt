@@ -306,6 +306,7 @@ data class SceneConfig(
     val otherSideM: Double = 4.0,
     val policeOtherSide: Boolean = false,
     val policeStoppedOnly: Boolean = true,  // Police only for a police car that stands (PoliceMotion)
+    val shoulderCars: Boolean = false,      // Hazard > Car on shoulder (ShoulderCars), off by default like scene.py
     // lanes
     val laneMinObjects: Int = 3,
     val laneWindowS: Double = 3.0,
@@ -341,6 +342,9 @@ class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
     val motion: PoliceMotion? = if (cfg.policeStoppedOnly)
         PoliceMotion(MotionConfig(horizonY = cfg.horizonY, driveSide = cfg.driveSide), hfovDeg = cfg.hfovDeg,
             camHeightM = cfg.camHeightM) else null
+    val shoulder: ShoulderCars? = if (cfg.shoulderCars)
+        ShoulderCars(horizonY = cfg.horizonY, hfovDeg = cfg.hfovDeg, camHeightM = cfg.camHeightM,
+            driveSide = cfg.driveSide) else null
     init {
         // the police tracker reads each frame's grey pyramid from one cache
         motion?.pyramids = PyramidCache()
@@ -376,6 +380,12 @@ class SceneAnalyzer(val cfg: SceneConfig = SceneConfig()) {
     fun gatePolice(t: Double, img: RgbImage, dets: List<Detection>, hoodFrac: Double = 0.0): List<Detection> {
         val m = motion ?: return dets.toList()
         return m.update(t, img, dets, (state["ego"] as? String) ?: "moving", hoodFrac, gpsMps = ego.gpsSpeed(t))
+    }
+
+    /** After [gatePolice]: scene_car_on_shoulder boxes ([ShoulderCars]), none when it is off. */
+    fun shoulderCars(t: Double, img: RgbImage, dets: List<Detection>, hoodFrac: Double = 0.0): List<Detection> {
+        val sc = shoulder ?: return emptyList()
+        return sc.update(t, img.width, img.height, dets, ego.gpsSpeed(t), hoodFrac)
     }
 
     /** The box meets the road at least otherSideM across the centre line from us (left in right-hand traffic). */

@@ -9,8 +9,9 @@ import kotlin.math.min
  *
  * Held by default ([DEFAULT_DARK_HAZARDS]; docs/waze-coverage.md, "Night and bad weather"): Pothole, which fires
  * on lane paint and drain grates in the headlights five times as often on clear nights as on clear days on the
- * same BDD100K cameras, and Crash, Broken traffic light and Traffic, whose evidence is light itself and which
- * have no night video to be measured on. Construction, Blocked lane, Object, Animal, Police and
+ * same BDD100K cameras, Crash, Broken traffic light and Traffic, whose evidence is light itself and which have
+ * no night video to be measured on, and Car on shoulder (opt in), measured on daylight highway video only.
+ * Construction, Blocked lane, Object, Animal, Police and
  * the weather reports are not held: none of them fires more often at night on the same stills.
  *
  * The light level is the median luma (0.299 R + 0.587 G + 0.114 B, 0-255) of a grid of [gridX] x [gridY] points
@@ -114,6 +115,7 @@ class LightGuard(
             "HAZARD_ON_ROAD_TRAFFIC_LIGHT",
             "TRAFFIC_HEAVY",
             "TRAFFIC_STANDSTILL",
+            "HAZARD_SHOULDER_CAR_STOPPED",
         )
 
         /** What the status line calls each held type; same map as SHORT_NAMES in light_guard.py. */

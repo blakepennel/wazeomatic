@@ -217,6 +217,9 @@ def add_scene_args(ap) -> None:
                     help="report a police car far on the opposite side as Police > Other side")
     ap.add_argument("--police-any-motion", action="store_true",
                     help="report police cars that drive too (by default only one read as standing still counts)")
+    ap.add_argument("--shoulder-cars", "--stopped-vehicle", action="store_true",
+                    help="report Hazard > Car on shoulder: a vehicle standing beside the road on our side while we "
+                         "drive at 90 km/h or more (wazeomatic/shoulder.py); needs --camera-geometry")
     ap.add_argument("--drive-side", default="right", choices=["right", "left"])
     ap.add_argument("--ego-textured", action="store_true",
                     help="judge stopped / slow / moving from textured ground pixels only (EgoMotion textured): fewer "
@@ -279,6 +282,7 @@ def build_second_stage(args):
         scene = SceneAnalyzer(SceneConfig(enabled=feats, drive_side=getattr(args, "drive_side", "right"),
                                           police_other_side=bool(getattr(args, "police_other_side", False)),
                                           police_stopped_only=not getattr(args, "police_any_motion", False),
+                                          shoulder_cars=bool(getattr(args, "shoulder_cars", False)),
                                           ego_textured=bool(getattr(args, "ego_textured", False)),
                                           **geo))
     return vehicle, weather, scene
