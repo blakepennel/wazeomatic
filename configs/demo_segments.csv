@@ -1,0 +1,11 @@
+# Segments of the README demo GIF (docs/images/demo_us.gif), built by tools/make_demo.py, in the order shown.
+# clip: path under make_demo.py --clips (assets/videos/README.md, "Demo clips", says how to fetch each one).
+# start, end: the span shown, in seconds of the clip; warmup: seconds the pipeline runs before the span.
+# flags: opt-in rule flags only (make_demo.py OPT_IN_FLAGS); empty = every setting at its default.
+# crop_top, crop_bottom: fractions of the recorded picture cut off for burned-in text strips (0 = none).
+# expect: the report the span must contain; the script stops when it is not there.
+# Every clip is US footage that no model, rule, threshold or floor was trained, mined or tuned on.
+# Police, Car on shoulder and Hazard > Object have no segment: no such clip was found (README, demo caption).
+hazard,clip,start,end,warmup,flags,crop_top,crop_bottom,expect,author,licence,source,page,url
+Construction,branson_480p.webm,206,212,3,,0,0,HAZARD_ON_ROAD_CONSTRUCTION,SvobodaKC,CC BY 3.0,Wikimedia Commons,https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm,https://upload.wikimedia.org/wikipedia/commons/transcoded/1/10/Dashcam_vid_of_2012_Branson_tornado_damage.webm/Dashcam_vid_of_2012_Branson_tornado_damage.webm.480p.vp9.webm
+Animal,or_cattle_drive.webm,0,6,3,,0,0,HAZARD_SHOULDER_ANIMALS,BLM Oregon & Washington,Public domain (US federal government work),Wikimedia Commons,https://commons.wikimedia.org/wiki/File:Cattle_drive_on_southern_Oregon_road_(41211547371).webm,https://upload.wikimedia.org/wikipedia/commons/5/5a/Cattle_drive_on_southern_Oregon_road_%2841211547371%29.webm
