@@ -5,7 +5,7 @@
 [![runtime](https://img.shields.io/badge/runtime-ONNX_Runtime-005CED)](#phone)
 [![python](https://img.shields.io/badge/python-3.10%2B-3776AB)](#desktop-simulator)
 [![android](https://img.shields.io/badge/android-Kotlin_%C2%B7_API_29%2B-3DDC84)](#phone)
-[![tests](https://img.shields.io/badge/tests-574_unit_%C2%B7_29_end--to--end-2EA043)](#development)
+[![tests](https://img.shields.io/badge/tests-864_unit_%C2%B7_29_end--to--end-2EA043)](#development)
 [![real Waze](https://img.shields.io/badge/real_Waze-dry_run_only-D73A49)](#safety)
 [![cloud](https://img.shields.io/badge/cloud-none-2EA043)](#safety)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -347,9 +347,9 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 
 ```powershell
 pip install -r requirements.txt -c constraints.txt
-python -m pytest -q tests                                          # 279 tests
-python -m unittest discover -s tools/emulator -p "test_*.py"       # 49 tests of the suite's own logic
-cd android/detector; .\gradlew.bat testDebugUnitTest               # 246 tests, the Kotlin twins of the Python ones
+python -m pytest -q tests                                          # 494 tests
+python -m unittest discover -s tools/emulator -p "test_*.py"       # 51 tests of the suite's own logic
+cd android/detector; .\gradlew.bat testDebugUnitTest               # 319 tests, the Kotlin twins of the Python ones
 ```
 
 The same three run in CI on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)), on Linux and

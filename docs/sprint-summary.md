@@ -43,7 +43,7 @@ against the real macro.
   numbers), answered `ok sent`, then `ok cooldown` for the same clip within the minute
   ([raspberry-pi.md](raspberry-pi.md#status)).
 
-Tests: pytest 279, emulator-suite logic 49 and Kotlin 246 ([README](../README.md#development)), 29 checks in a full emulator run ([tools/emulator/README.md](../tools/emulator/README.md)); the CI run on main for 68a082c passed on all three jobs ([sprint2.md](sprint2.md), item 12). <!-- counts: update after merge -->
+Tests on 2026-11-29: pytest 494, emulator-suite logic 51 and Kotlin 319 ([README](../README.md#development)), 29 checks in a full emulator run ([tools/emulator/README.md](../tools/emulator/README.md)); the CI run on main for 68a082c passed on all three jobs ([sprint2.md](sprint2.md), item 12).
 
 ## In progress
 
