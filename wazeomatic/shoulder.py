@@ -26,6 +26,10 @@ The rule:
   ``gps_ratio`` of it.
 * **Seen from behind.** The track's median box is at most ``max_aspect`` times as wide as tall in pixels: a
   vehicle parked across the road, in a drive or waiting at a junction mouth shows its side.
+* **Not a police car.** The vehicle classifier adds its police box beside the COCO box and keeps the COCO one, so a
+  vehicle box that a police box (``police_vehicle``, ``_pending`` or ``_moving``) of ``police_conf`` or more covers
+  (IoU ``police_iou`` or more) is left out: that is a Police report, not this one. ``police_conf`` is the report
+  manager's Police floor; under it the classifier is not sure and the box counts as any vehicle.
 
 Each frame in which a vehicle meets all of this gives a ``scene_car_on_shoulder`` box; the report manager's hit
 rule and cooldown do the rest. The distances scale with the camera geometry (field of view and mount height
@@ -43,6 +47,7 @@ from .schema import Detection
 
 LABEL = "scene_car_on_shoulder"
 VEHICLES = ("car", "truck", "bus")
+POLICE_LABELS = ("police_vehicle", "police_vehicle_pending", "police_vehicle_moving")
 
 
 @dataclass
@@ -72,6 +77,20 @@ class ShoulderConfig:
     highway_mps: float = 25.0
     highway_hold_s: float = 15.0
     highway_frac: float = 0.8
+    # a vehicle box a police box covers is the Police rule's (police_conf: the report manager's Police floor)
+    police_conf: float = 0.85
+    police_iou: float = 0.9
+
+
+def _iou(a, b) -> float:
+    """Intersection over union of two (cx, cy, w, h) boxes."""
+    ix = min(a[0] + a[2] / 2, b[0] + b[2] / 2) - max(a[0] - a[2] / 2, b[0] - b[2] / 2)
+    iy = min(a[1] + a[3] / 2, b[1] + b[3] / 2) - max(a[1] - a[3] / 2, b[1] - b[3] / 2)
+    if ix <= 0 or iy <= 0:
+        return 0.0
+    inter = ix * iy
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return 0.0 if union <= 0 else inter / union
 
 
 def _slope(xs: Sequence[float], ys: Sequence[float]) -> float:
@@ -136,6 +155,7 @@ class ShoulderCars:
         """The vehicle boxes in the tracking zone: (box, metres ahead, metres to the drive side, box width /
         height in pixels, box height in pixels)."""
         cfg = self.cfg
+        police = [d.bbox for d in dets if d.label in POLICE_LABELS and d.confidence >= cfg.police_conf]
         out = []
         for d in dets:
             if d.label not in VEHICLES or d.confidence < cfg.min_conf or \
@@ -143,6 +163,8 @@ class ShoulderCars:
                 continue
             if hood_frac > 0 and d.bbox[1] + d.bbox[3] / 2 > 1.0 - hood_frac:
                 continue                 # its bottom edge lies on the bonnet: a reflection, not the road
+            if any(_iou(d.bbox, b) >= cfg.police_iou for b in police):
+                continue                 # a police car: the Police rule's
             g = self.ground_point(d.bbox, w / h)
             if g is None:
                 continue

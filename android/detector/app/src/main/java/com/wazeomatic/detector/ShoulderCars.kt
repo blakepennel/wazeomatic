@@ -12,7 +12,9 @@ import kotlin.math.tan
 // one over its distance), which does not move when the road pitches. A standing vehicle comes nearer at
 // our own speed, so without GPS both reading minClosingMps (90 km/h) or more says both that it stands and that we
 // drive fast; with a fresh GPS speed, the GPS speed must have held highwayMps over most of the last highwayHoldS
-// and both readings must lie within gpsRatio of it. The two readings must agree within maxDisagree. A box much wider than tall (a vehicle seen from the side) does not count.
+// and both readings must lie within gpsRatio of it. The two readings must agree within maxDisagree. A box much wider than tall (a vehicle seen from the side) does not count,
+// nor one a police box of policeConf or more covers (the vehicle classifier keeps the COCO box beside its police box;
+// that car is the Police rule's).
 
 /** Defaults are shoulder.ShoulderConfig's. */
 data class ShoulderConfig(
@@ -38,6 +40,9 @@ data class ShoulderConfig(
     val highwayMps: Double = 25.0,
     val highwayHoldS: Double = 15.0,
     val highwayFrac: Double = 0.8,
+    /** A vehicle box a police box covers is the Police rule's; policeConf is the report manager's Police floor. */
+    val policeConf: Double = 0.85,
+    val policeIou: Double = 0.9,
 )
 
 /** One vehicle followed on the road plane. */
@@ -117,11 +122,13 @@ class ShoulderCars(
     }
 
     private fun placed(dets: List<Detection>, w: Int, h: Int, hoodFrac: Double): List<Placed> {
+        val police = dets.filter { it.label in POLICE_LABELS && it.confidence >= cfg.policeConf }.map { it.bbox }
         val out = mutableListOf<Placed>()
         for (d in dets) {
             val b = d.bbox
             if (d.label !in VEHICLES || d.confidence < cfg.minConf || min(b.w * w, b.h * h) < cfg.minBoxPx) continue
             if (hoodFrac > 0 && b.cy + b.h / 2.0 > 1.0 - hoodFrac) continue   // bottom edge on the bonnet
+            if (police.any { iou(b, it) >= cfg.policeIou }) continue          // a police car: the Police rule's
             val g = groundPoint(b, w.toDouble() / h) ?: continue
             if (g.first in cfg.trackDistM.first..cfg.trackDistM.second &&
                 g.second in cfg.trackOffsetM.first..cfg.trackOffsetM.second
@@ -220,6 +227,17 @@ class ShoulderCars(
     companion object {
         const val LABEL = "scene_car_on_shoulder"
         val VEHICLES = setOf("car", "truck", "bus")
+        val POLICE_LABELS = setOf("police_vehicle", "police_vehicle_pending", "police_vehicle_moving")
+
+        /** Intersection over union of two boxes. */
+        fun iou(a: BBox, b: BBox): Double {
+            val ix = min(a.cx + a.w / 2.0, b.cx + b.w / 2.0) - max(a.cx - a.w / 2.0, b.cx - b.w / 2.0)
+            val iy = min(a.cy + a.h / 2.0, b.cy + b.h / 2.0) - max(a.cy - a.h / 2.0, b.cy - b.h / 2.0)
+            if (ix <= 0 || iy <= 0) return 0.0
+            val inter = ix * iy
+            val union = a.w.toDouble() * a.h + b.w.toDouble() * b.h - inter
+            return if (union <= 0) 0.0 else inter / union
+        }
 
         private fun median(v: List<Double>): Double {
             val s = v.sorted()

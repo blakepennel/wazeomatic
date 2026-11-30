@@ -183,4 +183,43 @@ class ShoulderCarsTest {
         }
         assertEquals(listOf("HAZARD_SHOULDER_CAR_STOPPED"), events.map { it.hazardType })
     }
+
+    @Test
+    fun aPoliceCarIsThePoliceRules() {
+        // the vehicle classifier keeps the COCO box beside its police box: a sure police box takes the car out
+        fun run(label: String, conf: Float, shift: Double = 0.0): Int {
+            val sc = ShoulderCars()
+            var n = 0
+            for (k in 0 until 40) {
+                val t = k / 6.0
+                val ahead = 60.0 - 30.0 * t
+                if (ahead < 6.5) break
+                val b = at(ahead, 4.0)
+                val p = BBox((b.cx + shift * b.w).toFloat(), b.cy, b.w, b.h)
+                if (sc.update(t, w, h, listOf(car(b), Detection(label, conf, p, "vehicle"))).isNotEmpty()) n++
+            }
+            return n
+        }
+        assertEquals(0, run("police_vehicle", 0.95f))
+        assertEquals(0, run("police_vehicle_pending", 0.95f))     // not yet read as standing
+        assertEquals(0, run("police_vehicle_moving", 0.90f))
+        assertTrue(run("police_vehicle", 0.07f) >= 5)             // a civilian car's police score
+        assertTrue(run("police_vehicle", 0.95f, shift = 1.0) >= 5) // a police box on another car
+        assertTrue(run("ambulance", 0.95f) >= 5)
+    }
+
+    @Test
+    fun aPoliceCarOnTheShoulderGivesNoCarOnShoulderReport() {
+        val img = RgbImage(w, h, IntArray(w * h))
+        val scene = SceneAnalyzer(SceneConfig(shoulderCars = true))
+        var now = 0.0
+        val rm = ReportManager(ReportConfig(), "phone") { now }
+        val events = mutableListOf<HazardEvent>()
+        for (k in 0 until 11) {
+            now = k / 6.0
+            val b = at(60.0 - 30.0 * now, 4.0)
+            events += rm.update(scene.shoulderCars(now, img, listOf(car(b), Detection("police_vehicle", 0.95f, b, "vehicle"))))
+        }
+        assertFalse(events.any { it.hazardType == "HAZARD_SHOULDER_CAR_STOPPED" })
+    }
 }

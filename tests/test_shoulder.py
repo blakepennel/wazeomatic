@@ -166,3 +166,39 @@ def test_off_by_default_and_reported_through_the_scene_layer():
         clock[0] = t = k / 6.0
         events += rm.update(scene.shoulder_cars(t, img, [car(at(60.0 - 30.0 * t, 4.0))]))
     assert [e.hazard_type for e in events] == ["HAZARD_SHOULDER_CAR_STOPPED"]
+
+
+def test_a_police_car_is_the_police_rules():
+    """The vehicle classifier keeps the COCO box beside its police box: a sure police box takes the car out."""
+    def run(label, conf, shift=0.0):
+        sc = ShoulderCars()
+        n = 0
+        for k in range(40):
+            t = k / 6.0
+            ahead = 60.0 - 30.0 * t
+            if ahead < 6.5:
+                break
+            b = at(ahead, 4.0)
+            p = (b[0] + shift * b[2], b[1], b[2], b[3])
+            n += bool(sc.update(t, W, H, [car(b), Detection(label, conf, p, model="vehicle")]))
+        return n
+    assert run("police_vehicle", 0.95) == 0
+    assert run("police_vehicle_pending", 0.95) == 0                          # not yet read as standing
+    assert run("police_vehicle_moving", 0.90) == 0
+    assert run("police_vehicle", 0.07) >= 5                                   # a civilian car's police score
+    assert run("police_vehicle", 0.95, shift=1.0) >= 5                        # a police box on another car
+    assert run("ambulance", 0.95) >= 5
+
+
+def test_a_police_car_on_the_shoulder_gives_no_car_on_shoulder_report():
+    img = np.zeros((H, W, 3), np.uint8)
+    scene = SceneAnalyzer(SceneConfig(shoulder_cars=True))
+    clock = [0.0]
+    rm = ReportManager(ReportConfig(), clock=lambda: clock[0])
+    events = []
+    for k in range(11):
+        clock[0] = t = k / 6.0
+        b = at(60.0 - 30.0 * t, 4.0)
+        dets = [car(b), Detection("police_vehicle", 0.95, b, model="vehicle")]
+        events += rm.update(scene.shoulder_cars(t, img, dets))
+    assert "HAZARD_SHOULDER_CAR_STOPPED" not in [e.hazard_type for e in events]
