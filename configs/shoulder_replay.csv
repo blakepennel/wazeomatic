@@ -1,0 +1,12 @@
+# Camera setup per clip for tools/eval_shoulder_replay.py (docs/waze-coverage.md, Car on shoulder, Method).
+# geometry: hfov,height,horizon (--camera-geometry); hood: bottom share of the frame on the bonnet; crop: x0,y0,x1,y1
+# of the source frame before it is scaled to 1280x720. uk: every clip of configs/shoulder_footage.csv (the eval crop,
+# horizon from lane-line vanishing points). default: every clip not named here (the shipped geometry, not measured).
+clip,geometry,hood,drive_side,crop,how
+uk,"70,1.3,0.54",0,left,"0.205,0.16,0.795,0.75",horizon measured on 229 motorway frames; field of view from the crop
+il_i70_east_1,"39,1.23,0.506",0.07,right,,measured from the lane dashes (12.19 m period) and the 3.66 m lane width
+il_i70_east_2,"39,1.23,0.506",0.07,right,,as il_i70_east_1 (same car and mount)
+il_i70_east_3,"39,1.23,0.506",0.07,right,,as il_i70_east_1 (same car and mount)
+ca_la_to_lv,"70,1.25,0.5",0.16,right,,by eye
+co_i70_west,"70,1.3,0.5",0,right,"0,0.04,1,0.79",shipped geometry; 0.04 of the frame cut off the top and 0.21 off the bottom
+default,"70,1.3,0.5",0,right,,shipped geometry
