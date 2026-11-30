@@ -242,9 +242,10 @@ class Pipeline(
         lat["hood"] = (tR - now) / 1e6
         val s = scene
         val ego = odometer.update(ts, s?.ego?.gpsSpeed(ts), listOf(s?.motion?.speed))
-        if (hasModel) feed(dets, idx, ego)
+        // the screen draws the hazard boxes that counted as hits, not every box the model put out (ReportManager.shown)
+        val drawn = if (hasModel) feed(dets, idx, ego) else dets
         lat["report"] = (System.nanoTime() - tR) / 1e6
-        PipelineBus.postFrame(FrameResult(frame, dets, lat, fps, idx))
+        PipelineBus.postFrame(FrameResult(frame, drawn, lat, fps, idx))
         if (lat.isNotEmpty()) {
             // infer: models and fusion (caller thread); post: this function; src: between two process() calls
             // (decoding and converting the next frame); wait: the caller blocked on the previous frame's post
@@ -321,21 +322,25 @@ class Pipeline(
      * One frame's detections into the ReportManager; events go to the reporter, confirmations to logcat, and what
      * was held back to the reporter's drive log. [ego]: our motion at the frame, null for injected frames.
      */
-    private fun feed(dets: List<Detection>, index: Int = frameIndex, ego: EgoReading? = null) {
+    /** One frame through the report manager; returns what the screen shows of [dets] ([ReportManager.shown]). */
+    private fun feed(dets: List<Detection>, index: Int = frameIndex, ego: EgoReading? = null): List<Detection> {
         val rm = reportManager
         val events: List<HazardEvent>
         val confirmed: List<Confirmation>
         val held: List<HeldBack>
+        val shown: List<Detection>
         synchronized(rm) {
             val before = rm.confirmations.size
             events = rm.update(dets, index, ego = ego)
             confirmed = rm.confirmations.drop(before)
             held = rm.lastHeldBack
+            shown = rm.shown(dets)
         }
         framesFed++
         for (c in confirmed) Log.i(WazeWatcherService.TAG, "CONFIRMED ${c.toJson()}")
         for (h in held) reporter.heldBack(h, ego?.t)
         for (ev in events) reporter.report(ev, ego?.t)
+        return shown
     }
 
     /**

@@ -182,6 +182,23 @@ class ReportManager(
     val lastHeldBack: List<HeldBack> get() = heldNow
     private var heldNow = ArrayList<HeldBack>()
 
+    /** The hazard boxes of the last [update] that counted as hits (passed the floors and the rules); the screen draws
+     *  only these of the hazard labels ([shown]). Twin of last_hits in report_manager.py. */
+    val lastHits: List<Detection> get() = hitsList
+    private var hitsList: List<Detection> = emptyList()
+
+    /**
+     * What the picture shows of [detections] after [update] saw them: every box of a label that is not a hazard (cars,
+     * people: context) and every scene tag, and of the hazard labels only the boxes that counted as hits. A pothole
+     * at 0.48 is under its 0.55 floor and never counts, so it is not drawn either. Twin of ReportManager.shown in
+     * report_manager.py. Hits are matched by identity: two equal boxes are still two boxes.
+     */
+    fun shown(detections: List<Detection>): List<Detection> {
+        val hits = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Detection, Boolean>())
+        hits.addAll(hitsList)
+        return detections.filter { it in hits || it.model == "scene" || hazardFor(it) == null }
+    }
+
     /** Active hood zone: the configured minimum or a larger value learnt by [HoodEstimator]. */
     val hoodFrac: Float get() = maxOf(cfg.hoodFrac, hoodFracDynamic)
 
@@ -204,6 +221,7 @@ class ReportManager(
         val now = clock()
         val egoNow = ego ?: EgoReading(t = now)
         heldNow = ArrayList()
+        val hitsNow = ArrayList<Detection>()
         val best = LinkedHashMap<String, Detection>()
         val accepted = LinkedHashMap<String, ArrayList<Detection>>()
         val all = detections.toList()
@@ -219,9 +237,11 @@ class ReportManager(
             if (d.label in cfg.roadLabels && (d.bbox.cy + d.bbox.h / 2f < cfg.roadTop ||
                     (people + vehicles).any { inside(d.bbox, it) >= cfg.onObjectInside })) continue
             accepted.getOrPut(hazard) { ArrayList() }.add(d)
+            hitsNow.add(d)
             val prev = best[hazard]
             if (prev == null || d.confidence > prev.confidence) best[hazard] = d
         }
+        hitsList = hitsNow
         // one hit per hazard per frame, then trim the window
         for ((hazard, d) in best) {
             val tr = tracks.getOrPut(hazard) { Track() }

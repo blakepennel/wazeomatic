@@ -301,3 +301,21 @@ def test_admit_words_match_the_app():
     for name, word in [("SENT", ADMIT_SENT), ("COOLDOWN", ADMIT_COOLDOWN), ("HELD_BACK", ADMIT_HELD_BACK),
                        ("CONFIRMED", ADMIT_CONFIRMED), ("SEND_ERROR", ADMIT_SEND_ERROR)]:
         assert f'const val {name} = "{word}"' in kt
+
+
+def test_only_hazard_boxes_that_count_are_shown():
+    # Branson clip, 188-194 s: pothole boxes at 0.48 on plain road were drawn though no report could use them
+    rm = ReportManager(ReportConfig(), clock=lambda: 1000.0)
+    weak = Detection("pothole", 0.48, (0.5, 0.6, 0.1, 0.05))          # under the 0.55 pothole floor
+    strong = Detection("pothole", 0.60, (0.3, 0.6, 0.1, 0.05))
+    hood = Detection("cone", 0.90, (0.5, 0.97, 0.1, 0.05))            # in the hood zone
+    car = Detection("car", 0.30, (0.7, 0.5, 0.2, 0.1), model="coco")  # context, never a hazard
+    scene = Detection("scene_fog", 0.30, (0.5, 0.5, 1.0, 1.0), model="scene")
+    dets = [weak, strong, hood, car, scene]
+    rm.update(dets)
+    assert rm.last_hits == [strong]
+    assert rm.shown(dets) == [strong, car, scene]
+    # an equal box that was not fed is not a hit: hits go by identity
+    assert rm.shown([Detection("pothole", 0.60, (0.3, 0.6, 0.1, 0.05))]) == []
+    rm.update([])
+    assert rm.last_hits == [] and rm.shown(dets) == [car, scene]

@@ -219,7 +219,10 @@ class Pipeline:
             waze = getattr(self.manager, "waze", None)
             if waze is not None and waze.summary():
                 info += "  " + waze.summary()
-            vis = draw(frame.image, dets, [e for _, e in self.recent_events], info, hood_frac=self.manager.hood_frac)
+            # hazard boxes are drawn only when they counted as hits: what the reports are made of, not every box
+            # the model put out (a pothole under its floor on plain road is no part of any report)
+            shown = self.manager.shown(dets) if hasattr(self.manager, "shown") else dets
+            vis = draw(frame.image, shown, [e for _, e in self.recent_events], info, hood_frac=self.manager.hood_frac)
             if self.record_path:
                 if self._writer is None:
                     self.record_path.parent.mkdir(parents=True, exist_ok=True)

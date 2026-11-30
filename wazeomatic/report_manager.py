@@ -200,6 +200,9 @@ class ReportManager:
         # what the last update() or admit() held back, one record per count above (the drive log writes them
         # out); read it under the same lock as the call
         self.last_held_back: list[HeldBack] = []
+        # the hazard boxes of the last update() that counted as hits (passed the floors and the rules above); the
+        # pipeline draws only these of the hazard labels, so the picture shows what the reports are made of
+        self.last_hits: list[Detection] = []
 
     @property
     def held_back_by_reason(self) -> dict[str, int]:
@@ -220,6 +223,7 @@ class ReportManager:
         now = self.clock()
         ego = ego if ego is not None else EgoReading(t=now)
         self.last_held_back = []
+        self.last_hits = []
         best: dict[str, Detection] = {}
         accepted: dict[str, list[Detection]] = defaultdict(list)
         detections = list(detections)
@@ -241,6 +245,7 @@ class ReportManager:
                     any(_inside(d.bbox, o) >= self.cfg.on_object_inside for o in people + vehicles)):
                 continue
             accepted[hazard].append(d)
+            self.last_hits.append(d)
             if hazard not in best or d.confidence > best[hazard].confidence:
                 best[hazard] = d
         # record hits (one per hazard per frame) and trim the window
@@ -365,6 +370,14 @@ class ReportManager:
         tr.hits.clear()
         tr.tracklets.clear()
         return ADMIT_SENT
+
+    def shown(self, detections: Iterable[Detection]) -> list[Detection]:
+        """What the picture shows of ``detections`` after ``update`` saw them: every box of a label that is not a
+        hazard (cars, people: context) and every scene tag, and of the hazard labels only the boxes that counted
+        as hits. A pothole at 0.48 is under its 0.55 floor and never counts, so it is not drawn either (twin of
+        ``ReportManager.shown`` in the app)."""
+        hits = {id(d) for d in self.last_hits}
+        return [d for d in detections if id(d) in hits or d.model == "scene" or self._hazard_for(d) is None]
 
     # ------------------------------------------------------------ spatial tracking
     def _min_conf(self, label: str) -> float:
