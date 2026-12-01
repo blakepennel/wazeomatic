@@ -96,10 +96,29 @@ class MainActivity : AppCompatActivity(), PipelineBus.Listener {
         setContentView(R.layout.activity_main)
         bindViews()
         PipelineBus.addListener(this)
+        if (savedInstanceState == null) {
+            DeviceProfiles.applyBuildDefault(this)
+            installBundledClips()
+        }
         // a recreated activity (rotation) must not apply the launch extras again: they would restart the detector;
         // nor a launch from Recents, which hands back the first intent (an old dry_run=false or autostart)
         if (ScreenRules.appliesLaunch(intent.flags, restored = savedInstanceState != null)) handleLaunch(intent)
         refreshAll()
+    }
+
+    /** Copies the clips a -PbundleClips build carries into the clips folder; selects one if none is chosen yet. */
+    private fun installBundledClips() {
+        val app = applicationContext
+        Thread({
+            val copied = Clips.installBundled(app)
+            if (copied.isEmpty()) return@Thread
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val s = Settings.load(this)
+                if (!Clips.resolve(this, s.video).isFile) s.copy(video = copied.first()).save(this)
+                refreshAll()
+            }
+        }, "bundled-clips").start()
     }
 
     override fun onNewIntent(intent: Intent) {

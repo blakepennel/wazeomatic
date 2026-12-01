@@ -37,8 +37,9 @@ android {
         jvmTarget = "17"
     }
     androidResources {
-        // onnx files are already dense, compressing them only slows down loading
-        noCompress += listOf("onnx")
+        // onnx and mp4 files are already dense, compressing them only slows down loading (and bundled clips are
+        // sized with openFd, which needs them stored)
+        noCompress += listOf("onnx", "mp4")
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -46,6 +47,12 @@ android {
     buildFeatures {
         // BuildConfig.DEBUG gates the test-only INJECT_DETECTION receiver
         buildConfig = true
+    }
+    defaultConfig {
+        // -PdeviceProfile=pixel9pro: the settings profile (DeviceProfiles.kt) a fresh install starts with
+        val profile = (findProperty("deviceProfile") as String?) ?: ""
+        require(profile.matches(Regex("[a-z0-9]*"))) { "deviceProfile: lower-case letters and digits only" }
+        buildConfigField("String", "DEVICE_PROFILE", "\"$profile\"")
     }
 }
 
@@ -159,4 +166,20 @@ val syncModels by tasks.registering(Copy::class) {
     into(layout.projectDirectory.dir("src/main/assets"))
 }
 
-tasks.named("preBuild") { dependsOn(syncModels) }
+// -PbundleClips=<folder>: the .mp4 clips in that folder (and a CREDITS.txt) go into the app as assets/clips; on its
+// first start the app copies them into its clips folder (Clips.installBundled). Without the property no clip ships.
+val bundleClips = (findProperty("bundleClips") as String?) ?: ""
+
+val syncClips by tasks.registering(Copy::class) {
+    description = "Copy the clips named by -PbundleClips into app/src/main/assets/clips"
+    val out = layout.projectDirectory.dir("src/main/assets/clips")
+    doFirst { out.asFile.deleteRecursively() }
+    if (bundleClips.isNotBlank()) {
+        val src = file(bundleClips)
+        require(src.isDirectory) { "bundleClips: $bundleClips is not a folder" }
+        from(src) { include("*.mp4", "CREDITS.txt") }
+    }
+    into(out)
+}
+
+tasks.named("preBuild") { dependsOn(syncModels, syncClips) }

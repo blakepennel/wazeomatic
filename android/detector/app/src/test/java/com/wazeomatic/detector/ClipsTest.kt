@@ -90,4 +90,11 @@ class ClipsTest {
         val nextFrame = dets.map { it.copy(confidence = it.confidence * 0.97f) }
         assertEquals(OverlayText.describe(dets), OverlayText.describe(nextFrame))
     }
+
+    @Test
+    fun bundledClipsAreVideoFilesWithPlainNamesInOrder() {
+        val names = arrayOf("us_police_b.mp4", "CREDITS.txt", "us_animal_a.mp4", "odd name.mp4", "notes.md")
+        assertEquals(listOf("us_animal_a.mp4", "us_police_b.mp4"), Clips.bundledVideos(names))
+        assertEquals(emptyList<String>(), Clips.bundledVideos(null))
+    }
 }

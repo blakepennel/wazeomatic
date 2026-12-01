@@ -18,6 +18,18 @@ cd android\detector
 .\gradlew.bat testDebugUnitTest      # JVM tests: decoder/NMS port + ReportManager
 ```
 
+**A build to hand to someone else.** Two optional properties make an APK that runs without adb:
+
+```powershell
+.\gradlew.bat assembleRelease -PdebugSignedRelease -PdeviceProfile=pixel9pro -PbundleClips=F:/dev/apk-bundle/clips
+```
+
+- `-PbundleClips=<folder>` puts that folder's `.mp4` clips and its `CREDITS.txt` into the APK (`syncClips`, as
+  `assets/clips`, git-ignored). On its first start the app copies them into its clips folder, where **Choose**
+  lists them, writes the credits next to them as `clip_credits.txt` and selects a clip if none is chosen yet. Only
+  bundle clips whose licence allows passing them on (public domain, CC0, CC BY, CC BY-SA) and credit each one.
+- `-PdeviceProfile=pixel9pro` starts a fresh install with that phone profile (below) instead of the standard one.
+
 ## Models
 
 `preBuild` runs the `syncModels` task, which copies from `<repo>/models` into
@@ -88,8 +100,13 @@ The **Video** source shows the selected clip. **Choose** lists the clips in the 
 file picker. The picked clip is copied into the folder, because the video source reads plain files, and
 then selected. Sharing a video to Wazeomatic, or opening one with it, does the same.
 
-**Settings** (the gear) groups every launch extra under Source, Reporting, Detection, Scene and Advanced,
-with switches, sliders and dropdowns. Each change is written through the same `Settings.withExtras` path
+**Settings** (the gear) opens with the **Phone profile**: *Standard* (the defaults, sized for the slow test phone:
+6 frames a second, clips run every Nth frame) or *Pixel 9 Pro* (12 frames a second, 6 vehicles checked for police
+per frame, clips played at real speed like a camera). A profile only sets those three settings, never a threshold,
+floor or model, and shows *Custom* once one of them is changed by hand. The Pixel numbers come from its CPU benchmark
+against the test phone (about 2.5 times), not from a measurement on a Pixel; lower the rate cap if the status line
+shows the phone falling behind. Below it, Settings groups every launch extra under Source, Reporting, Detection,
+Scene and Advanced, with switches, sliders and dropdowns. Each change is written through the same `Settings.withExtras` path
 that `am start --es` uses. A value set over adb that is outside a slider's range, or not in a dropdown's
 list, is shown as it is and kept unless you change it. A running detector restarts with the saved settings
 when you leave Settings, by back or by Home, and whenever the main screen comes up while it runs settings

@@ -158,6 +158,7 @@ class SettingsActivity : AppCompatActivity() {
         container.removeAllViews()
         dependents.clear()
         val inf = LayoutInflater.from(this)
+        addGroup("Device").addView(profileRow(inf))
         for (group in SettingsSpec.visible()) {
             val header = TextView(this).apply {
                 text = group.title
@@ -196,6 +197,51 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.md_on_surface_variant))
             setPadding(dp(16), dp(20), dp(16), 0)
         })
+    }
+
+    /** A titled card like the ones the setting groups get; returns the list to add rows to. */
+    private fun addGroup(title: String): LinearLayout {
+        container.addView(TextView(this).apply {
+            text = title
+            setTextAppearance(R.style.Text_Wazeomatic_Label)
+            setTextColor(getColor(R.color.md_primary))
+            setPadding(dp(16), dp(20), dp(16), dp(8))
+        })
+        val card = MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewFilledStyle).apply {
+            setCardBackgroundColor(getColor(R.color.md_surface_container))
+            radius = dp(20).toFloat()
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+        card.addView(list)
+        container.addView(card)
+        return list
+    }
+
+    /**
+     * The phone profile (DeviceProfiles): picking one writes its few speed settings and rebuilds the rows so their
+     * sliders show the new values. "Custom" when the saved settings match no profile.
+     */
+    private fun profileRow(inf: LayoutInflater): View {
+        val row = inf.inflate(R.layout.item_setting_choice, container, false)
+        val now = DeviceProfiles.current(Settings.load(this))
+        row.findViewById<TextView>(R.id.settingTitle).text = "Phone profile"
+        row.findViewById<TextView>(R.id.settingHelp).text = now?.help
+            ?: "Custom: the rate cap, vehicles per frame or clip speed differ from every profile. Pick one to reset them."
+        val labels = DeviceProfiles.ALL.map { it.label } + if (now == null) listOf("Custom") else emptyList()
+        val drop = row.findViewById<MaterialAutoCompleteTextView>(R.id.settingDropdown)
+        drop.setAdapter(ArrayAdapter(this, android.R.layout.simple_list_item_1, labels))
+        drop.setText(now?.label ?: "Custom", false)
+        drop.contentDescription = "Phone profile"
+        drop.setOnItemClickListener { _, _, pos, _ ->
+            val p = DeviceProfiles.ALL.getOrNull(pos) ?: return@setOnItemClickListener
+            if (quiet) return@setOnItemClickListener
+            val s = Settings.load(this)
+            val next = p.applyTo(s)
+            if (next != s) next.save(this)
+            currentFocus?.clearFocus()
+            rebuild()
+        }
+        return row
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

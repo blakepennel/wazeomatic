@@ -105,6 +105,44 @@ object Clips {
         return if (twoLines) "$first\n$size" else "$first  ·  $size"
     }
 
+    /** Where a build made with -PbundleClips keeps its clips (and CREDITS.txt) inside the APK. */
+    const val BUNDLED_DIR = "clips"
+
+    /** The bundled clip names to copy: video files only, sorted, nothing with a path in it. */
+    fun bundledVideos(names: Array<String>?): List<String> =
+        (names ?: emptyArray()).filter { isVideoName(it) && safeName(it) == it }.sorted()
+
+    /**
+     * Copies the clips bundled in the APK into the clips folder: each one that is not there yet with the same size,
+     * plus their credits as clip_credits.txt. Slow (tens of MB), call it off the main thread. Returns the clips
+     * copied this time; a clip the user deleted comes back on the next start.
+     */
+    fun installBundled(ctx: Context): List<String> {
+        val am = ctx.assets
+        val names = try { bundledVideos(am.list(BUNDLED_DIR)) } catch (e: Exception) { emptyList() }
+        if (names.isEmpty()) return emptyList()
+        val folder = dir(ctx)
+        val copied = ArrayList<String>()
+        for (name in names) {
+            val target = File(folder, name)
+            try {
+                val size = am.openFd("$BUNDLED_DIR/$name").use { it.length }
+                if (target.isFile && target.length() == size) continue
+                val part = File(folder, "$name.part")
+                am.open("$BUNDLED_DIR/$name").use { inp -> part.outputStream().use { inp.copyTo(it, 1 shl 20) } }
+                if (!part.renameTo(target)) { part.delete(); throw IllegalStateException("could not save $name") }
+                copied.add(name)
+            } catch (e: Exception) {
+                Log.w(TAG, "bundled clip $name not installed: ${e.message}")
+            }
+        }
+        try {
+            am.open("$BUNDLED_DIR/CREDITS.txt").use { inp -> File(folder, "clip_credits.txt").outputStream().use { inp.copyTo(it) } }
+        } catch (_: Exception) {}
+        if (copied.isNotEmpty()) Log.i(TAG, "installed bundled clips: ${copied.joinToString()}")
+        return copied
+    }
+
     /** A copy into the clips folder; the UI polls it, so it survives the activity being recreated. */
     class Import(val name: String, val total: Long) {
         @Volatile var copied = 0L

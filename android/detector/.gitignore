@@ -7,4 +7,6 @@ local.properties
 # models are copied in by the syncModels task, not committed
 app/src/main/assets/*.onnx
 app/src/main/assets/*_labels.txt
+# clips are copied in by the syncClips task (-PbundleClips), not committed
+app/src/main/assets/clips/
 .kotlin/
