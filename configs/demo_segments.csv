@@ -1,4 +1,4 @@
-# Segments of the README demo GIF (docs/images/demo_us.gif), built by tools/make_demo.py, in the order shown.
+# Segments of the demo GIF (docs/images/demo_us.gif, kept out of git for now), built by tools/make_demo.py, in the order shown.
 # clip: path under make_demo.py --clips (assets/videos/README.md, "Demo clips", says how to fetch each one).
 # start, end: the span shown, in seconds of the clip; warmup: seconds the pipeline runs before the span.
 # flags: opt-in rule flags only (make_demo.py OPT_IN_FLAGS); empty = every setting at its default.

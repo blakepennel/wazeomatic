@@ -125,6 +125,9 @@ def build_parser() -> argparse.ArgumentParser:
     # output
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--record", help="write annotated video here")
+    ap.add_argument("--record-clean", action="store_true",
+                    help="the shown and recorded picture with only the boxes that counted toward a report (no hood "
+                         "line, info line or context boxes), labels sized for a scaled-down demo (tools/make_demo.py)")
     ap.add_argument("--stats-json", help="write run statistics here")
     ap.add_argument("--drive-log", metavar="PATH",
                     help="append the drive log here: one JSON line per qualified hazard (broadcast, or held back "
@@ -273,7 +276,7 @@ def main(argv=None) -> int:
     pipe = Pipeline(detectors, manager, sinks, show=args.show, record_path=args.record,
                     record_fps=source.effective_fps, parallel=not args.no_parallel, hood=hood,
                     vehicle_classifier=vehicle_clf, scene_classifier=weather_clf, scene=scene,
-                    light_guard=light_guard, drive_log=drive_log)
+                    light_guard=light_guard, drive_log=drive_log, record_clean=args.record_clean)
     stats = pipe.run(_clip_clock(source, clip_t) if args.clip_clock else source)
     if reader is not None:
         reader.stop()

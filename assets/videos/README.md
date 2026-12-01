@@ -27,7 +27,7 @@ table of `docs/model-research.md`.
 
 ## Demo clips
 
-`tools/make_demo.py` builds the README demo (`docs/images/demo_us.gif`) from the clips that
+`tools/make_demo.py` builds a demo GIF (`docs/images/demo_us.gif`, kept out of git for now) from the clips that
 `configs/demo_segments.csv` lists, looked up in `assets/videos/demo_us/` (or the folder `--clips` names). Both
 are on Wikimedia Commons; fetch them with a descriptive User-Agent, as `tools/fetch_test_videos.py` does:
 

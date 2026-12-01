@@ -110,3 +110,31 @@ def test_gif_frame_plan_shows_a_report_between_ticks():
 def test_waze_name():
     assert md.waze_name({"waze_category": "Hazard", "waze_subcategory": "Construction"}) == "Hazard > Construction"
     assert md.waze_name({"waze_category": "Police", "waze_subcategory": ""}) == "Police"
+    assert md.waze_name({"waze_category": "Hazard", "waze_subcategory": "", "label": "cow"}) == "Hazard (cow)"
+
+
+def test_label_bar_is_one_line_without_credit():
+    bar = md.label_bar(640, "1/5  Police:  reported Police", True)
+    assert bar.shape == (34, 640, 3)
+
+
+def test_clean_drawing_has_no_hood_line_or_text_rows():
+    import numpy as np
+
+    from wazeomatic.pipeline import draw
+    from wazeomatic.schema import Detection, HazardEvent
+
+    frame = np.zeros((360, 640, 3), np.uint8)
+    ev = HazardEvent("POLICE", 0.9, label="police_vehicle")
+    busy = draw(frame, [], [ev], "frame 1  infer 5 ms", hood_frac=0.2)
+    clean = draw(frame, [], [ev], "frame 1  infer 5 ms", hood_frac=0.2, clean=True)
+    assert busy.any() and not clean.any()
+    boxed = draw(frame, [Detection("cone", 0.8, (0.5, 0.5, 0.2, 0.2))], [], clean=True)
+    assert boxed[:, 288].any() and not boxed[:20].any()
+
+
+def test_frames_of_any_shape_come_out_16_by_9():
+    import numpy as np
+
+    for h, w in ((480, 640), (720, 1280), (300, 1280)):
+        assert md.fit_frame(np.zeros((h, w, 3), np.uint8), 640).shape == (360, 640, 3)

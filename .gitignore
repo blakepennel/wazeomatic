@@ -43,3 +43,6 @@ Thumbs.db
 
 # machine-specific paths (wazeomatic/paths.py)
 configs/local.yaml
+
+# the demo GIF tools/make_demo.py writes; not committed for now
+docs/images/demo_us.gif

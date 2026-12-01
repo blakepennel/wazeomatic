@@ -1,4 +1,4 @@
-"""Build the README demo GIF (docs/images/demo_us.gif) from the segment list in configs/demo_segments.csv.
+"""Build the demo GIF (docs/images/demo_us.gif, kept out of git for now) from the segment list in configs/demo_segments.csv.
 
     python tools/make_demo.py --clips F:/dev/datasets/demo_us
     python tools/make_demo.py --clips F:/dev/datasets/demo_us --reuse      # GIF only, from the last pipeline runs
@@ -7,10 +7,11 @@ Each row of the segment list names a clip (a path under --clips), the span of th
 warm-up the pipeline runs before the span, the opt-in flags (only the ones in OPT_IN_FLAGS; every other setting is
 the default) and the clip's author, licence and source page. For each row the script runs ``python -m
 wazeomatic.run_video <clip> --start <start - warmup> --max-frames <n> --record ... --sink jsonl:...`` from the repo
-root, so the boxes, the hood line, the info line and the REPORT text are the ones run_video.py draws, then cuts the
+root with --record-clean, so the boxes are the ones run_video.py draws (only those that counted toward a report), then cuts the
 span out of the recorded video, crops off the rows the row names (burned-in timestamp, GPS or speed strips; the
 crop is applied to the recorded picture only, after the pipeline has seen the whole frame), scales it to the GIF
-width and adds a label bar: the hazard, what the pipeline has done so far and the credit. The frame on which a
+width and adds a label bar: the hazard and what the pipeline has done so far (credits go in the README caption and
+NOTICE.md, written from the summary, not over the picture). The frame on which a
 report goes out is held for --hold seconds, and the label bar says so.
 
 A row whose span holds no report of its ``expect`` type stops the script: the GIF only shows reports the pipeline
@@ -114,7 +115,7 @@ def check_segment(seg: Segment, n: int = 0) -> None:
 
 
 def credit_text(seg: Segment) -> str:
-    """The credit line of a segment's label bar, e.g. "Police - Jane Doe, CC BY-SA 4.0, Wikimedia Commons"."""
+    """The credit of a segment in the run summary (for the README caption and NOTICE.md), e.g. "Police - Jane Doe, CC BY-SA 4.0, Wikimedia Commons"."""
     text = f"{seg.hazard} - {seg.author}, {seg.licence}, {seg.source}"
     if seg.flags:
         text += f" ({' '.join(seg.flags)} on)"
@@ -174,7 +175,10 @@ def gif_frame_plan(times: list[float], start: float, end: float, gif_fps: float,
 def waze_name(ev: dict) -> str:
     sub = ev.get("waze_subcategory") or ""
     cat = ev.get("waze_category") or ev.get("hazard_type", "")
-    return f"{cat} > {sub}" if sub else cat
+    if sub:
+        return f"{cat} > {sub}"
+    # a report Waze files without a subcategory (animals): name what was seen
+    return f"{cat} ({ev['label'].replace('_', ' ')})" if ev.get("label") else cat
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -207,7 +211,7 @@ def run_pipeline(seg: Segment, clip: Path, work: Path, step: int, reuse: bool) -
             p.unlink(missing_ok=True)
         cmd = [sys.executable, "-m", "wazeomatic.run_video", str(clip), "--start", f"{seg.run_start:g}",
                "--max-frames", str(n), "--record", str(rec), "--sink", f"jsonl:{events}",
-               "--stats-json", str(stats), *seg.flags]
+               "--stats-json", str(stats), "--record-clean", *seg.flags]
         if step != 3:
             cmd += ["--step", str(step)]
         print("[run] " + " ".join(cmd), file=sys.stderr)
@@ -222,17 +226,36 @@ def run_pipeline(seg: Segment, clip: Path, work: Path, step: int, reuse: bool) -
     return {"record": rec, "events": evs, "first_index": idx0, "fps": fps, "frames": n}
 
 
-def label_bar(width: int, line1: str, line2: str, report: bool):
+def fit_frame(img, width: int):
+    """The picture scaled to ``width`` and brought to 16:9, so clips of other shapes (4:3 phones) can follow each
+    other in one GIF: a taller picture loses equal strips at top and bottom, a wider one gets black bars."""
     import cv2
     import numpy as np
 
-    bar = np.full((46, width, 3), 24, np.uint8)
-    for text, y, scale, colour in ((line1, 19, 0.55, (80, 80, 255) if report else (235, 235, 235)),
-                                   (line2, 38, 0.42, (200, 200, 200))):
-        s = scale
-        while s > 0.3 and cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, s, 1)[0][0] > width - 12:
-            s -= 0.02
-        cv2.putText(bar, text, (6, y), cv2.FONT_HERSHEY_SIMPLEX, s, colour, 1, cv2.LINE_AA)
+    img = cv2.resize(img, (width, int(round(img.shape[0] * width / img.shape[1]))), interpolation=cv2.INTER_AREA)
+    target = int(round(width * 9 / 16))
+    h = img.shape[0]
+    if h > target:
+        top = (h - target) // 2
+        return img[top: top + target]
+    if h < target:
+        pad = np.zeros((target - h, width, 3), img.dtype)
+        return np.vstack([pad[: (target - h) // 2], img, pad[(target - h) // 2:]])
+    return img
+
+
+def label_bar(width: int, text: str, report: bool):
+    """One line under the picture: the hazard and what the pipeline has done so far. No credit: credits are in the
+    README caption and NOTICE.md, where they do not cover the picture."""
+    import cv2
+    import numpy as np
+
+    bar = np.full((34, width, 3), 24, np.uint8)
+    s = 0.62
+    while s > 0.35 and cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, s, 1)[0][0] > width - 16:
+        s -= 0.02
+    cv2.putText(bar, text, (8, 23), cv2.FONT_HERSHEY_SIMPLEX, s, (90, 200, 255) if report else (235, 235, 235), 1,
+                cv2.LINE_AA)
     return bar
 
 
@@ -265,16 +288,16 @@ def segment_frames(seg: Segment, number: int, total: int, run: dict, step: int, 
         img = frames[k]
         h = img.shape[0]
         img = img[int(seg.crop_top * h): h - int(seg.crop_bottom * h)]
-        img = cv2.resize(img, (width, int(round(img.shape[0] * width / img.shape[1]))), interpolation=cv2.INTER_AREA)
+        img = fit_frame(img, width)
         done = [ev for kk, ev in in_span if kk <= k]
         if done:
             ev = done[-1]
-            line1 = f"{number}/{total} {seg.hazard}: REPORT {waze_name(ev)} ({ev.get('label')} {ev['confidence']:.2f})"
+            line1 = f"{number}/{total}  {seg.hazard}:  reported {waze_name(ev)}"
             if held:
-                line1 += "  [paused]"
+                line1 += "  (paused)"
         else:
-            line1 = f"{number}/{total} {seg.hazard}: watching ({times[k]:.1f} s into the clip)"
-        img = np.vstack([img, label_bar(width, line1, credit, bool(done))])
+            line1 = f"{number}/{total}  {seg.hazard}:  watching"
+        img = np.vstack([img, label_bar(width, line1, bool(done))])
         counter += 1
         cv2.imwrite(str(out_dir / f"{counter:05d}.png"), img)
     info = {"hazard": seg.hazard, "clip": seg.clip, "span": [seg.start, seg.end], "run_start": seg.run_start,

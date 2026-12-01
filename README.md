@@ -5,7 +5,7 @@
 [![runtime](https://img.shields.io/badge/runtime-ONNX_Runtime-005CED)](#phone)
 [![python](https://img.shields.io/badge/python-3.10%2B-3776AB)](#desktop-simulator)
 [![android](https://img.shields.io/badge/android-Kotlin_%C2%B7_API_29%2B-3DDC84)](#phone)
-[![tests](https://img.shields.io/badge/tests-864_unit_%C2%B7_29_end--to--end-2EA043)](#development)
+[![tests](https://img.shields.io/badge/tests-876_unit_%C2%B7_29_end--to--end-2EA043)](#development)
 [![real Waze](https://img.shields.io/badge/real_Waze-dry_run_only-D73A49)](#safety)
 [![cloud](https://img.shields.io/badge/cloud-none-2EA043)](#safety)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -14,31 +14,6 @@
 zone, and taps through the Waze report menu for you. On-device detection, a report manager that wants proof
 before it believes a detection, a desktop simulator with event-level evaluation, and an automated emulator test
 against a pixel-matched mock of Waze.**
-
-<p align="center"><img src="docs/images/demo_us.gif" width="640" alt="Two dashcam clips from the United States with the boxes, hood line and report text the desktop pipeline draws. First, a street in Branson, Missouri, after the 2012 tornado: a delineator post on the left of the lane is boxed and a red line reads REPORT HAZARD_ON_ROAD_CONSTRUCTION (0.58). Second, cattle walking down a road in Oregon toward the car: the cows are boxed and the report reads HAZARD_SHOULDER_ANIMALS (0.83). A bar under each picture names the hazard, the report and the clip's author and licence."></p>
-
-<p align="center"><sub>Output of <code>run_video.py</code> with the default models and settings (no opt-in flag) on two US clips that no model,
-rule, threshold or floor was trained, mined or tuned on; <code>tools/make_demo.py</code> builds it from
-<code>configs/demo_segments.csv</code>. <b>1. Construction</b>, 3:08 to 3:14 of <a href="https://commons.wikimedia.org/wiki/File:Dashcam_vid_of_2012_Branson_tornado_damage.webm">Dashcam vid of 2012 Branson tornado damage</a>
-(SvobodaKC, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, Wikimedia Commons, from the
-<a href="https://www.youtube.com/watch?v=urX8qOU56h4">YouTube original</a>; Branson, Missouri, March 2012): utility crews at work, a delineator post
-on the left of the lane, one Construction report at 3:10.6 (delineator 0.58). The red <code>pothole</code> boxes on the road
-(0.37 to 0.42) are false and stay under the 0.55 Pothole floor; the green box over the whole picture from 3:11 to 3:13
-is a false COCO <code>airplane</code> (0.53) that no rule uses. <b>2. Animal</b>, 0:00 to 0:06 of
-<a href="https://commons.wikimedia.org/wiki/File:Cattle_drive_on_southern_Oregon_road_(41211547371).webm">Cattle drive on southern Oregon road</a>
-(BLM Oregon &amp; Washington, public domain; off Oregon Route 140, April 2018): one Animal report at 0.5 s (cow 0.83).
-The white <code>car</code> box is the car's own hood, and one cow is briefly boxed <code>person</code> (0.38); neither leads to a report.
-The pipeline starts 3 s before the Construction span and at the first frame of the Animal clip, so each report is the
-first one of its run; the frame a report goes out on is held for 1 s ("paused" in the bar under the picture, which
-<code>make_demo.py</code> adds). The Construction span and its start were picked by hand from earlier runs. On the whole
-6-minute clip (the 1080p original) the default pipeline made 9 reports: 7 true Construction, 1 false (a
-signal-ahead sign read as a work-zone sign) and 1 doubtful Blocked lane, and none at 3:10.6. A run of the 480p file
-started at 2:30 reports a delineator at 2:37 and nothing at 3:10.6, though the post there is boxed (0.58): which
-sighting goes out depends on where the run starts. No threshold, floor or rule was changed for the demo. The GIF is a modified excerpt (scaled, cut, 128 colours, drawn over) under CC BY 3.0;
-credits and licence links are in <a href="NOTICE.md">NOTICE.md</a>. The thin red line is the learnt hood zone; <code>ego</code> is the speed state from the picture
-alone. Police, Car on shoulder and Hazard &gt; Object are not in the demo: no openly licensed, held-out US clip was
-found on which the pipeline makes those reports (six police clips gave no Police report, five clips with objects
-on the road gave no Object report, and the held-out US drives have no car stopped on the shoulder).</sub></p>
 
 > [!NOTE]
 > This is an independent course project. It is not made by, endorsed by, or affiliated with Waze or Google.
@@ -217,7 +192,7 @@ The second stage and the scene rules are measured separately, each on data it wa
 ## Desktop simulator
 
 The [Quick start](#quick-start) runs the whole pipeline with the stock COCO detector alone (`--no-hazard`). With
-the hazard model built (see [Training](#training)), drop the `--no-hazard`, as for the demo at the top. Useful
+the hazard model built (see [Training](#training)), drop the `--no-hazard`. Useful
 flags:
 
 | Flag | Meaning |
@@ -344,9 +319,9 @@ written. Sources, licences and sizes are tabulated in [docs/model-research.md](d
 
 ```powershell
 pip install -r requirements.txt -c constraints.txt
-python -m pytest -q tests                                          # 494 tests
+python -m pytest -q tests                                          # 498 tests
 python -m unittest discover -s tools/emulator -p "test_*.py"       # 51 tests of the suite's own logic
-cd android/detector; .\gradlew.bat testDebugUnitTest               # 319 tests, the Kotlin twins of the Python ones
+cd android/detector; .\gradlew.bat testDebugUnitTest               # 327 tests, the Kotlin twins of the Python ones
 ```
 
 The same three run in CI on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)), on Linux and

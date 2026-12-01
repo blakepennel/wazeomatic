@@ -47,6 +47,7 @@ The models are not committed; build or export them first ([models/README.md](../
 | `--picamera` | The Raspberry Pi camera module through picamera2, instead of a SOURCE ([raspberry-pi.md](raspberry-pi.md)) |
 | `--camera-res 1280x720`, `--camera-fps 0`, `--camera-fourcc MJPG` | Capture size, frame rate (0 = the camera's default) and, for OpenCV cameras, pixel format asked of a live camera. Most USB cameras need `MJPG` for 720p at 30 fps |
 | `--show`, `--record <mp4>`, `--stats-json <file>` | Live window, annotated video, latency/FPS summary |
+| `--record-clean` | The shown and recorded picture with only the boxes that counted toward a report: no hood line, info line, REPORT text or context boxes (cars, people), labels sized for a scaled-down picture. `tools/make_demo.py` uses it for the README GIF |
 | `--rect` | With a model exported with `--dynamic` (`models/hazard_yolo11n_dyn.onnx`, `models/coco_yolo11n_dyn.onnx`): feed each image at its own aspect (640x384 for a 16:9 frame, 640x288 for the zoom crop) instead of the padded square, as the phone app does. A square export ignores it |
 | `--no-coco`, `--no-hazard`, `--threads 4` | Pick models; ORT thread count (4 approximates a phone's big cores). Without `--no-hazard` a missing hazard model file is a fatal error |
 

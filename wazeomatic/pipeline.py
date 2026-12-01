@@ -36,12 +36,16 @@ COLORS = {
 
 
 def draw(frame: np.ndarray, dets: Iterable[Detection], events: Iterable[HazardEvent], info: str = "",
-         hood_frac: float = 0.0) -> np.ndarray:
+         hood_frac: float = 0.0, clean: bool = False) -> np.ndarray:
+    """Boxes, the hood line, the info line and the REPORT lines over a copy of ``frame``. ``clean`` (run_video
+    --record-clean, for demos) draws the boxes only, with labels sized to the picture: whoever shows the video
+    says what was reported."""
     out = frame.copy()
     h, w = out.shape[:2]
-    if hood_frac > 0:  # boxes below this line are ignored (car body)
+    if hood_frac > 0 and not clean:  # boxes below this line are ignored (car body)
         y = int((1 - hood_frac) * h)
         cv2.line(out, (0, y), (w, y), (80, 80, 255), 1)
+    scale, thick = (max(0.5, 0.8 * w / 1280), max(2, round(3 * w / 1280))) if clean else (0.5, 2)
     for d in dets:
         if d.model == "scene":
             continue
@@ -49,9 +53,17 @@ def draw(frame: np.ndarray, dets: Iterable[Detection], events: Iterable[HazardEv
         x1, y1 = int((cx - bw / 2) * w), int((cy - bh / 2) * h)
         x2, y2 = int((cx + bw / 2) * w), int((cy + bh / 2) * h)
         col = COLORS.get(d.label, (0, 255, 0))
-        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
-        cv2.putText(out, f"{d.label} {d.confidence:.2f}", (x1, max(14, y1 - 4)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 2)
+        cv2.rectangle(out, (x1, y1), (x2, y2), col, thick)
+        text = f"{d.label.replace('_', ' ')} {d.confidence:.2f}" if clean else f"{d.label} {d.confidence:.2f}"
+        if clean:  # a filled tag above the box, readable once the picture is scaled down
+            (tw, th), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+            ty = y1 - 4 if y1 - th - base - 4 > 0 else y2 + th + 4
+            cv2.rectangle(out, (x1, ty - th - base), (x1 + tw + 6, ty + base // 2), col, -1)
+            cv2.putText(out, text, (x1 + 3, ty - base // 2), cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick)
+        else:
+            cv2.putText(out, text, (x1, max(14, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 2)
+    if clean:
+        return out
     y = 22
     if info:
         cv2.putText(out, info, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
@@ -117,8 +129,10 @@ class Pipeline:
                  show: bool = False, record_path: Optional[str | Path] = None, record_fps: float = 10.0,
                  on_frame=None, parallel: bool = True, hood: Optional[HoodEstimator] = None,
                  vehicle_classifier=None, scene_classifier=None, scene=None, light_guard=None,
-                 drive_log: Optional[DriveLog] = None):
+                 drive_log: Optional[DriveLog] = None, record_clean: bool = False):
         self.detectors = list(detectors)
+        # the shown / recorded picture without the hood line, info line and context boxes (draw(clean=True))
+        self.record_clean = record_clean
         # dark state from the frames' light level (light_guard.py); the manager asks it which types to hold back
         self.light_guard = light_guard
         if light_guard is not None and getattr(manager, "guard", None) is None:
@@ -222,7 +236,15 @@ class Pipeline:
             # hazard boxes are drawn only when they counted as hits: what the reports are made of, not every box
             # the model put out (a pothole under its floor on plain road is no part of any report)
             shown = self.manager.shown(dets) if hasattr(self.manager, "shown") else dets
-            vis = draw(frame.image, shown, [e for _, e in self.recent_events], info, hood_frac=self.manager.hood_frac)
+            if self.record_clean:
+                # demo picture: what the reports are made of and nothing else (no cars or people for context);
+                # a box that a rule reports without a hazard label (Car on shoulder) is drawn from its event
+                shown = list(getattr(self.manager, "last_hits", [])) + [
+                    Detection(e.label or e.hazard_type.lower(), e.confidence, e.bbox, model="event")
+                    for e in events if e.bbox is not None
+                    and not any(d.label == e.label and d.bbox == e.bbox for d in self.manager.last_hits)]
+            vis = draw(frame.image, shown, [e for _, e in self.recent_events], info, hood_frac=self.manager.hood_frac,
+                       clean=self.record_clean)
             if self.record_path:
                 if self._writer is None:
                     self.record_path.parent.mkdir(parents=True, exist_ok=True)
