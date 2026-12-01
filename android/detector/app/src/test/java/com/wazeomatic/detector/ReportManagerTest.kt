@@ -521,4 +521,24 @@ class ReportManagerTest {
         assertTrue(m.lastHeldBack.isEmpty())
         assertEquals(mapOf("cooldown" to 1, "waze" to 1), m.heldBackByReason)
     }
+
+    @Test
+    fun onlyHazardBoxesThatCountAreShown() {
+        // twin of test_only_hazard_boxes_that_count_are_shown: a pothole under its floor is not drawn
+        val m = rm()
+        val weak = Detection("pothole", 0.48f, BBox(0.5f, 0.6f, 0.1f, 0.05f), "hazard")
+        val strong = Detection("pothole", 0.60f, BBox(0.3f, 0.6f, 0.1f, 0.05f), "hazard")
+        val hood = Detection("cone", 0.90f, BBox(0.5f, 0.97f, 0.1f, 0.05f), "hazard")
+        val car = Detection("car", 0.30f, BBox(0.7f, 0.5f, 0.2f, 0.1f), "coco")
+        val scene = Detection("scene_fog", 0.30f, BBox(0.5f, 0.5f, 1f, 1f), "scene")
+        val dets = listOf(weak, strong, hood, car, scene)
+        m.update(dets)
+        assertEquals(listOf(strong), m.lastHits)
+        assertEquals(listOf(strong, car, scene), m.shown(dets))
+        // an equal box that was not fed is not a hit: hits go by identity
+        assertTrue(m.shown(listOf(Detection("pothole", 0.60f, BBox(0.3f, 0.6f, 0.1f, 0.05f), "hazard"))).isEmpty())
+        m.update(emptyList())
+        assertTrue(m.lastHits.isEmpty())
+        assertEquals(listOf(car, scene), m.shown(dets))
+    }
 }
